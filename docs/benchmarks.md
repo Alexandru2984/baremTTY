@@ -26,7 +26,7 @@ A desktop session was running and the load average was about 0.5. The frequency 
 
 ## Methodology
 
-- The program is `benchmarks/main.c3`. It calls the kernels through the same `KernelSet` as the
+- The program is `benchmarks/kernels/main.c3`. It calls the kernels through the same `KernelSet` as the
   application, on one thread, pinned to one core by `taskset`.
 - Sizes are whole framebuffers from 640x480 to 2560x1440 with rows padded to 64 bytes, and a
   10x20 rectangle, about one character cell, in a framebuffer 1920 pixels wide.

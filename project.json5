@@ -73,7 +73,7 @@
       "build-dir": "build/obj-bench",
       "opt": "O3",
       "sources-override": [
-        "benchmarks/**",
+        "benchmarks/kernels/**",
         "src/cpu/**",
         "src/diagnostics/**",
         "src/render/**",
@@ -81,6 +81,15 @@
         "build/native/fill_rect.o",
         "build/native/blend_rect.o",
       ],
+      "c-sources-override": [],
+      "linked-libraries-override": [],
+    },
+    "baremtty-bench-parser": {
+      "type": "executable",
+      "output": "build/bench",
+      "build-dir": "build/obj-bench-parser",
+      "opt": "O3",
+      "sources-override": [ "benchmarks/parser/**", "src/term/**", "src/input/events.c3" ],
       "c-sources-override": [],
       "linked-libraries-override": [],
     },
@@ -93,7 +102,7 @@
       "loop-vectorize": false,
       "slp-vectorize": false,
       "sources-override": [
-        "benchmarks/**",
+        "benchmarks/kernels/**",
         "src/cpu/**",
         "src/diagnostics/**",
         "src/render/**",

@@ -35,7 +35,7 @@ C3C_FLAGS := --threads 4
 
 vpath %.asm asm/x86_64 asm/x86_64/framebuffer tests/native
 
-.PHONY: all dev release test test-debug test-optimized test-wayland test-tmux bench bench-build clean
+.PHONY: all dev release test test-debug test-optimized test-wayland test-tmux bench bench-parser bench-build clean
 
 all: dev
 
@@ -69,6 +69,12 @@ bench: bench-build
 	@echo; echo "The same with a C3 reference compiled without auto-vectorization:"
 	$(BUILD)/bench/baremtty-bench-scalar
 
+# Interpretation of terminal output alone. benchmarks/terminals/compare.py measures whole terminals.
+bench-parser: prepare
+	$(C3C) build baremtty-bench-parser $(C3C_FLAGS)
+	python3 benchmarks/terminals/compare.py --write-workloads=$(BUILD)/bench/workloads
+	$(BUILD)/bench/baremtty-bench-parser $(addprefix $(BUILD)/bench/workloads/,plain colored unicode screen short_lines)
+
 bench-build: prepare
 	$(C3C) build baremtty-bench $(C3C_FLAGS)
 	$(C3C) build baremtty-bench-scalar $(C3C_FLAGS)
@@ -79,7 +85,7 @@ clean:
 # c3c does not create nested output directories.
 .PHONY: prepare
 prepare: $(BINDINGS) $(ASM_OBJECTS)
-	@mkdir -p $(addprefix $(BUILD)/,obj obj-release obj-test obj-test-optimized obj-bench obj-bench-scalar obj-dump bench dev release test test-optimized)
+	@mkdir -p $(addprefix $(BUILD)/,obj obj-release obj-test obj-test-optimized obj-bench obj-bench-scalar obj-bench-parser obj-dump bench dev release test test-optimized)
 
 $(NATIVE)/%.o: %.asm
 	@mkdir -p $(NATIVE)
