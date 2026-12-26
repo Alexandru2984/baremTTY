@@ -316,6 +316,8 @@ fn sz Terminal.print_text(&self, char[] data)
 		}
 		else
 		{
+			// Mostly the end of the line.
+			if (data[position] < 0x80) break;
 			length = self.print_multibyte(data[position..]);
 			if (!length) break;
 		}
@@ -419,7 +421,6 @@ fn sz Terminal.print_multibyte(&self, char[] data)
 		width = unicode::width_of(properties, self.ambiguous_width);
 		if (!width || x + width > columns) break;
 		BreakClass class = unicode::class_of(properties);
-		if (class == OTHER && segmenter.previous == OTHER) continue;
 		Segmenter next = segmenter;
 		if (next.joins(class)) break;
 		segmenter = next;

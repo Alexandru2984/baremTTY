@@ -52,11 +52,9 @@ fn void Terminal.control(&self, char c)
 		case '\n':
 		case '\v':
 		case '\f':
-			self.linefeed();
-			if (self.modes.newline) self.cursor.x = 0;
+			self.newline();
 		case '\r':
-			self.cursor.x = 0;
-			self.cursor.wrap_pending = false;
+			self.carriage_return();
 		case 0x0E:
 			self.cursor.charset = 1;
 		case 0x0F:
@@ -64,6 +62,20 @@ fn void Terminal.control(&self, char c)
 		default:
 			break; // BEL among others
 	}
+}
+
+fn void Terminal.newline(&self) @inline
+{
+	self.last.valid = false;
+	self.linefeed();
+	if (self.modes.newline) self.cursor.x = 0;
+}
+
+fn void Terminal.carriage_return(&self) @inline
+{
+	self.last.valid = false;
+	self.cursor.x = 0;
+	self.cursor.wrap_pending = false;
 }
 
 fn void Terminal.escape_dispatch(&self, char c)

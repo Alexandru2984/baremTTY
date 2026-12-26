@@ -1,6 +1,6 @@
 module bt::tests::unicode @test;
 import std::core::test;
-import bt::unicode;
+import bt::unicode @public;
 
 fn void widths_of_characters()
 {
@@ -37,6 +37,29 @@ fn void the_official_break_test_passes() => @pool()
 		count++;
 	}
 	test::eq(count, 1093);
+}
+
+<*
+ Runs through all states that texts of up to four characters lead to. The table must not rule out a
+ pair that the rules join, and should not list one that they never join.
+*>
+fn void the_table_agrees_with_the_rules()
+{
+	const N = BreakClass::len;
+	uint[N] joined;
+	for (int text = 0; text < N * N * N * N; text++)
+	{
+		Segmenter s;
+		s.start(BreakClass::from_ordinal(text % N));
+		for (int rest = text / N; rest; rest /= N)
+		{
+			BreakClass next = BreakClass::from_ordinal(rest % N);
+			if (s.has_no_break(next)) joined[s.previous.ordinal] |= 1u << next.ordinal;
+			s.joins(next);
+		}
+	}
+	const uint ALL = (1u << N) - 1;
+	foreach (i, set : joined) assert(set == unicode::MAY_JOIN[i] & ALL, "%d: %x %x", i, set, unicode::MAY_JOIN[i] & ALL);
 }
 
 <* Found by tests/fuzz, the official test has nothing like them. *>

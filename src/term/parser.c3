@@ -76,8 +76,11 @@ fn void Terminal.feed(&self, char[] data)
 					length = self.print_text(data[i..]);
 				case c == 0x1B:
 					length = self.whole_csi(data[i..]);
-				case c == '\n' || c == '\r':
-					self.control(c);
+				case c == '\r':
+					self.carriage_return();
+					length = 1;
+				case c == '\n':
+					self.newline();
 					length = 1;
 			}
 			if (length)

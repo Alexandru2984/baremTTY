@@ -35,7 +35,6 @@ enum BreakClass : char
 const uint VARIATION_TEXT = 0xFE0E;
 const uint VARIATION_EMOJI = 0xFE0F;
 
-const char WIDTH_AMBIGUOUS @private = 3;
 
 <* The entry of the table for a code point. Numbers beyond Unicode are treated like U+10FFFF. *>
 fn char properties(uint codepoint) @inline
@@ -49,14 +48,53 @@ fn BreakClass class_of(char properties) @inline => BreakClass::from_ordinal(prop
 <* Number of cells: 0, 1 or 2. `ambiguous` is the width of characters that are wide in East Asian fonts only. *>
 fn int width_of(char properties, int ambiguous = 1) @inline
 {
-	char width = properties >> 5 & 3;
-	return width == WIDTH_AMBIGUOUS ? ambiguous : width;
+	// The table has 3 for ambiguous ones. They mix with others in many languages, so a branch would
+	// often be predicted wrong. Instead this looks up one of four widths of two bits each.
+	return (0b10_01_00 | ambiguous << 6) >> ((properties >> 5 & 3) * 2) & 3;
 }
 
 fn int width(uint codepoint) => width_of(properties(codepoint));
 
 <* Whether U+FE0E and U+FE0F select between a text and an emoji form of the character. *>
 fn bool has_variations(uint codepoint) @inline => properties(codepoint) & 0x80 != 0;
+
+<* A set of classes, one bit for each. *>
+macro uint set_of(...) @const @private
+{
+	uint $set;
+	$for var $i = 0; $i < $vaarg.len; $i++:
+		BreakClass $class = $vaarg[$i];
+		$set |= 1u << $class.ordinal;
+	$endfor
+	return $set;
+}
+
+const uint JOIN_ALL @private = set_of(EXTEND, EXTEND_CONJUNCT, LINKER, ZWJ, SPACING);
+
+<*
+ For every class in the order of the enum, which ones can follow it without a break. Whether they do
+ depends on what was before, see has_no_break(). There is always a break between all others.
+*>
+const uint[BreakClass::len] MAY_JOIN @private = {
+	JOIN_ALL, // OTHER
+	0, // CONTROL
+	set_of(LF), // CR
+	0, // LF
+	JOIN_ALL, // EXTEND
+	JOIN_ALL | set_of(CONSONANT), // EXTEND_CONJUNCT
+	JOIN_ALL | set_of(CONSONANT), // LINKER
+	JOIN_ALL | set_of(CONSONANT, PICTOGRAPHIC), // ZWJ
+	JOIN_ALL | set_of(REGIONAL), // REGIONAL
+	~set_of(CONTROL, CR, LF), // PREPEND
+	JOIN_ALL, // SPACING
+	JOIN_ALL | set_of(HANGUL_L, HANGUL_V, HANGUL_LV, HANGUL_LVT), // HANGUL_L
+	JOIN_ALL | set_of(HANGUL_V, HANGUL_T), // HANGUL_V
+	JOIN_ALL | set_of(HANGUL_T), // HANGUL_T
+	JOIN_ALL | set_of(HANGUL_V, HANGUL_T), // HANGUL_LV
+	JOIN_ALL | set_of(HANGUL_T), // HANGUL_LVT
+	JOIN_ALL, // PICTOGRAPHIC
+	JOIN_ALL, // CONSONANT
+};
 
 <* Finds the boundaries in a text that arrives character by character. *>
 struct Segmenter
@@ -89,9 +127,8 @@ fn void Segmenter.start(&self, BreakClass next) @inline
 *>
 fn bool Segmenter.joins(&self, BreakClass next) @inline
 {
-	// Most text.
-	if (self.previous == OTHER && next == OTHER) return false;
-	if (!self.has_no_break(next))
+	// The table decides for nearly all text.
+	if (!(MAY_JOIN[self.previous.ordinal] >> next.ordinal & 1) || !self.has_no_break(next))
 	{
 		self.start(next);
 		return false;
