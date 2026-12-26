@@ -29,7 +29,15 @@ fn int main(String[] args) => @pool()
 	if (options.check_config)
 	{
 		io::print(problems.text.str_view());
-		if (!problems.count) io::printfn("%s: no mistakes found", options.config_path.len ? options.config_path : config::default_path());
+		String path = options.config_path.len ? options.config_path : config::default_path();
+		if (!options.config_read && !problems.count)
+		{
+			io::printfn(options.no_config ? "%s: not read" : "%s: there is no such file, the defaults apply", path);
+		}
+		else if (!problems.count)
+		{
+			io::printfn("%s: no mistakes found", path);
+		}
 		return problems.count ? 1 : 0;
 	}
 	if (problems.count) io::eprintf("%s", problems.text.str_view());

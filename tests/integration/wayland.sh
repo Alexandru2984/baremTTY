@@ -252,6 +252,7 @@ END
 
     "$app" --check-config >checked && fail '--check-config has not noticed the mistake'
     grep -q ':12: font.size' checked || fail "--check-config says '$(cat checked)'"
+    XDG_CONFIG_HOME=/nonexistent "$app" --check-config | grep -q 'no such file' || fail '--check-config does not notice that there is no file'
     start_app --no-config --set=window.columns=70 -e sh -c 'stty size >size2; read _'
     window kill
     finish

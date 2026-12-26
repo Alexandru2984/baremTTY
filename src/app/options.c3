@@ -39,6 +39,7 @@ struct Options
 	int change_count;
 	<* Filled by load_config(). *>
 	Config config;
+	bool config_read;
 
 	String font_path;
 	<* Number of frames to draw in the frame pacing test, 0 for normal operation. *>
@@ -158,7 +159,7 @@ fn void Options.load_config(&self, Problems* problems)
 	if (!self.no_config)
 	{
 		bool named = self.config_path.len != 0;
-		self.config.load(named ? self.config_path : config::default_path(), named, problems);
+		self.config_read = self.config.load(named ? self.config_path : config::default_path(), named, problems);
 	}
 	foreach (change : self.changes[:self.change_count]) self.config.override(change, problems);
 }

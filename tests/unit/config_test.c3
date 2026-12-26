@@ -183,7 +183,7 @@ fn void unreadable_files_are_ignored_as_a_whole()
 	Problems problems;
 	problems.text.init(tmem);
 	Config config = config::defaults();
-	config.load("/nonexistent/config.toml", false, &problems);
+	assert(!config.load("/nonexistent/config.toml", false, &problems));
 	test::eq(problems.count, 0);
 	config.load("/nonexistent/config.toml", true, &problems);
 	test::eq(problems.count, 1);

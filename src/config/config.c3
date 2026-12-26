@@ -415,17 +415,18 @@ const CInt O_NONBLOCK @private = 0x800;
 <*
  Reads the configuration file.
  @param required : "Whether it is a mistake if there is none, because the user has named it"
+ @return "Whether there is a file and it was read"
 *>
-fn void Config.load(&self, String path, bool required, Problems* problems)
+fn bool Config.load(&self, String path, bool required, Problems* problems)
 {
-	if (!path.len) return;
+	if (!path.len) return false;
 	// Without waiting, in case it is a pipe.
 	CInt fd = open_file(path.zstr_tcopy(), O_CLOEXEC | O_NONBLOCK);
 	if (fd < 0)
 	{
 		CInt error = libc::errno();
 		if (required || error != Errno.ENOENT) problems.add(path, 0, "%s", (ZString)libc::strerror(error));
-		return;
+		return false;
 	}
 	defer libc::close(fd);
 	char[] buffer = mem::temp_array(char, MAX_FILE + 1);
@@ -438,7 +439,7 @@ fn void Config.load(&self, String path, bool required, Problems* problems)
 			CInt error = libc::errno();
 			if (error == Errno.EINTR) continue;
 			problems.add(path, 0, "%s", (ZString)libc::strerror(error));
-			return;
+			return false;
 		}
 		if (!count) break;
 		length += count;
@@ -446,7 +447,8 @@ fn void Config.load(&self, String path, bool required, Problems* problems)
 	if (length > MAX_FILE)
 	{
 		problems.add(path, 0, "larger than %d KiB, the file is ignored", MAX_FILE / 1024);
-		return;
+		return false;
 	}
 	self.parse((String)buffer[:length], path, problems);
+	return true;
 }
