@@ -44,88 +44,96 @@ xkb.xkb_state_new.argtypes = [ctypes.c_void_p]
 xkb.xkb_state_update_key.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int]
 xkb.xkb_state_serialize_mods.argtypes = [ctypes.c_void_p, ctypes.c_int]
 
-context = xkb.xkb_context_new(0)
-layout = sys.argv[1].encode()
-keymap = xkb.xkb_keymap_new_from_names(context, Names(b"evdev", b"pc105", layout, b"," * layout.count(b","), b""), 0)
-if not keymap:
-    raise SystemExit("unknown layout")
-keymap_text = ctypes.string_at(xkb.xkb_keymap_get_as_string(keymap, 1)) + b"\0"
-state = xkb.xkb_state_new(keymap)
-group = 0
-
-connection = socket.socket(socket.AF_UNIX)
-connection.connect(os.path.join(os.environ["XDG_RUNTIME_DIR"], os.environ["WAYLAND_DISPLAY"]))
-
-
-def request(target, opcode, payload=b"", descriptors=()):
-    message = struct.pack("=IHH", target, opcode, 8 + len(payload)) + payload
-    ancillary = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", descriptors))] if descriptors else []
-    connection.sendmsg([message], ancillary)
-
-
-def receive(size):
-    data = b""
-    while len(data) < size:
-        chunk = connection.recv(size - len(data))
-        if not chunk:
-            raise SystemExit("the compositor closed the connection")
-        data += chunk
-    return data
-
 
 def string(text):
     return struct.pack("=I", len(text)) + text + b"\0" * (-len(text) % 4)
 
 
-request(DISPLAY, 1, struct.pack("=I", REGISTRY))  # wl_display.get_registry
-request(DISPLAY, 0, struct.pack("=I", CALLBACK))  # wl_display.sync
-names = {}
-while True:
-    sender, opcode, size = struct.unpack("=IHH", receive(8))
-    body = receive(size - 8)
-    if sender == REGISTRY and opcode == 0:
-        for interface in (MANAGER_INTERFACE, SEAT_INTERFACE):
-            if interface in body:
-                names[interface] = struct.unpack_from("=I", body)[0]
-    if sender == CALLBACK:
-        break
-if len(names) < 2:
-    raise SystemExit("the compositor has no virtual keyboard support")
+class VirtualKeyboard:
+    """Connects to the compositor that the environment names, by default that of the process."""
 
-request(REGISTRY, 0, struct.pack("=I", names[MANAGER_INTERFACE]) + string(MANAGER_INTERFACE) + struct.pack("=II", 1, MANAGER))
-request(REGISTRY, 0, struct.pack("=I", names[SEAT_INTERFACE]) + string(SEAT_INTERFACE) + struct.pack("=II", 1, SEAT))
-request(MANAGER, 0, struct.pack("=II", SEAT, KEYBOARD))  # create_virtual_keyboard
-memory = os.memfd_create("keymap")
-os.write(memory, keymap_text)
-request(KEYBOARD, 0, struct.pack("=II", 1, len(keymap_text)), [memory])  # keymap
+    def __init__(self, layout, environment=os.environ):
+        layout = layout.encode()
+        keymap = xkb.xkb_keymap_new_from_names(
+            xkb.xkb_context_new(0), Names(b"evdev", b"pc105", layout, b"," * layout.count(b","), b""), 0)
+        if not keymap:
+            raise SystemExit("unknown layout")
+        keymap_text = ctypes.string_at(xkb.xkb_keymap_get_as_string(keymap, 1)) + b"\0"
+        self.state = xkb.xkb_state_new(keymap)
+        self.group = 0
+        self.connection = socket.socket(socket.AF_UNIX)
+        self.connection.connect(os.path.join(environment["XDG_RUNTIME_DIR"], environment["WAYLAND_DISPLAY"]))
+
+        self.request(DISPLAY, 1, struct.pack("=I", REGISTRY))  # wl_display.get_registry
+        self.request(DISPLAY, 0, struct.pack("=I", CALLBACK))  # wl_display.sync
+        names = {}
+        while True:
+            sender, opcode, size = struct.unpack("=IHH", self.receive(8))
+            body = self.receive(size - 8)
+            if sender == REGISTRY and opcode == 0:
+                for interface in (MANAGER_INTERFACE, SEAT_INTERFACE):
+                    if interface in body:
+                        names[interface] = struct.unpack_from("=I", body)[0]
+            if sender == CALLBACK:
+                break
+        if len(names) < 2:
+            raise SystemExit("the compositor has no virtual keyboard support")
+
+        self.bind(names, MANAGER_INTERFACE, MANAGER)
+        self.bind(names, SEAT_INTERFACE, SEAT)
+        self.request(MANAGER, 0, struct.pack("=II", SEAT, KEYBOARD))  # create_virtual_keyboard
+        memory = os.memfd_create("keymap")
+        os.write(memory, keymap_text)
+        self.request(KEYBOARD, 0, struct.pack("=II", 1, len(keymap_text)), [memory])  # keymap
+
+    def request(self, target, opcode, payload=b"", descriptors=()):
+        message = struct.pack("=IHH", target, opcode, 8 + len(payload)) + payload
+        ancillary = [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", descriptors))] if descriptors else []
+        self.connection.sendmsg([message], ancillary)
+
+    def receive(self, size):
+        data = b""
+        while len(data) < size:
+            chunk = self.connection.recv(size - len(data))
+            if not chunk:
+                raise SystemExit("the compositor closed the connection")
+            data += chunk
+        return data
+
+    def bind(self, names, interface, number):
+        self.request(REGISTRY, 0, struct.pack("=I", names[interface]) + string(interface) + struct.pack("=II", 1, number))
+
+    def key(self, name, pressed):
+        code = codes[name]
+        now = time.monotonic_ns() // 1_000_000 & 0xFFFFFFFF
+        self.request(KEYBOARD, 1, struct.pack("=III", now, code, pressed))
+        xkb.xkb_state_update_key(self.state, code + 8, pressed)
+        self.modifiers()
+
+    def modifiers(self):
+        depressed, latched, locked = (xkb.xkb_state_serialize_mods(self.state, 1 << i) for i in range(3))
+        self.request(KEYBOARD, 2, struct.pack("=4I", depressed, latched, locked, self.group))
 
 
-def key(name, pressed):
-    code = codes[name]
-    now = time.monotonic_ns() // 1_000_000 & 0xFFFFFFFF
-    request(KEYBOARD, 1, struct.pack("=III", now, code, pressed))
-    xkb.xkb_state_update_key(state, code + 8, pressed)
-    modifiers()
+def main():
+    keyboard = VirtualKeyboard(sys.argv[1])
+    for line in sys.stdin:
+        command, *arguments = line.split()
+        if command == "sleep":
+            time.sleep(int(arguments[0]) / 1000)
+        elif command == "layout":
+            keyboard.group = int(arguments[0])
+            keyboard.modifiers()
+        elif command == "tap":
+            for name in arguments:
+                keyboard.key(name, 1)
+                time.sleep(0.004)
+                keyboard.key(name, 0)
+                time.sleep(0.004)
+        else:
+            for name in arguments:
+                keyboard.key(name, command == "press")
 
 
-def modifiers():
-    depressed, latched, locked = (xkb.xkb_state_serialize_mods(state, 1 << i) for i in range(3))
-    request(KEYBOARD, 2, struct.pack("=4I", depressed, latched, locked, group))
-
-
-for line in sys.stdin:
-    command, *arguments = line.split()
-    if command == "sleep":
-        time.sleep(int(arguments[0]) / 1000)
-    elif command == "layout":
-        group = int(arguments[0])
-        modifiers()
-    elif command == "tap":
-        for name in arguments:
-            key(name, 1)
-            time.sleep(0.004)
-            key(name, 0)
-            time.sleep(0.004)
-    else:
-        for name in arguments:
-            key(name, command == "press")
+if __name__ == "__main__":
+    main()

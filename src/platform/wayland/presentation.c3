@@ -1,7 +1,7 @@
 <* Tells when frames were really shown (presentation-time). Only used while frames are logged. *>
 module bt::platform::wayland;
 import std::core::log;
-import bt::wl;
+import bt::wl, bt::diag;
 
 <* A frame is shown one or two refreshes after its commit. *>
 const int MAX_FEEDBACK @private = 8;
@@ -57,6 +57,7 @@ fn void on_presented(void* data, WpPresentationFeedback* self, uint seconds_high
 fn void on_discarded(void* data, WpPresentationFeedback* self) @private
 {
 	PendingFeedback* entry = data;
+	entry.window.frames.presented(entry.frame, diag::DISCARDED);
 	wl::wl_proxy_destroy(self);
 	*entry = {};
 }

@@ -84,9 +84,9 @@ struct TerminalApp (WindowHandler)
 	bool blinked_off;
 	int blinks;
 
-	<* When the oldest input arrived that no output has followed yet, and the oldest one with output that is not shown yet. *>
-	Clock input;
-	Clock answered_input;
+	<* The oldest input that no output has followed yet, and the oldest one with output that is not shown yet. *>
+	InputTimes input;
+	InputTimes answered_input;
 
 	long bytes_read;
 	fault failure;
@@ -187,6 +187,11 @@ fn void TerminalApp.report(&self, KernelSet kernels)
 	io::eprintfn("rows=%d", self.terminal.rows);
 	io::eprintfn("history=%d", self.terminal.grid.history);
 	io::eprintfn("bytes_read=%d", self.bytes_read);
+	GlyphCache* glyphs = &self.view.font.cache;
+	io::eprintfn("glyph_cache_hits=%d", glyphs.hits);
+	io::eprintfn("glyph_cache_misses=%d", glyphs.misses);
+	io::eprintfn("glyph_cache_evictions=%d", glyphs.evictions);
+	io::eprintfn("glyph_cache_bytes=%d", glyphs.bytes);
 }
 
 // ---- Drawing ----
@@ -243,7 +248,7 @@ fn void TerminalApp.draw(&self, Framebuffer* target, FrameInfo* info) @dynamic
 	if (!damage.count) damage.add({ 0, 0, 1, 1 });
 	self.shown = terminal.drawn();
 	info.input = self.answered_input;
-	self.answered_input = (Clock)0;
+	self.answered_input = {};
 	info.contents = self.shown;
 }
 
@@ -364,10 +369,12 @@ fn void TerminalApp.read_output(&self)
 		self.window.watch(self.pty.master, self.pty.wants_to_write());
 	}
 	if (!changed) return;
-	if (self.input != (Clock)0)
+	if (self.input.received)
 	{
-		if (self.answered_input == (Clock)0) self.answered_input = self.input;
-		self.input = (Clock)0;
+		self.input.answered = (long)start;
+		self.input.interpreted = (long)clock::now();
+		if (!self.answered_input.received) self.answered_input = self.input;
+		self.input = {};
 	}
 	if (terminal.title_changed)
 	{
@@ -489,12 +496,12 @@ fn void TerminalApp.key_event(&self, KeyEvent* event) @dynamic
 		self.own_key = 0;
 		return;
 	}
+	long received = (long)clock::now();
 	DString bytes;
 	bytes.init(mem);
 	defer bytes.free();
 	self.terminal.encode_key(event, &bytes);
 	if (!bytes.len()) return;
-	if (self.input == (Clock)0) self.input = clock::now();
 	if (event.pressed && !event.is_modifier()) self.scroll_view(-self.terminal.view);
 	if (self.blink != (Clock)0 || self.blinks)
 	{
@@ -503,6 +510,7 @@ fn void TerminalApp.key_event(&self, KeyEvent* event) @dynamic
 		self.window.request_redraw();
 	}
 	self.send(bytes.str_view());
+	if (!self.input.received) self.input = { .received = received, .written = (long)clock::now() };
 }
 
 <* Handles the keys that belong to the terminal itself. *>

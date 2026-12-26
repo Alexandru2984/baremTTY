@@ -3,18 +3,35 @@
  terminal runs and written at its end, so that no file is touched in between.
 
  All times are of CLOCK_MONOTONIC in nanoseconds, 0 if unknown. `presented` is what the compositor
- reports. What the screen does afterwards nobody can know without a camera or a light sensor.
+ reports, or DISCARDED. What the screen does afterwards nobody can know without a camera or a light sensor.
 *>
 module bt::diag;
 import std::io, std::core::log, std::math;
 
+<* The way of a key press or click through the terminal and the program. *>
+struct InputTimes
+{
+	<* The event was taken from the queue. *>
+	long received;
+	<* It was encoded and given to the pseudoterminal. *>
+	long written;
+	<* The first output after that was read. Usually but not necessarily it is the answer. *>
+	long answered;
+	<* That output was interpreted, the grid is up to date. *>
+	long interpreted;
+}
+
+const long DISCARDED = -1;
+
 struct FrameTimes
 {
-	<* The key press or click whose effect the frame shows. *>
-	long input;
-	<* Start and end of drawing. The commit follows right after. *>
+	<* The oldest input whose effect the frame shows. *>
+	InputTimes input;
+	<* Start and end of drawing. *>
 	long drawing;
 	long drawn;
+	<* The compositor was told. *>
+	long committed;
 	<* When the compositor was ready for the next frame. *>
 	long callback;
 	long presented;
@@ -63,7 +80,12 @@ fn void FrameLog.callback(&self, long time)
 	if (self.enabled && self.count) self.entries[self.count - 1].callback = time;
 }
 
-fn void FrameLog.presented(&self, sz frame, long time, long refresh, long sequence, uint kind)
+fn void FrameLog.committed(&self, long time)
+{
+	if (self.enabled && self.count) self.entries[self.count - 1].committed = time;
+}
+
+fn void FrameLog.presented(&self, sz frame, long time, long refresh = 0, long sequence = 0, uint kind = 0)
 {
 	if (frame < 0 || frame >= self.count) return;
 	FrameTimes* entry = &self.entries[frame];
@@ -77,11 +99,11 @@ fn void? FrameLog.write(&self, String path)
 {
 	File file = file::open(path, "w")!;
 	defer (void)file.close();
-	io::fprintn(&file, "input,drawing,drawn,callback,presented,refresh,sequence,kind,chained")!;
+	io::fprintn(&file, "received,written,answered,interpreted,drawing,drawn,committed,callback,presented,refresh,sequence,kind,chained")!;
 	foreach (&e : self.entries[:self.count])
 	{
-		io::fprintfn(&file, "%d,%d,%d,%d,%d,%d,%d,%d,%d", e.input, e.drawing, e.drawn, e.callback, e.presented, e.refresh,
-			e.sequence, e.kind, (int)e.chained)!;
+		io::fprintfn(&file, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", e.input.received, e.input.written, e.input.answered,
+			e.input.interpreted, e.drawing, e.drawn, e.committed, e.callback, e.presented, e.refresh, e.sequence, e.kind, (int)e.chained)!;
 	}
 }
 

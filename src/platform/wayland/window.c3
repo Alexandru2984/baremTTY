@@ -509,10 +509,16 @@ fn void? Window.draw_frame(&self)
 	}
 	if (self.frames.enabled)
 	{
-		self.frames.start({ .input = (long)info.input, .drawing = (long)start, .drawn = (long)end, .chained = self.callback_fresh });
+		self.frames.start({ .input = info.input, .drawing = (long)start, .drawn = (long)end, .chained = self.callback_fresh });
 		self.request_feedback();
 	}
 	self.surface.commit();
+	if (self.frames.enabled)
+	{
+		// Usually this happens when waiting. Errors are noticed there.
+		wl::wl_display_flush(self.display);
+		self.frames.committed((long)clock::now());
+	}
 
 	buffer.busy = true;
 	self.chained = self.callback_fresh;

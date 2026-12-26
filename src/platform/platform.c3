@@ -4,7 +4,7 @@
 *>
 module bt::platform;
 import std::math @norecurse, std::time;
-import bt::gfx, bt::input;
+import bt::gfx, bt::input, bt::diag;
 
 const int MAX_DAMAGE @private = 16;
 
@@ -71,8 +71,8 @@ struct FrameInfo
 	ulong contents;
 	<* To be filled by the handler. If it stays empty, everything counts as changed. *>
 	Damage damage;
-	<* When the input arrived whose effect this frame shows, 0 if there was none. Set by the handler. *>
-	Clock input;
+	<* Of the input whose effect this frame shows, if there was one. Set by the handler. *>
+	InputTimes input;
 }
 
 <* Implemented by the application, called by the backend from inside its event loop. *>

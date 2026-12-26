@@ -364,13 +364,14 @@ logs_frames() {
     python3 - <<'END' || fail "the log is wrong: $(head -n 5 frames.csv)"
 import csv
 frames = [{k: int(v) for k, v in row.items()} for row in csv.DictReader(open("frames.csv"))]
-answers = [f for f in frames if f["input"]]
+answers = [f for f in frames if f["received"]]
 assert 6 <= len(answers) <= 8, len(answers)
 for f in answers:
-    assert f["input"] < f["drawing"] < f["drawn"], f
+    stages = [f[k] for k in ("received", "written", "answered", "interpreted", "drawing", "drawn", "committed")]
+    assert stages == sorted(stages) and all(stages), f
     assert f["callback"] > f["drawn"] or not f["callback"], f
     assert f["presented"] > f["drawn"] or not f["presented"], f
-assert sum(f["presented"] > 0 for f in frames) >= len(frames) - 2
+assert sum(f["presented"] != 0 for f in frames) >= len(frames) - 2
 END
 }
 
