@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Checks that installed applications look the same as in tmux, an independent implementation.
+
+usage: applications.py <screen_dump binary> [NAME...]
+
+Every application runs in a tmux of its own, with TERM=xterm-256color, an empty home directory and
+the keys below. tmux answers its questions and records its output. Then the terminal core interprets
+the same bytes, and the text of both screens has to be the same, at the end and in between.
+
+This shows that the output of the program is understood. It does not show colors, and nothing about
+the keyboard or the mouse in a real window; docs/compatibility.md says what was checked how.
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+COLUMNS, ROWS = 100, 30
+
+# What agents for programming print, imitated by hand: a box with a prompt that is drawn again and
+# again below the text, a spinner, diffs, tables and links. No agent is started and none is asked.
+AGENT = r"""
+import sys, time
+w = sys.stdout.write
+def frame(text, spinner, prompt):
+    lines = [f"\x1b[38;2;215;119;87m{spinner}\x1b[39m \x1b[2m{text}\x1b[22m", "", "\x1b[38;5;244m╭" + "─" * 60 + "╮\x1b[39m",
+             "\x1b[38;5;244m│\x1b[39m > " + prompt.ljust(57) + "\x1b[38;5;244m│\x1b[39m", "\x1b[38;5;244m╰" + "─" * 60 + "╯\x1b[39m", "  \x1b[2m? for shortcuts\x1b[22m"]
+    return lines
+w("\x1b[?2004h\x1b[?1004h\x1b[?25l\x1b[>1u")
+shown = 0
+def draw(lines, above=()):
+    global shown
+    w("\x1b[?2026h" + ("\x1b[2K\x1b[1A" * (shown - 1) + "\x1b[2K\x1b[G" if shown else ""))
+    for line in above: w(line + "\r\n")
+    w("\r\n".join(lines) + "\x1b[?2026l"); sys.stdout.flush(); shown = len(lines)
+answer = ["\x1b[1m● Editing\x1b[22m src/main.c", "  ⎿  \x1b[48;2;34;92;43m+ int x = 1;\x1b[49m", "     \x1b[48;2;122;41;54m- int x = 0;\x1b[49m",
+          "┌──────┬───────┐", "│ Name │ Größe │", "├──────┼───────┤", "│ 世界 │    12 │", "└──────┴───────┘",
+          "See \x1b]8;;https://example.com/\x1b\\the documentation\x1b]8;;\x1b\\.", "\x1b[3mitalic\x1b[23m \x1b[4mline\x1b[24m \x1b[7m inverse \x1b[27m"]
+for i in range(40):
+    draw(frame("Thinking… (%ds · esc to interrupt)" % i, "✻✽✶✳✢·"[i % 6], "fix the bug"[: i % 12]), [answer[i // 4]] if i % 4 == 0 else [])
+    time.sleep(0.01)
+w("\r\n\x1b[<u\x1b[?25h\x1b[?1004l\x1b[?2004l"); sys.stdout.flush()
+"""
+
+# Name: the command, then keys for `tmux send-keys`, each group followed by a comparison. The last
+# number is how many seconds without output mean that the program is ready, if not 0.3.
+APPLICATIONS = {
+    "bash": ("bash --norc --noprofile -i", [["echo hello wörld", "Enter"], ["ls -la /etc | head -20", "Enter"], ["echo abc def", "C-a", "C-k", "C-y", "M-b", "X", "Enter"],
+                                             ["C-r", "wör"], ["C-g", "clear", "Enter"]]),
+    "readline": ("python3 -q -I", [["print('ab' * 60)", "Enter"], ["for i in range(3):", "Enter", " print(i)", "Enter", "Enter"], ["Up", "Up", "C-a"]]),
+    "less": ("less /etc/services", [[], ["Space", "Space"], ["b", "/tcp", "Enter"], ["n", "G"], ["g", "100", "g"]]),
+    "man": ("man bash", [[], ["Space", "j", "j"], ["/HISTORY", "Enter"]]),
+    "nano": ("nano sample.txt", [["one two", "Enter", "three wörld 世界", "Enter"], ["Up", "Up", "End", " more"], ["C-w", "three", "Enter"], ["C-k", "C-u", "C-u"], ["C-g"]]),
+    "vim": ("vim -u NONE sample.txt", [["ihello", "Escape", "yyp", "3p"], [":set number", "Enter"], [":split", "Enter"], ["dd", "u"]]),
+    "nvim": ("nvim -u NONE sample.txt", [["ihello", "Escape", "yyp", "3p"], [":set number", "Enter"], [":split", "Enter"], ["dd", "u"]]),
+    "zsh": ("zsh -f", [["echo hello", "Enter"], ["ls /etc | head", "Enter"], ["C-r", "hel"]]),
+    "fish": ("fish --no-config", [["echo hello", "Enter"], ["ls /etc | head", "Enter"]]),
+    # These stand still, or the numbers would change all the time.
+    "htop": ("htop --delay=100", [["F2"], ["Down", "Down", "Right"], ["Escape", "F1"]]),
+    "top": ("top -d 100", [["h"]]),
+    "btop": ("btop --force-utf --update 86400000", [[], ["Down", "Down"], ["Escape"]], 2.5),
+    "tmux": ("tmux -L inner -f /dev/null new-session 'bash --norc --noprofile'", [["C-b", "%"], ["echo right", "Enter"], ["C-b", '"', "seq 40", "Enter"], ["C-b", "Left"]]),
+    "git log": ("git -C repository log --graph --stat -p --color=always", [[], ["Space"], ["G"]]),
+    "git add -p": ("git -C repository add -p", [["?"], ["y"]]),
+    "whiptail": ("whiptail --title Menü --menu Choose 20 60 10 1 one 2 two 3 dröi", [[], ["Down", "Down"]]),
+    "gdb": ("gdb -q -nx -tui -ex 'layout asm' /bin/true", [["help", "Enter"], ["C-l"]]),
+    "agent, synthetic": ("python3 -I agent.py; read _", [[]]),
+}
+
+
+def prepare(home):
+    (home / "agent.py").write_text(AGENT)
+    repository = home / "repository"
+    environment = {**os.environ, "HOME": str(home), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null", "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z",
+                   "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z"}
+    def git(*arguments):
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-C", str(repository), *arguments], env=environment, check=True, capture_output=True)
+    repository.mkdir()
+    git("init", "-q")
+    for i in range(12):
+        (repository / "file.c").write_text("".join(f"int größe{j} = {j * (i + 1) % 7};\n" for j in range(30)))
+        git("add", "file.c")
+        git("commit", "-q", "-m", f"Change number {i}")
+    (repository / "file.c").write_text("".join(f"int größe{j} = {j};\n" for j in range(33)))
+
+
+LINES = str.maketrans("`afgjklmnopqrstuvwxyz{|}~", "◆▒°±┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·")
+
+
+def screen_of(captured):
+    """The rows of `capture-pane -e`, which marks what was drawn with the line drawing characters."""
+    text = re.sub(r"\x1b\[[0-9;:]*m|\x1b\]8;[^\x1b]*\x1b\\", "", captured)
+    text = re.sub(r"\x0e([^\x0f]*)\x0f?", lambda match: match[1].translate(LINES), text)
+    return [line.rstrip() for line in text.split("\n")[:ROWS]]
+
+
+def check(dump, name, home):
+    command, steps, *pause = APPLICATIONS[name]
+    pause = pause[0] if pause else 0.3
+    program = command.split()[0]
+    if not shutil.which(program):
+        return "SKIPPED", "not installed"
+    server = f"baremtty-app-{os.getpid()}-{abs(hash(name))}"
+    record = home / f"record-{abs(hash(name))}"
+    environment = {"HOME": str(home), "PATH": os.environ["PATH"], "TERM": "xterm-256color", "LANG": "C.UTF-8", "SHELL": "/bin/sh", "PS1": "$ ", "LESSHISTFILE": "-",
+                   "XDG_CONFIG_HOME": str(home / "config"), "XDG_RUNTIME_DIR": str(home), "TMUX_TMPDIR": str(home), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_PAGER": "less"}
+
+    def tmux(*arguments):
+        return subprocess.run(["tmux", "-L", server, "-f", "/dev/null", *arguments], env=environment, cwd=home, capture_output=True, text=True, check=False).stdout
+
+    def settle():
+        """Waits until nothing was printed for a while."""
+        size, quiet = -1, 0
+        for _ in range(200):
+            now = record.stat().st_size if record.exists() else 0
+            quiet = quiet + 1 if now == size else 0
+            size = now
+            if quiet * 0.05 >= pause and size:
+                return
+            time.sleep(0.05)
+
+    try:
+        # The program waits until its output is recorded.
+        go = home / f"go-{abs(hash(name))}"
+        script = f"while [ ! -e {go} ]; do sleep 0.02; done; export TERM=xterm-256color; unset TMUX TMUX_PANE; {command}"
+        tmux("new-session", "-d", "-x", str(COLUMNS), "-y", str(ROWS), script)
+        tmux("set-option", "-g", "status", "off")
+        tmux("resize-window", "-x", str(COLUMNS), "-y", str(ROWS))
+        tmux("pipe-pane", "-O", f"cat >{record}")
+        time.sleep(0.2)
+        go.write_text("")
+        settle()
+        for number, keys in enumerate(steps):
+            for key in keys:
+                tmux("send-keys", key)
+                time.sleep(0.03)
+            settle()
+            data = record.read_bytes()
+            expected = screen_of(tmux("capture-pane", "-p", "-e"))
+            if record.read_bytes() != data:
+                return "FAIL", f"step {number + 1}: the program does not come to rest"
+            output = subprocess.run([dump, str(COLUMNS), str(ROWS)], input=data, capture_output=True, check=True).stdout.decode()
+            actual = [line.rstrip() for line in output.split("\n")[:ROWS]]
+            if not any(expected):
+                return "FAIL", f"step {number + 1}: nothing on the screen of tmux"
+            if actual != expected:
+                lines = [f"{mine:<{COLUMNS}} | {theirs}" for mine, theirs in zip(actual, expected) if mine != theirs]
+                return "FAIL", f"step {number + 1}: {len(lines)} rows differ, baremTTY on the left\n" + "\n".join(lines[:6])
+        return "PASS", f"{len(steps)} screens, {record.stat().st_size} bytes"
+    finally:
+        tmux("kill-server")
+
+
+def main():
+    dump = str(Path(sys.argv[1]).resolve())
+    names = sys.argv[2:] or list(APPLICATIONS)
+    failed = False
+    with tempfile.TemporaryDirectory(prefix="applications.", ignore_cleanup_errors=True) as directory:
+        def run(numbered):
+            home = Path(directory, str(numbered[0]))
+            home.mkdir(mode=0o700)
+            prepare(home)
+            return check(dump, numbered[1], home)
+
+        with ThreadPoolExecutor(4) as pool:
+            for name, (result, details) in zip(names, pool.map(run, enumerate(names))):
+                failed = failed or result == "FAIL"
+                print(f"{result} {name}: {details}", flush=True)
+    sys.exit(failed)
+
+
+main()

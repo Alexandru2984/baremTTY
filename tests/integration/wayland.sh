@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell sets_size draws_cells sends_keys sends_modern_keys opens_links guards_clipboard reads_settings selects_primary scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text scrolls_back moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys opens_links guards_clipboard reads_settings selects_primary scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text scrolls_back moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -325,6 +325,28 @@ fills_screen() {
     window kill
     finish
     [ "$(reported resizes)" -ge 2 ] || fail 'the size of the window has not changed'
+}
+
+# Programs start in the real window, react to a key and leave with a good status.
+runs_programs() {
+    export HOME=$PWD
+    local program key
+    while read -r key program; do
+        command -v "${program%% *}" >/dev/null || continue
+        # shellcheck disable=SC2086  # the words of the command
+        start_app -e $program
+        sleep 0.5
+        grim -t ppm -s 1 -g '110,120 700x400' - >"screen.ppm"
+        [ "$(tail -c 840000 screen.ppm | od -An -v -tx1 -w3 | sort -u | wc -l)" -gt 5 ] || fail "$program shows nothing"
+        type_keys "$key"
+        finish
+    done <<'END'
+q less /etc/services
+q man true
+q htop
+q top
+q btop
+END
 }
 
 # The cursor blinks while the window has the focus, and rests after a while.
