@@ -17,7 +17,9 @@
 
         default rel
 
-        section .text
+; Functions start on a cache line so that the position of their loops within a line, and with it
+; their speed, does not depend on what the linker places in front of them (docs/benchmarks.md).
+        section .text align=64
 
 ; %1 vector size in bytes, %2 vector register,
 ; %3 aligned store, %4 unaligned store, %5 movq, %6 movd, %7 unaligned 16-byte store
@@ -31,6 +33,7 @@
         cmp     r9, %1
         jb      .narrow_row
 
+        align 64                        ; small rectangles spend their time in the whole row loop
 .row:
         lea     r10, [rdi + r9 - %1]    ; the last vector of the row
         lea     r11, [r10 - 3 * %1]     ; last start of a group of four vectors
@@ -83,7 +86,7 @@
 %endmacro
 
         global bt_fill_rect_sse2:function
-        align 16
+        align 64
 bt_fill_rect_sse2:
         movd    xmm0, r8d
         pshufd  xmm0, xmm0, 0
@@ -91,7 +94,7 @@ bt_fill_rect_sse2:
         ret
 
         global bt_fill_rect_avx2:function
-        align 16
+        align 64
 bt_fill_rect_avx2:
         vmovd   xmm0, r8d
         vpbroadcastd ymm0, xmm0

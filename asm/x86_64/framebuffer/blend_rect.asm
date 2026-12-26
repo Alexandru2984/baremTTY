@@ -30,10 +30,12 @@ round_bias:     times 16 dw 128
 mul_257:        times 16 dw 257
 opaque_alpha:   times 8 dd 0xFF000000
 
-        section .text
+; Functions start on a cache line so that the position of their loops within a line, and with it
+; their speed, does not depend on what the linker places in front of them (docs/benchmarks.md).
+        section .text align=64
 
         global bt_blend_rect_sse2:function
-        align 16
+        align 64
 bt_blend_rect_sse2:
         test    rsi, rsi
         jz      .return
@@ -127,7 +129,7 @@ bt_blend_rect_sse2:
 %endmacro
 
         global bt_blend_rect_avx2:function
-        align 16
+        align 64
 bt_blend_rect_avx2:
         test    rsi, rsi
         jz      .return

@@ -25,7 +25,7 @@ C3C_FLAGS := --threads 4
 
 vpath %.asm asm/x86_64 asm/x86_64/framebuffer tests/native
 
-.PHONY: all dev release test test-debug test-optimized test-wayland clean
+.PHONY: all dev release test test-debug test-optimized test-wayland bench bench-build clean
 
 all: dev
 
@@ -48,13 +48,23 @@ test-optimized: prepare $(TEST_OBJECTS)
 test-wayland: release
 	tests/integration/wayland.sh $(BUILD)/release/baremtty
 
+# Run one after the other: they must not compete for memory bandwidth.
+bench: bench-build
+	$(BUILD)/bench/baremtty-bench
+	@echo; echo "The same with a C3 reference compiled without auto-vectorization:"
+	$(BUILD)/bench/baremtty-bench-scalar
+
+bench-build: prepare
+	$(C3C) build baremtty-bench $(C3C_FLAGS)
+	$(C3C) build baremtty-bench-scalar $(C3C_FLAGS)
+
 clean:
 	rm -rf $(BUILD)
 
 # c3c does not create nested output directories.
 .PHONY: prepare
 prepare: $(BINDINGS) $(ASM_OBJECTS)
-	@mkdir -p $(addprefix $(BUILD)/,obj obj-release obj-test obj-test-optimized dev release test test-optimized)
+	@mkdir -p $(addprefix $(BUILD)/,obj obj-release obj-test obj-test-optimized obj-bench obj-bench-scalar bench dev release test test-optimized)
 
 $(NATIVE)/%.o: %.asm
 	@mkdir -p $(NATIVE)
