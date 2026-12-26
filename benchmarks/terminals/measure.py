@@ -4,7 +4,8 @@
 usage: measure.py RESULT_FILE START_TIME REPETITIONS FILE...
 
 Every file is written to the terminal and followed by a request for the cursor position. The time
-ends with the answer, that is when the terminal has interpreted everything before it.
+ends with the answer, that is when the terminal has interpreted everything before it. What it has
+drawn until then is not known. Each file is written once more in advance, which is not counted.
 """
 import json
 import os
@@ -33,25 +34,37 @@ def wait_for_answer():
         answer += os.read(terminal, 64)
 
 
+def let_look(name):
+    """Waits until the harness has looked at the memory."""
+    marker = f"{result_path}.{name}"
+    open(marker, "w").close()
+    while os.path.exists(marker):
+        time.sleep(0.005)
+
+
 wait_for_answer()
 first_answer = time.time() - started
-time.sleep(0.5)  # the window may still get its final size
-size = os.get_terminal_size(terminal)
 results = {}
+if files:
+    time.sleep(0.5)  # the window may still get its final size
+    let_look("start")
+size = os.get_terminal_size(terminal)
 for path in files:
     with open(path, "rb") as file:
         data = file.read()
     times = []
-    for _ in range(repetitions):
+    for repetition in range(-1, repetitions):
         send(b"\x1b[m\x1b[H\x1b[2J")
         wait_for_answer()
         start = time.perf_counter()
         send(data)
         wait_for_answer()
-        times.append(time.perf_counter() - start)
-    results[os.path.basename(path)] = {"bytes": len(data), "seconds": times}
+        if repetition >= 0:
+            times.append(time.perf_counter() - start)
+    name = os.path.basename(path)
+    results[name] = {"bytes": len(data), "seconds": times}
+    let_look(name)
 termios.tcsetattr(terminal, termios.TCSANOW, before)
 with open(result_path + ".part", "w") as file:
     json.dump({"columns": size.columns, "rows": size.lines, "startup": startup, "first_answer": first_answer, "workloads": results}, file)
 os.rename(result_path + ".part", result_path)
-time.sleep(1)  # for the harness to look at the memory

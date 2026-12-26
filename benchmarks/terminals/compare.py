@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""Compares the output throughput of terminal emulators under the same conditions.
+"""Compares terminal emulators under the same conditions.
 
-usage: compare.py [--repetitions=N] [--megabytes=N] [name=]COMMAND...
+usage: compare.py [OPTION...] [NAME=]COMMAND...
        compare.py [--megabytes=N] --write-workloads=DIRECTORY
 
-A command is the part before the program to run, for example "foot" or "alacritty -e". Each
-terminal gets a headless sway of its own that composites on the GPU, one after the other, with a
-window of 1920x1200 pixels. The percentage after a rate is the largest deviation of a repetition
-from the median. See docs/benchmarks.md for the method and its limits.
+  --rounds=N        every terminal is started this often, in another order each time (3)
+  --repetitions=N   times each file is written per round, after one that is not counted (3)
+  --megabytes=N     size of each file (10)
+  --startups=N      measure only the time until the first answer, with N starts each
+  --json=FILE       write every single value, the versions and the system
+
+A command is the part before the program to run, for example "foot" or "alacritty -e". Every start
+gets a headless sway of its own that composites on the GPU, with a window of 1920x1200 pixels. See
+docs/benchmarks.md for the method and its limits.
 """
 import json
 import os
 import random
 import shlex
-import signal
 import statistics
 import subprocess
 import sys
@@ -22,16 +26,9 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-# A message bus without services to start: they would outlive the terminal and use the user's files.
-BUS_CONFIG = """<busconfig><type>session</type><listen>unix:dir={directory}</listen>
-<policy context="default"><allow send_destination="*" eavesdrop="true"/>
-<allow eavesdrop="true"/><allow own="*"/></policy></busconfig>"""
-# Ptyxis starts programs through the systemd of the user, which the private session does not have.
-SYSTEMD_RUN = """#!/bin/sh
-while [ "${1#-}" != "$1" ]; do shift; done
-exec "$@"
-"""
-SWAY_CONFIG = "xwayland disable\noutput HEADLESS-1 resolution 1920x1200@60Hz\ndefault_border none\n"
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(HERE.parent))
+from session import Session, children_of, cpu_seconds, memory_of, system  # noqa: E402
 
 
 def workloads(directory, size):
@@ -72,130 +69,187 @@ def workloads(directory, size):
     return paths
 
 
-def memory_of(pid):
-    """Proportional set size of a process and its children except for the measurement, in MiB."""
-    total = 0
-    pending = [pid]
-    while pending:
-        current = pending.pop()
+def is_measurement(pid):
+    try:
+        return b"measure.py" in Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return False
+
+
+def memory_of_all(terminal, session):
+    """The terminal, its helpers without the measurement, and the compositor, each in KiB."""
+    result = {"terminal": memory_of(terminal), "helpers": 0, "compositor": memory_of(session.sway.pid)["pss"]}
+    for child in children_of(terminal):
+        if not is_measurement(child):
+            try:
+                result["helpers"] += memory_of(child)["pss"]
+            except OSError:
+                pass
+    return result
+
+
+def start(session, command, files, repetitions):
+    """One start of a terminal, from its creation to the end of the measurement in it."""
+    result = session.directory / "result.json"
+    result.unlink(missing_ok=True)
+    memory = {}
+    started = time.time()
+    measure = [sys.executable, "-I", str(HERE / "measure.py"), str(result), repr(started), str(repetitions), *files]
+    with open(session.directory / "log", "w") as log:
+        terminal = session.start([*command, *measure], stdout=log, stderr=log, start_new_session=True)
+    while not result.exists():
+        for name in ["start", *(Path(file).name for file in files)]:
+            marker = Path(f"{result}.{name}")
+            if marker.exists():
+                time.sleep(0.05)
+                memory[name] = memory_of_all(terminal.pid, session)
+                cpu = cpu_seconds(terminal.pid)
+                marker.unlink()
+        if time.time() > started + 20 + 3 * repetitions * max(1, len(files)):
+            raise RuntimeError("no result in time: " + (session.directory / "log").read_text()[-400:])
+        if terminal.poll() is not None and not result.exists():
+            raise RuntimeError("the terminal ended early: " + (session.directory / "log").read_text()[-400:])
+        time.sleep(0.002)
+    measured = json.loads(result.read_text())
+    if files:
+        measured |= {"memory": memory, "cpu": cpu}
+    try:
+        terminal.wait(3)
+    except subprocess.TimeoutExpired:
+        terminal.terminate()
+        terminal.wait()
+    return measured
+
+
+def version_of(command):
+    """What the terminal says about itself. Some know another option, some print more lines."""
+    program = next(word for word in command if word != "env" and "=" not in word)
+    for option in ("--version", "+version"):
+        environment = {**os.environ, **dict(word.split("=", 1) for word in command[: command.index(program)] if "=" in word)}
         try:
-            if b"measure.py" in Path(f"/proc/{current}/cmdline").read_bytes():
-                if current != pid:
-                    continue
-            for line in Path(f"/proc/{current}/smaps_rollup").read_text().splitlines():
-                if line.startswith("Pss:"):
-                    total += int(line.split()[1])
-            pending += map(int, Path(f"/proc/{current}/task/{current}/children").read_text().split())
-        except (OSError, IndexError):
-            pass
-    return total / 1024
+            output = subprocess.run([program, option], env=environment, capture_output=True, text=True, timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if output.returncode == 0 and output.stdout.strip():
+            return output.stdout.strip().splitlines()[0]
+    return "unknown"
 
 
-def cpu_seconds(pid):
-    fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+def outliers(values):
+    """How many values lie more than 1.5 times the range of the middle half away from it."""
+    if len(values) < 4:
+        return 0
+    low, _, high = statistics.quantiles(values, n=4)
+    margin = 1.5 * (high - low)
+    return sum(value < low - margin or value > high + margin for value in values)
 
 
-def run(command, files, repetitions):
-    with tempfile.TemporaryDirectory(prefix="terminals.", ignore_cleanup_errors=True) as name:
-        directory = Path(name)
-        runtime = directory / "runtime"
-        runtime.mkdir(mode=0o700)
-        (directory / "config").write_text(SWAY_CONFIG)
-        programs = directory / "bin"
-        programs.mkdir()
-        (programs / "systemd-run").write_text(SYSTEMD_RUN)
-        (programs / "systemd-run").chmod(0o700)
-        environment = {key: value for key, value in os.environ.items() if key not in ("DISPLAY", "WAYLAND_DISPLAY", "SWAYSOCK", "DBUS_SESSION_BUS_ADDRESS")}
-        environment |= {
-            "XDG_RUNTIME_DIR": str(runtime),
-            # Default settings, whatever the user has configured.
-            "XDG_CONFIG_HOME": str(directory / "empty"),
-            "XDG_DATA_HOME": str(directory / "empty"),
-            "XDG_STATE_HOME": str(directory / "empty"),
-            "GSETTINGS_BACKEND": "memory",
-            "GIO_USE_VFS": "local",
-            "GTK_A11Y": "none",
-            "PATH": f"{programs}:{os.environ['PATH']}",
-            "WLR_BACKENDS": "headless",
-            "WLR_LIBINPUT_NO_DEVICES": "1",
-        }
-        (directory / "bus").write_text(BUS_CONFIG.format(directory=runtime))
-        bus = subprocess.Popen(["dbus-daemon", "--nofork", "--print-address", f"--config-file={directory / 'bus'}"], env=environment, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-        environment["DBUS_SESSION_BUS_ADDRESS"] = bus.stdout.readline().strip()
-        sway = subprocess.Popen(["sway", "-c", str(directory / "config")], env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        terminal = None
-        try:
-            socket = runtime / "wayland-1"
-            deadline = time.time() + 5
-            while not socket.exists():
-                if time.time() > deadline:
-                    raise RuntimeError("sway did not start")
-                time.sleep(0.02)
-            environment["WAYLAND_DISPLAY"] = "wayland-1"
-            result = directory / "result.json"
-            started = time.time()
-            measure = [sys.executable, "-I", str(HERE / "measure.py"), str(result), repr(started), str(repetitions), *files]
-            with open(directory / "log", "w") as log:
-                terminal = subprocess.Popen([*command, *measure], env=environment, stdout=log, stderr=log, start_new_session=True)
-            while not result.exists():
-                if time.time() > started + 20 + 2 * repetitions:
-                    raise RuntimeError("no result in time: " + (directory / "log").read_text()[-400:])
-                if terminal.poll() is not None and not result.exists():
-                    raise RuntimeError("the terminal ended early: " + (directory / "log").read_text()[-400:])
-                time.sleep(0.02)
-            measured = json.loads(result.read_text())
-            measured["memory"] = memory_of(terminal.pid)
-            measured["cpu"] = cpu_seconds(terminal.pid)
-            return measured
-        finally:
-            for process in (terminal, sway, bus):
-                if process and process.poll() is None:
-                    process.send_signal(signal.SIGTERM)
-                    try:
-                        process.wait(3)
-                    except subprocess.TimeoutExpired:
-                        process.kill()
+def compare(commands, rounds, repetitions, megabytes, record):
+    order = random.Random(4)
+    with tempfile.TemporaryDirectory(prefix="workloads.", dir=os.environ.get("BENCH_DIR")) as directory:
+        files = workloads(Path(directory), megabytes * 1_000_000)
+        for number in range(rounds):
+            for name in order.sample(list(commands), len(commands)):
+                print(f"\rround {number + 1} of {rounds}: {name:20}", end="", file=sys.stderr, flush=True)
+                try:
+                    with Session() as session:
+                        entry = start(session, commands[name], files, repetitions)
+                except (RuntimeError, OSError) as error:
+                    entry = {"error": str(error)}
+                record["runs"].append({"terminal": name, "round": number, **entry})
+        print("\r" + " " * 50 + "\r", end="", file=sys.stderr)
+    names = [Path(file).name for file in files]
+    print(f"MB/s, median and range of the middle half of {rounds} x {repetitions} runs with {megabytes} MB each")
+    print(f"{'':12} {'size':>8} " + " ".join(f"{name:>17}" for name in names) + f" {'outliers':>9} {'failed':>7}")
+    good = {name: [run for run in record["runs"] if run["terminal"] == name and "error" not in run] for name in commands}
+    for name, runs in good.items():
+        failed = rounds - len(runs)
+        if not runs:
+            print(f"{name:12} failed: {next(run['error'] for run in record['runs'] if run['terminal'] == name)}")
+            continue
+        cells, odd = [], 0
+        for workload in names:
+            rates = [run["workloads"][workload]["bytes"] / 1e6 / seconds for run in runs for seconds in run["workloads"][workload]["seconds"]]
+            low, median, high = statistics.quantiles(rates, n=4) if len(rates) > 1 else rates * 3
+            odd += outliers(rates)
+            cells.append(f"{median:7.1f} {low:4.0f}-{high:<4.0f}")
+        print(f"{name:12} {runs[0]['columns']:>4}x{runs[0]['rows']:<3} " + " ".join(f"{cell:>17}" for cell in cells) + f" {odd:9} {failed:7}")
+    print(f"\n{'':12} {'answer ms':>9} {'CPU s':>6} | {'after the start, MiB':^30} | {'after all output, MiB':^30} | {'':>7} {'':>5} {'sway':>5}")
+    print(f"{'':12} {'':>9} {'':>6} | {'RSS':>6} {'PSS':>7} {'private':>7} {'helpers':>7} | {'RSS':>6} {'PSS':>7} {'private':>7} {'peak':>7} | {'threads':>7} {'files':>5} {'PSS':>5}")
+    for name, runs in good.items():
+        if not runs:
+            continue
+
+        def middle(pick):
+            return statistics.median(pick(run) for run in runs)
+
+        last = names[-1]
+        columns = [middle(lambda run, k=k: run["memory"]["start"]["terminal"][k] / 1024) for k in ("rss", "pss", "private")]
+        columns.append(middle(lambda run: run["memory"]["start"]["helpers"] / 1024))
+        after = [middle(lambda run, k=k: run["memory"][last]["terminal"][k] / 1024) for k in ("rss", "pss", "private", "peak_rss")]
+        print(f"{name:12} {middle(lambda run: run['first_answer']) * 1000:9.0f} {middle(lambda run: run['cpu']):6.2f} | "
+              + "{:6.0f} {:7.0f} {:7.0f} {:7.0f} | ".format(*columns) + "{:6.0f} {:7.0f} {:7.0f} {:7.0f} | ".format(*after)
+              + f"{middle(lambda run: run['memory'][last]['terminal']['threads']):7.0f} {middle(lambda run: run['memory'][last]['terminal']['descriptors']):5.0f} "
+              + f"{middle(lambda run: run['memory'][last]['compositor'] / 1024):5.0f}")
+
+
+def compare_startups(commands, count, record):
+    print(f"Time from the creation of the process to the first answer of the terminal, {count} starts, ms")
+    print("This includes the start of the Python program that asks, about 10 ms, for all alike.")
+    print(f"{'':12} {'min':>8} {'median':>8} {'p95':>8} {'max':>8}")
+    order = random.Random(5)
+    sessions = {name: Session() for name in commands}
+    try:
+        for number in range(-1, count):
+            for name in order.sample(list(commands), len(commands)):
+                try:
+                    entry = start(sessions[name], commands[name], [], 0)
+                except (RuntimeError, OSError) as error:
+                    entry = {"error": str(error)}
+                # The first one reads files from the disk.
+                record["runs"].append({"terminal": name, "round": number, **entry})
+    finally:
+        for session in sessions.values():
+            session.close()
+    for name in commands:
+        times = sorted(run["first_answer"] * 1000 for run in record["runs"] if run["terminal"] == name and run["round"] >= 0 and "error" not in run)
+        if not times:
+            print(f"{name:12} failed: {next(run['error'] for run in record['runs'] if run['terminal'] == name)}")
+            continue
+        print(f"{name:12} {times[0]:8.1f} {statistics.median(times):8.1f} {times[max(0, -(-len(times) * 95 // 100) - 1)]:8.1f} {times[-1]:8.1f}")
 
 
 def main():
-    repetitions, megabytes, commands = 5, 20, []
+    numbers = {"rounds": 3, "repetitions": 3, "megabytes": 10, "startups": 0}
+    commands, output = {}, None
     for argument in sys.argv[1:]:
-        if argument.startswith("--repetitions="):
-            repetitions = int(argument.split("=")[1])
-        elif argument.startswith("--megabytes="):
-            megabytes = int(argument.split("=")[1])
+        option, _, value = argument.removeprefix("--").partition("=")
+        if argument.startswith("--") and option in numbers:
+            numbers[option] = int(value)
+        elif argument.startswith("--json="):
+            output = value
         elif argument.startswith("--write-workloads="):
-            directory = Path(argument.split("=", 1)[1])
+            directory = Path(value)
             directory.mkdir(parents=True, exist_ok=True)
-            print(*workloads(directory, megabytes * 1_000_000))
+            print(*workloads(directory, numbers["megabytes"] * 1_000_000))
             return
+        elif argument.startswith("--"):
+            raise SystemExit(__doc__)
         else:
             name, separator, command = argument.partition("=")
             if not separator or " " in name or "/" in name:
                 name, command = Path(shlex.split(argument)[0]).name, argument
-            commands.append((name, shlex.split(command)))
-    with tempfile.TemporaryDirectory(prefix="workloads.", dir=os.environ.get("BENCH_DIR")) as directory:
-        files = workloads(Path(directory), megabytes * 1_000_000)
-        names = [Path(file).name for file in files]
-        print(f"MB/s, median of {repetitions} runs with {megabytes} MB each")
-        print(f"{'':10} {'size':>8} " + " ".join(f"{name:>12}" for name in names) + f" {'ready ms':>9} {'cpu s':>6} {'PSS MiB':>8}")
-        for name, command in commands:
-            try:
-                result = run(command, files, repetitions)
-            except RuntimeError as error:
-                print(f"{name:10} failed: {error}")
-                continue
-            rates = []
-            for workload in names:
-                entry = result["workloads"][workload]
-                values = [entry["bytes"] / 1e6 / seconds for seconds in entry["seconds"]]
-                median = statistics.median(values)
-                spread = max(abs(value - median) for value in values) / median
-                rates.append(f"{median:7.1f} {spread:4.0%}")
-            size = f"{result['columns']}x{result['rows']}"
-            print(f"{name:10} {size:>8} " + " ".join(rates)
-                  + f" {result['first_answer'] * 1000:9.0f} {result['cpu']:6.1f} {result['memory']:8.0f}", flush=True)
+            commands[name] = shlex.split(command)
+    if not commands:
+        raise SystemExit(__doc__)
+    record = {"system": system(), "options": numbers, "terminals": {name: {"command": " ".join(command).replace(str(Path.home()), "~"), "version": version_of(command)}
+                                                                    for name, command in commands.items()}, "runs": []}
+    if numbers["startups"]:
+        compare_startups(commands, numbers["startups"], record)
+    else:
+        compare(commands, numbers["rounds"], numbers["repetitions"], numbers["megabytes"], record)
+    if output:
+        Path(output).write_text(json.dumps(record))
 
 
 main()

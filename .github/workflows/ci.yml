@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The release that docs/building.md names.
+  C3_URL: https://github.com/c3lang/c3c/releases/download/v0.8.7/c3-linux.tar.gz
+  C3_SHA256: 97b06a58b980da272911ced271660174b61a712644fdf725f83e5d1d74c22a5b
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # The distribution that baremTTY is developed on. Older ones have other versions of the libraries.
+    container: ubuntu:26.04
+    timeout-minutes: 30
+    steps:
+      - name: Install packages
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates curl git gcc make nasm pkg-config python3 shellcheck \
+            libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev \
+            fonts-dejavu-core fonts-noto-color-emoji fonts-noto-cjk \
+            sway grim wtype wl-clipboard dbus-daemon tmux ncurses-bin valgrind qemu-user procps xkb-data desktop-file-utils
+      - uses: actions/checkout@v4
+      - name: Install the C3 compiler
+        run: |
+          curl -fsSL --retry 3 -o /tmp/c3.tar.gz "$C3_URL"
+          echo "$C3_SHA256  /tmp/c3.tar.gz" | sha256sum -c
+          mkdir -p /opt/c3
+          tar -xzf /tmp/c3.tar.gz -C /opt/c3 --strip-components=1
+          echo /opt/c3 >>"$GITHUB_PATH"
+      - name: Which CPU features the runner has
+        run: grep -m1 -oE 'avx2|avx512f' /proc/cpuinfo || echo "neither AVX2 nor AVX-512, those tests are skipped"
+      - name: Unit, differential, ABI and Unicode tests
+        run: make -j2 test
+      - name: The same without AVX2
+        run: make test-fallback
+      - name: Protections of the executable
+        run: make test-hardening
+      - name: Fuzzing, regressions first
+        run: make fuzz FUZZ_SECONDS=20
+      - name: Comparison with tmux and terminfo
+        run: make test-tmux test-terminfo
+      - name: Headless Wayland
+        # sway refuses to run as root.
+        run: |
+          useradd --create-home tester
+          chown -R tester .
+          su tester -c 'PATH=/opt/c3:$PATH make test-wayland'
+      - name: Scripts and desktop entry
+        run: |
+          shellcheck tests/integration/*.sh tests/fuzz/build.sh
+          desktop-file-validate data/baremtty.desktop

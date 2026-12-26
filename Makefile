@@ -35,7 +35,9 @@ C3C_FLAGS := --threads 4
 
 vpath %.asm asm/x86_64 asm/x86_64/framebuffer tests/native
 
-.PHONY: all dev release test test-debug test-optimized test-wayland test-tmux test-terminfo fuzz install uninstall install-terminfo bench bench-parser bench-render bench-build clean
+.PHONY: all dev release install uninstall install-terminfo clean \
+        test test-debug test-optimized test-wayland test-tmux test-terminfo test-fallback test-memory test-hardening test-resources soak fuzz \
+        bench bench-parser bench-render bench-latency bench-pacing bench-idle bench-build
 
 all: dev
 
@@ -66,6 +68,24 @@ test-tmux: prepare
 test-terminfo: prepare
 	$(C3C) build screen-dump $(C3C_FLAGS)
 	tests/integration/terminfo.sh $(BUILD)/test/screen-dump
+
+# The unit tests on an emulated CPU without AVX2, and under Valgrind.
+test-fallback: test-optimized
+	tests/integration/unit_under.sh qemu $(BUILD)/test-optimized/testrun
+
+test-memory: test-optimized
+	tests/integration/unit_under.sh valgrind $(BUILD)/test-optimized/testrun
+
+test-hardening: release
+	tests/integration/hardening.sh $(BUILD)/release/baremtty
+
+# Memory, files, threads and CPU time under load, against fixed limits. `make soak MINUTES=240` goes on.
+test-resources: release
+	tests/integration/resources.py $(BUILD)/release/baremtty
+
+MINUTES ?= 10
+soak: release
+	tests/integration/resources.py --minutes=$(MINUTES) $(BUILD)/release/baremtty
 
 # Fuzzing with AddressSanitizer and coverage: first everything that ever failed, then every target for
 # FUZZ_SECONDS. What reaches new code is kept in build/fuzz/corpus for the next time.
@@ -108,12 +128,17 @@ bench: bench-build
 # Interpretation of terminal output alone. benchmarks/terminals/compare.py measures whole terminals.
 bench-parser: prepare
 	$(C3C) build baremtty-bench-parser $(C3C_FLAGS)
-	python3 benchmarks/terminals/compare.py --write-workloads=$(BUILD)/bench/workloads
+	python3 benchmarks/terminals/compare.py --megabytes=20 --write-workloads=$(BUILD)/bench/workloads
 	$(BUILD)/bench/baremtty-bench-parser $(addprefix $(BUILD)/bench/workloads/,plain colored unicode screen short_lines)
 
 bench-render: prepare
 	$(C3C) build baremtty-bench-render $(C3C_FLAGS)
 	$(BUILD)/bench/baremtty-bench-render 1920x1200 3840x2160@2
+
+# In a compositor without a screen, or with FRAMES=--live on the one you are looking at.
+FRAMES ?=
+bench-latency bench-pacing bench-idle: bench-%: release
+	benchmarks/frames/frames.py $* $(FRAMES)
 
 bench-build: prepare
 	$(C3C) build baremtty-bench $(C3C_FLAGS)
