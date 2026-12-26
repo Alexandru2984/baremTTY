@@ -71,22 +71,10 @@ bt_abi_probe:
         cld
 .direction_ok:
 
-        ; XGETBV with ecx = 1 returns XINUSE; bit 2 is set while any upper YMM half is live.
-        mov     eax, 1
-        xor     ecx, ecx
-        cpuid
-        bt      ecx, 27                 ; OSXSAVE
-        jnc     .done
-        xor     eax, eax
-        cpuid
-        cmp     eax, 0Dh
-        jb      .done
-        mov     eax, 0Dh
-        mov     ecx, 1
-        cpuid
-        bt      eax, 2                  ; XGETBV_ECX_1 supported
-        jnc     .done
-        mov     ecx, 1
+        call    bt_abi_observes_ymm     ; does not touch esi
+        test    eax, eax
+        jz      .done
+        mov     ecx, 1                  ; XINUSE; bit 2 is set while any upper YMM half is live
         xgetbv
         bt      eax, 2
         jnc     .done
@@ -101,6 +89,32 @@ bt_abi_probe:
         pop     r12
         pop     rbx
         pop     rbp
+        ret
+
+; uint32_t bt_abi_observes_ymm(void): whether XGETBV can report the XINUSE bitmap, without which
+; a dirty upper YMM half goes unnoticed. Some CPUs with AVX2 and Valgrind cannot.
+        global bt_abi_observes_ymm:function
+bt_abi_observes_ymm:
+        mov     r8, rbx
+        xor     r9d, r9d
+        mov     eax, 1
+        xor     ecx, ecx
+        cpuid
+        bt      ecx, 27                 ; OSXSAVE
+        jnc     .return
+        xor     eax, eax
+        cpuid
+        cmp     eax, 0Dh
+        jb      .return
+        mov     eax, 0Dh
+        mov     ecx, 1
+        cpuid
+        bt      eax, 2                  ; XGETBV with ecx = 1 is supported
+        jnc     .return
+        mov     r9d, 1
+.return:
+        mov     eax, r9d
+        mov     rbx, r8
         ret
 
 ; Deliberately broken callees that prove the probe detects violations.
