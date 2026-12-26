@@ -9,12 +9,12 @@ reference for this terminal:
 - it prints tabs and line drawing characters in their original form and has no forward tabulation,
 - it leaves the cursor in its column when lines are inserted or deleted, and does so even outside
   of the scrolling region,
-- it does not erase the last column while a wrap is pending, keeps it pending after moving to another
-  row, and overwrites a character when a row wraps in insert mode,
+- it does not erase the last column while a wrap is pending, moves the cursor from behind that
+  column, and overwrites a character when a row wraps in insert mode,
 - it does not blank all inserted cells (ICH) near the end of a row,
 - a backspace can take it back to the end of the previous row,
-- it has a single saved cursor for both screens, and restores it when the alternate screen is left
-  without having been entered,
+- it has a single saved cursor for both screens, restores it when the alternate screen is left
+  without having been entered, and forgets a pending wrap then,
 - it can keep half of a wide character, and the old text in a last column too narrow for one.
 """
 import random
@@ -52,7 +52,7 @@ def piece(wide):
     if kind < 10:
         return position()
     if kind < 12:
-        return f"\x1b[{number(6)}{rng.choice('ABCDEFG')}"
+        return position() + f"\x1b[{number(6)}{rng.choice('ABCDEFG')}"
     if kind < 14:
         return position() + f"\x1b[{rng.choice(['', '0', '1', '2'])}{rng.choice('JK')}"
     if kind < 16:
@@ -67,7 +67,7 @@ def piece(wide):
         "\x1b[1;31m", "\x1b[m",
         position() + "\x1b7saved" + position() + "\x1b8",
         "" if wide else f"\x1b[{rng.randint(1, ROWS)};3H\x1b[4hinsert\x1b[4l",
-        "\x1b[?1049h" + position() + "alternate\x1b[?1049l",
+        position() + "\x1b[?1049h" + position() + "alternate\x1b[?1049l",
     ])
 
 
