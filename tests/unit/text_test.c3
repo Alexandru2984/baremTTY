@@ -66,9 +66,9 @@ fn void glyph_cache_is_bounded()
 	Font font;
 	defer font.free();
 	font.load(text::find_monospace(tmem)!!, 12)!!;
-	for (uint codepoint = 0x20; codepoint < 0x20 + 2500; codepoint++)
+	for (uint codepoint = 0x20; codepoint < 0x20 + 6000; codepoint++)
 	{
 		(void)font.glyph(codepoint);
-		assert(font.glyphs.len() <= 1024);
+		assert(font.glyphs.len() <= text::MAX_CACHED_GLYPHS);
 	}
 }
