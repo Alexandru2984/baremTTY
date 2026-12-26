@@ -2,8 +2,19 @@
 module bt::term;
 import bt::input;
 
-<* Appends the bytes for a key press to `out`, or nothing if the key has none. *>
+<* Appends the bytes for a key event to `out`, or nothing if the program has not asked for it. *>
 fn void Terminal.encode_key(&self, KeyEvent* event, DString* out)
+{
+	char flags = self.key_settings().flags;
+	if (flags)
+	{
+		self.encode_modern_key(event, flags, out);
+		return;
+	}
+	if (event.pressed) self.encode_legacy_key(event, out);
+}
+
+fn void Terminal.encode_legacy_key(&self, KeyEvent* event, DString* out)
 {
 	Modifiers held = event.modifiers;
 	int modifiers = 1 + (held.shift ? 1 : 0) + (held.alt ? 2 : 0) + (held.ctrl ? 4 : 0);
@@ -25,6 +36,8 @@ fn void Terminal.encode_key(&self, KeyEvent* event, DString* out)
 		case input::KEY_HOME:
 		case input::KEY_KP_HOME:
 			cursor_key(out, 'H', modifiers, application);
+		case input::KEY_KP_BEGIN:
+			cursor_key(out, 'E', modifiers, application);
 		case input::KEY_END:
 		case input::KEY_KP_END:
 			cursor_key(out, 'F', modifiers, application);
@@ -44,8 +57,7 @@ fn void Terminal.encode_key(&self, KeyEvent* event, DString* out)
 			// Like cursor keys that always use the application form.
 			cursor_key(out, 'P' + (char)(event.keysym - input::KEY_F1), modifiers, true);
 		case input::KEY_F5..input::KEY_F12:
-			const int[8] NUMBERS = { 15, 17, 18, 19, 20, 21, 23, 24 };
-			tilde_key(out, NUMBERS[event.keysym - input::KEY_F5], modifiers);
+			tilde_key(out, (int)F5_NUMBERS[event.keysym - input::KEY_F5], modifiers);
 		case input::KEY_BACKSPACE:
 			if (held.alt) out.append_char('\x1b');
 			out.append_char(held.ctrl ? '\b' : '\x7f');

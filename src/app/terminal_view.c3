@@ -15,6 +15,8 @@ const int BAR_MIN_THUMB @private = 24;
 
 const uint SELECTION_COLOR @private = 0x2F4C6E;
 const char DIM_OPACITY @private = 150;
+const uint STATUS_BACKGROUND @private = 0x3B4656;
+const uint STATUS_TEXT @private = 0xE8EDF3;
 
 <* All coordinates are physical pixels. *>
 struct View
@@ -37,6 +39,8 @@ struct View
 	int top;
 	<* 0 if the compositor draws the title bar. *>
 	int title_height;
+	<* The number of the link to be underlined, 0 for none. *>
+	uint hovered_link;
 
 	<* Colors of the row being drawn. *>
 	uint[] foreground;
@@ -246,11 +250,12 @@ fn void View.draw_row(&self, Framebuffer* target, Terminal* terminal, int row, C
 			}
 			font.draw_glyph(&canvas, glyph, x * width, 0, color, cell.flags & term::DIM ? DIM_OPACITY : 255);
 		}
-		if (cell.flags & (term::UNDERLINE | term::STRIKE))
+		uint link = cell.flags >> term::LINK_SHIFT;
+		if (cell.flags & term::UNDERLINE || (link && link == self.hovered_link))
 		{
-			if (cell.flags & term::UNDERLINE) canvas.fill_rect({ x * width, font.underline, width, font.line_thickness }, color);
-			if (cell.flags & term::STRIKE) canvas.fill_rect({ x * width, font.ascent * 2 / 3, width, font.line_thickness }, color);
+			self.underline(&canvas, x, link == self.hovered_link ? 0 : cell.flags & term::UNDERLINE_STYLE, color);
 		}
+		if (cell.flags & term::STRIKE) canvas.fill_rect({ x * width, font.ascent * 2 / 3, width, font.line_thickness }, color);
 	}
 	if (!has_cursor || block) return;
 
@@ -264,6 +269,61 @@ fn void View.draw_row(&self, Framebuffer* target, Terminal* terminal, int row, C
 			canvas.fill_rect({ box.x, 0, thickness, height }, cursor.color);
 		default:
 			canvas.fill_rect({ box.x, height - thickness, box.width, thickness }, cursor.color);
+	}
+}
+
+<* Patterns depend on the position in the row, so they continue from cell to cell. *>
+fn void View.underline(&self, Canvas* canvas, int column, uint style, uint color)
+{
+	int width = self.cell_width;
+	int x = column * width;
+	int thickness = self.font.line_thickness;
+	int y = self.font.underline;
+	switch (style)
+	{
+		case term::UNDERLINE_DOUBLE:
+			// The second line below the first one, or above it if there is no room.
+			int second = y + 2 * thickness;
+			if (second + thickness > self.cell_height) second = y - 2 * thickness;
+			canvas.fill_rect({ x, second, width, thickness }, color);
+			canvas.fill_rect({ x, y, width, thickness }, color);
+		case term::UNDERLINE_CURLY:
+			// A zigzag of 45 degrees with a whole number of periods in each cell.
+			int amplitude = math::max(math::min(self.cell_height - y - thickness, width / 4), 1);
+			for (int i = 0; i < width; i++)
+			{
+				int phase = i * 4 * amplitude / width % (2 * amplitude);
+				int offset = phase < amplitude ? phase : 2 * amplitude - phase;
+				canvas.fill_rect({ x + i, y + offset - math::max(y + amplitude + thickness - self.cell_height, 0), 1, thickness }, color);
+			}
+		case term::UNDERLINE_DOTTED:
+			for (int i = x - x % (2 * thickness); i < x + width; i += 2 * thickness)
+			{
+				int start = math::max(i, x);
+				canvas.fill_rect({ start, y, math::min(i + thickness, x + width) - start, thickness }, color);
+			}
+		case term::UNDERLINE_DASHED:
+			canvas.fill_rect({ x, y, (width + 1) / 3, thickness }, color);
+			canvas.fill_rect({ x + width - width / 3, y, width / 3, thickness }, color);
+		default:
+			canvas.fill_rect({ x, y, width, thickness }, color);
+	}
+}
+
+<* Shows a line of ASCII over the last row. If it is too long, the end is left out and marked. *>
+fn void View.draw_status(&self, Framebuffer* target, String text)
+{
+	Rect area = gfx::clip(self.row_area(self.rows - 1), target.width, target.height);
+	int columns = area.width / self.cell_width;
+	if (columns < 2 || !text.len) return;
+	int length = (int)math::min(text.len, (sz)columns - 1);
+	Framebuffer strip = { &target.row(area.y)[area.x], area.width, area.height, target.stride };
+	Canvas canvas = { &strip, self.kernels };
+	canvas.fill_rect({ 0, 0, (length + 1) * self.cell_width, area.height }, STATUS_BACKGROUND);
+	for (int i = 0; i < length; i++)
+	{
+		bool cut = i == length - 1 && length < text.len;
+		self.font.draw_glyph(&canvas, self.font.glyph(cut ? 0x2026 : text[i]), i * self.cell_width + self.cell_width / 2, 0, STATUS_TEXT);
 	}
 }
 

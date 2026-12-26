@@ -69,6 +69,11 @@ struct TerminalApp (WindowHandler)
 	Position clicked_cell;
 	TitleButton pressed_button;
 	double scroll_rest;
+	<* The link under the pointer while Ctrl is held, 0 for none. *>
+	uint hovered_link;
+	uint pressed_link;
+	<* The key whose press was meant for the terminal itself, so its release is too. *>
+	uint own_key;
 
 	<* Deadlines, 0 if there is none. *>
 	Clock show_anyway;
@@ -85,6 +90,7 @@ fn void? run_terminal(Options options, KernelSet kernels)
 	defer app.free();
 	view.load_fonts(options.font_path, options.font_size)!;
 	app.terminal.init(DEFAULT_COLUMNS, DEFAULT_ROWS, HISTORY_LINES);
+	app.terminal.version = VERSION;
 	app.pty = pty::spawn(options.command, DEFAULT_COLUMNS, DEFAULT_ROWS, VERSION)!;
 
 	app.window = wayland::open({
@@ -160,6 +166,8 @@ fn void TerminalApp.draw(&self, Framebuffer* target, FrameInfo* info) @dynamic
 	}
 	if (everything || self.bar_changed > base) self.draw_bar(&canvas);
 	if (self.bar_changed > self.shown) damage.add(view.bar_track());
+	// Any change of the link redraws all rows.
+	if (view.hovered_link) view.draw_status(target, terminal.link_uri(view.hovered_link));
 
 	if (self.layout_changed > self.shown)
 	{
@@ -189,10 +197,19 @@ fn void? TerminalApp.update_layout(&self, FrameInfo* info)
 	}
 	if (!self.view.layout(info)!) return;
 	self.layout_changed = self.terminal.frame;
-	if (self.view.columns == self.terminal.columns && self.view.rows == self.terminal.rows) return;
-	self.terminal.resize(self.view.columns, self.view.rows);
-	self.pty.resize(self.view.columns, self.view.rows);
-	self.drag = NOTHING;
+	View* view = &self.view;
+	Terminal* terminal = &self.terminal;
+	bool same_cells = view.cell_width == terminal.cell_width && view.cell_height == terminal.cell_height;
+	bool same_size = view.columns == terminal.columns && view.rows == terminal.rows;
+	if (same_cells && same_size) return;
+	terminal.cell_width = view.cell_width;
+	terminal.cell_height = view.cell_height;
+	if (!same_size)
+	{
+		terminal.resize(view.columns, view.rows);
+		self.drag = NOTHING;
+	}
+	self.pty.resize(view.columns, view.rows, view.columns * view.cell_width, view.rows * view.cell_height);
 }
 
 <* Finds out about changes that are not recorded where they happen. *>
@@ -286,6 +303,7 @@ fn void TerminalApp.read_output(&self)
 		self.window.set_title(terminal.title_length ? terminal.title() : "baremTTY");
 		self.title_changed = terminal.frame;
 	}
+	self.hand_over_clipboard();
 	if (!terminal.modes.synchronized)
 	{
 		self.show_anyway = (Clock)0;
@@ -296,6 +314,18 @@ fn void TerminalApp.read_output(&self)
 		self.show_anyway = clock::now() + (NanoDuration)(SYNCHRONIZED_LIMIT * 1_000_000);
 	}
 	self.update_timer();
+}
+
+<* Text that the program has sent for the clipboard, see Terminal.allow_clipboard. *>
+fn void TerminalApp.hand_over_clipboard(&self)
+{
+	Terminal* terminal = &self.terminal;
+	if (!terminal.wants_clipboard && !terminal.wants_primary) return;
+	log::debug("the program has set the clipboard (%d bytes)", terminal.clipboard.len());
+	if (terminal.wants_clipboard) self.window.copy_text(terminal.clipboard.str_view());
+	terminal.wants_clipboard = false;
+	terminal.wants_primary = false;
+	terminal.clipboard.clear();
 }
 
 fn void TerminalApp.send(&self, String data)
@@ -348,13 +378,27 @@ fn void TerminalApp.focus_changed(&self, bool focused) @dynamic
 
 fn void TerminalApp.key_event(&self, KeyEvent* event) @dynamic
 {
-	if (!event.pressed || self.shortcut(event)) return;
+	if (event.is_modifier()) self.find_link(event.modifiers);
+	if (event.pressed)
+	{
+		self.own_key = 0;
+		if (self.shortcut(event))
+		{
+			self.own_key = event.code;
+			return;
+		}
+	}
+	else if (self.own_key && event.code == self.own_key)
+	{
+		self.own_key = 0;
+		return;
+	}
 	DString bytes;
 	bytes.init(mem);
 	defer bytes.free();
 	self.terminal.encode_key(event, &bytes);
 	if (!bytes.len()) return;
-	self.scroll_view(-self.terminal.view);
+	if (event.pressed && !event.is_modifier()) self.scroll_view(-self.terminal.view);
 	self.send(bytes.str_view());
 }
 
@@ -461,7 +505,53 @@ fn void TerminalApp.pointer_event(&self, PointerEvent* event) @dynamic
 			self.motion(event);
 		case LEAVE:
 			self.hover(NONE, false);
+			self.show_link(0);
 	}
+}
+
+// ---- Links ----
+
+<* Looks for a link under the pointer. They only react while Ctrl is held. *>
+fn void TerminalApp.find_link(&self, Modifiers held)
+{
+	uint link;
+	Rect area = self.view.row_area(0, self.view.rows);
+	if (held.ctrl && contains(area, self.pointer_x, self.pointer_y) && !self.reports_mouse())
+	{
+		Position cell = self.view.cell_at(self.pointer_x, self.pointer_y);
+		if (cell.x < self.terminal.columns && cell.y < self.terminal.rows) link = self.terminal.link_at(cell.x, cell.y - self.terminal.view);
+	}
+	self.show_link(link);
+}
+
+fn void TerminalApp.show_link(&self, uint link)
+{
+	if (link == self.view.hovered_link) return;
+	self.view.hovered_link = link;
+	self.terminal.touch_all();
+	self.window.request_redraw();
+}
+
+<* Only addresses for a browser or mail program. Others, like file:, could start programs. *>
+fn bool may_open(String uri) @private
+{
+	const String[*] SCHEMES = { "http://", "https://", "mailto:" };
+	foreach (scheme : SCHEMES)
+	{
+		if (uri.len > scheme.len && !uri[:scheme.len].compare_to_ignore_case(scheme)) return true;
+	}
+	return false;
+}
+
+<* Only called for a click of the user. The complete address was shown before. *>
+fn void open_link(String uri) @private
+{
+	if (!may_open(uri))
+	{
+		log::warn("links of this kind are not opened: %s", uri);
+		return;
+	}
+	if (catch pty::launch({ "xdg-open", uri })) log::warn("cannot open the link");
 }
 
 fn bool TerminalApp.over_bar_area(&self)
@@ -543,6 +633,8 @@ fn void TerminalApp.press(&self, PointerEvent* event)
 		return;
 	}
 	if (event.button != input::BUTTON_LEFT) return;
+	self.find_link(self.window.held_modifiers());
+	self.pressed_link = self.view.hovered_link;
 	bool selected = self.terminal.selection.active;
 	self.drag = SELECTION;
 	Point point = self.terminal.point_at(cell.x, cell.y);
@@ -617,7 +709,14 @@ fn void TerminalApp.release(&self, PointerEvent* event)
 		case SELECTION:
 			self.autoscroll = (Clock)0;
 			self.update_timer();
-			if (!self.terminal.selection.active) self.move_shell_cursor();
+			if (self.terminal.selection.active) break;
+			if (self.pressed_link)
+			{
+				self.find_link(self.window.held_modifiers());
+				if (self.view.hovered_link == self.pressed_link) open_link(self.terminal.link_uri(self.pressed_link));
+				break;
+			}
+			self.move_shell_cursor();
 		default:
 			break;
 	}
@@ -667,9 +766,11 @@ fn void TerminalApp.motion(&self, PointerEvent* event)
 			self.report_mouse(MOVE, self.drag == REPORTED ? mouse_button(self.drag_button) : term::MOUSE_NONE, cell);
 		}
 	}
+	self.find_link(self.window.held_modifiers());
 	bool bar = self.over_bar_area();
 	self.hover(button_at(&self.view, self.pointer_x, self.pointer_y), bar);
 	ZString cursor = inside && !bar && !self.reports_mouse() ? (ZString)"text" : (ZString)"default";
+	if (self.view.hovered_link) cursor = "pointer";
 	if (try edge = self.edge_at(event)) cursor = resize_cursor(edge);
 	self.window.set_cursor(cursor);
 }

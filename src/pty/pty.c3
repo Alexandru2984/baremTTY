@@ -149,6 +149,16 @@ fn void run_child(ZString* arguments, ZString version, CInt status) @private
 	ZString[*] foreign = { "COLUMNS", "LINES", "TERMCAP", "WINDOWID", "VTE_VERSION" };
 	foreach (name : foreign) unsetenv(name);
 
+	prepare_exec();
+	execvp(arguments[0], arguments);
+	CInt error = libc::errno();
+	libc::write((Fd)status, &error, CInt::size);
+	_exit(127);
+}
+
+<* Removes what the program should not inherit. Only makes system calls, for use after a fork. *>
+fn void prepare_exec() @private
+{
 	// Ignored signals and the signal mask survive an exec.
 	set_signal(SIGPIPE, null);
 	char[128] none;
@@ -157,11 +167,6 @@ fn void run_child(ZString* arguments, ZString version, CInt status) @private
 	sigprocmask(SIG_SETMASK, &none, null);
 	const CInt CLOSE_RANGE_CLOEXEC = 4;
 	close_range(3, CUInt::max, CLOSE_RANGE_CLOEXEC);
-
-	execvp(arguments[0], arguments);
-	CInt error = libc::errno();
-	libc::write((Fd)status, &error, CInt::size);
-	_exit(127);
 }
 
 fn fault spawn_error(String operation, CInt error) @private
@@ -170,18 +175,20 @@ fn fault spawn_error(String operation, CInt error) @private
 	return SPAWN_FAILED;
 }
 
-fn WindowSize window_size(int columns, int rows) @private
+fn WindowSize window_size(int columns, int rows, int width = 0, int height = 0) @private
 {
 	return {
 		.rows = (CUShort)math::clamp(rows, 1, 65535),
 		.columns = (CUShort)math::clamp(columns, 1, 65535),
+		.width = (CUShort)math::clamp(width, 0, 65535),
+		.height = (CUShort)math::clamp(height, 0, 65535),
 	};
 }
 
-<* Tells the program about a new size. It receives SIGWINCH. *>
-fn void Pty.resize(&self, int columns, int rows)
+<* Tells the program about a new size in cells and in pixels. It receives SIGWINCH. *>
+fn void Pty.resize(&self, int columns, int rows, int width = 0, int height = 0)
 {
-	WindowSize size = window_size(columns, rows);
+	WindowSize size = window_size(columns, rows, width, height);
 	ioctl_size(self.master, TIOCSWINSZ, &size);
 }
 

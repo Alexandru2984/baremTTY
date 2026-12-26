@@ -137,7 +137,7 @@ fn void attributes_and_colors()
 	test::eq(c[2].foreground, term::COLOR_INDEXED | 200);
 	test::eq(c[2].background, term::COLOR_RGB | 0x010203);
 	test::eq(c[3].foreground, term::COLOR_RGB | 0x090807);
-	test::eq(c[3].flags, term::UNDERLINE);
+	test::eq(c[3].flags, term::UNDERLINE | term::UNDERLINE_CURLY);
 	test::eq(c[4].flags, 0U);
 	test::eq(c[4].foreground, term::COLOR_INDEXED | 7);
 	test::eq(c[5].background, 0U);
@@ -203,7 +203,7 @@ fn void sequences_may_be_interrupted()
 	// Strings are swallowed, however they end.
 	t.feed("\e[2J\e[H\ePq#1\e\\1\e_G\x07zz\e\\2\e]8;;http://x\e\\3\e]unfinished\e[1m4");
 	screen::expect(&t, "1234");
-	test::eq(t.cursor.pen.flags, term::BOLD);
+	test::eq(t.cursor.pen.flags & ~term::LINK_MASK, term::BOLD);
 }
 
 fn void queries_are_answered()
@@ -436,7 +436,7 @@ fn void random_input_keeps_the_state_valid()
 		"世", "😀", "ż", "hello world", "x", "\xE4", "\xB8", "\x9B", "\x18", "\e(0", "\e[4l", "\e[38;5", "\e[3J", "\e[#8",
 		"0123456789abcdefghi", "abcdefg\x7F", "1234567\n89", "1234567é89", "\x7F", "\xC2", "\x80", "\xC2\x85", "\xC2\xA0", "e\xCC\x81",
 		"\xED\xA0\x80", "\xF4\x90\x80\x80", "\xE0\x80\xAF", "язык", "日本語", "\e(B", "\e[1;31m", "\e[48;2;1;2;3m", "\u0301", "\u200D", "\uFE0F", "\uFE0E", "\u2764", "\U0001F468", "\U0001F1F7", "\U0001F3FD", "क", "्", "\u1112", "\u1161", "\u0600",
-		"\e[?2027l", "\e[?2027h", "\e[b", "\e[2b", "\xE2\x9D", "\xF0\x9F", "\e[4:3m", "\e[m", "\e[1\nm",
+		"\e]8;;http://a/\e\\", "\e]8;;\a", "\eP$qm\e\\", "\e[>5u", "\e[<u", "\e[?u", "\e[?2027l", "\e[?2027h", "\e[b", "\e[2b", "\xE2\x9D", "\xF0\x9F", "\e[4:3m", "\e[m", "\e[1\nm",
 		"\e[1;2;3;4;5;6;7;8;9;1;2;3;4;5;6;7;8;9;1;2;3;4;5;6;7;8;9;1;2;3;4;5;6;7;8;9m",
 	};
 	Random random = { 42 };

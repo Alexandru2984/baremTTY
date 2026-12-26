@@ -97,6 +97,9 @@ struct Terminal
 	Palette palette;
 	Parser parser;
 	ClusterTable clusters;
+	LinkTable links;
+	<* Separate for both screens. *>
+	KeySettings[2] keys;
 	LastCell last;
 	<* The latest character, for REP after the cursor was moved. *>
 	uint last_printed;
@@ -108,6 +111,18 @@ struct Terminal
 	bool title_changed;
 	<* To be written to the program. *>
 	DString reply;
+	<* What the program is told about the terminal. *>
+	String version;
+	<* In pixels, 0 if unknown. *>
+	int cell_width;
+	int cell_height;
+
+	<* Programs may write to the clipboard. *>
+	bool allow_clipboard;
+	<* Text for the clipboard, the primary selection or both. The application resets the flags. *>
+	DString clipboard;
+	bool wants_clipboard;
+	bool wants_primary;
 
 	<* Lines of the history that are scrolled into view, 0 at the end. *>
 	sz view;
@@ -125,7 +140,7 @@ struct Terminal
 <* @require columns > 0 && rows > 0 *>
 fn void Terminal.init(&self, int columns, int rows, sz history)
 {
-	*self = { .columns = columns, .rows = rows, .bottom = rows - 1, .frame = 1, .all_changed = 1, .ambiguous_width = 1 };
+	*self = { .columns = columns, .rows = rows, .bottom = rows - 1, .frame = 1, .all_changed = 1, .ambiguous_width = 1, .version = "0" };
 	self.primary.init(columns, rows, history);
 	self.alternate.init(columns, rows, 0);
 	self.grid = &self.primary;
@@ -134,6 +149,7 @@ fn void Terminal.init(&self, int columns, int rows, sz history)
 	self.row_changed = mem::new_array(ulong, rows);
 	self.palette.reset();
 	self.reply.init(mem);
+	self.clipboard.init(mem);
 }
 
 fn void Terminal.free(&self)
@@ -141,6 +157,9 @@ fn void Terminal.free(&self)
 	self.primary.free();
 	self.alternate.free();
 	self.clusters.free_all();
+	self.links.free_all();
+	self.clipboard.free();
+	if (self.parser.string.len) mem::free(self.parser.string.ptr);
 	mem::free(self.tabs);
 	mem::free(self.row_changed);
 	self.reply.free();
@@ -198,6 +217,7 @@ fn void Terminal.reset(&self)
 	self.cursor = {};
 	self.saved = {};
 	self.modes = {};
+	self.keys = {};
 	self.last = {};
 	self.last_printed = 0;
 	self.cursor_shape = BLOCK;

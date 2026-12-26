@@ -136,6 +136,7 @@ fn void on_keyboard_leave(void* data, WlKeyboard* self, uint serial, WlSurface* 
 {
 	Window* window = data;
 	window.seat.repeat.stop();
+	window.seat.keys.forget_held_keys();
 	window.handler.focus_changed(false);
 }
 

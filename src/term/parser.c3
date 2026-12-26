@@ -10,8 +10,6 @@ import std::math;
 
 const int MAX_PARAMETERS = 32;
 const int MAX_PARAMETER = 65535;
-<* Longer OSC strings are ignored. Titles and colors need far less. *>
-const sz MAX_STRING = 4096;
 
 enum ParserState @private
 {
@@ -23,7 +21,8 @@ enum ParserState @private
 	<* A malformed CSI sequence is skipped up to its end. *>
 	CSI_IGNORE,
 	OSC,
-	<* DCS, SOS, PM and APC strings, none of which is supported. *>
+	DCS,
+	<* SOS, PM and APC strings, none of which is supported. *>
 	IGNORED_STRING,
 	<* An ESC inside of a string, which ends it. *>
 	STRING_ESCAPE,
@@ -32,7 +31,8 @@ enum ParserState @private
 struct Parser
 {
 	ParserState state;
-	bool is_osc;
+	<* The kind of string that an ESC ended, maybe. *>
+	ParserState ended_string;
 
 	int[MAX_PARAMETERS] parameters;
 	<* Bit i: parameter i was given. *>
@@ -46,8 +46,10 @@ struct Parser
 	char intermediate;
 	bool too_many;
 
-	char[MAX_STRING] string;
+	<* See strings.c3. *>
+	char[] string;
 	sz string_length;
+	bool too_long;
 
 	<* Unfinished UTF-8 character: bits so far, bytes missing, range of the next byte. *>
 	uint codepoint;
@@ -212,7 +214,7 @@ fn void Terminal.step(&self, char c)
 	}
 
 	// These work everywhere, even in the middle of a sequence.
-	if (parser.state != OSC && parser.state != IGNORED_STRING && parser.state != STRING_ESCAPE)
+	if (parser.state < ParserState.OSC)
 	{
 		switch (c)
 		{
@@ -267,26 +269,24 @@ fn void Terminal.step(&self, char c)
 		case CSI_IGNORE:
 			if (c >= 0x40) parser.state = GROUND;
 		case OSC:
+		case DCS:
 		case IGNORED_STRING:
 			switch (c)
 			{
 				case 0x07:
-					if (parser.state == OSC) self.finish_osc(true);
+					if (parser.state == OSC) self.finish_string(OSC, true);
 				case 0x18:
 				case 0x1A:
 					parser.state = GROUND;
 				case 0x1B:
-					parser.is_osc = parser.state == OSC;
+					parser.ended_string = parser.state;
 					parser.state = STRING_ESCAPE;
 				default:
-					if (parser.state != OSC || c < 0x20) return;
-					// One more than allowed marks the string as too long.
-					if (parser.string_length < MAX_STRING) parser.string[parser.string_length] = c;
-					if (parser.string_length <= MAX_STRING) parser.string_length++;
+					if (parser.state != IGNORED_STRING && c >= 0x20) parser.collect(c);
 			}
 		case STRING_ESCAPE:
 			bool ended = c == '\\';
-			if (ended && parser.is_osc) self.finish_osc(false);
+			if (ended) self.finish_string(parser.ended_string, false);
 			parser.state = GROUND;
 			if (ended) return;
 			// Not a string terminator, but the start of another sequence.
@@ -343,9 +343,9 @@ fn void Terminal.escape(&self, char c)
 			parser.too_many = false;
 			parser.parameters[0] = 0;
 		case ']':
-			parser.state = OSC;
-			parser.string_length = 0;
+			parser.start_string(OSC);
 		case 'P':
+			parser.start_string(DCS);
 		case 'X':
 		case '^':
 		case '_':

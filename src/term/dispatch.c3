@@ -4,6 +4,42 @@ import std::math, std::io;
 
 const String NAME @private = "baremTTY";
 
+<*
+ Primary device attributes: a VT220 (62) with colors (22), and with access to the clipboard (52) if
+ the user allows it. Programs only use this to find out that there is a terminal at all.
+*>
+fn void Terminal.report_attributes(&self)
+{
+	self.reply.append_string(self.allow_clipboard ? "\x1b[?62;22;52c" : "\x1b[?62;22c");
+}
+
+<*
+ Secondary device attributes: a VT220 (1) and the version, 300 for 0.3.0. Vim uses the modern mouse
+ protocol if it is at least 277, the version of xterm that introduced it.
+*>
+fn void Terminal.report_version(&self)
+{
+	int number;
+	String rest = self.version;
+	for (int i = 0; i < 3; i++)
+	{
+		String part = rest;
+		if (try end = rest.index_of_char('.'))
+		{
+			part = rest[:end];
+			rest = rest[end + 1..];
+		}
+		else
+		{
+			rest = "";
+		}
+		sz digits;
+		while (digits < part.len && part[digits] >= '0' && part[digits] <= '9') digits++;
+		number = number * 100 + (part[:digits].to_int() ?? 0) % 100;
+	}
+	self.reply.appendf("\x1b[>1;%d;0c", number);
+}
+
 fn void Terminal.control(&self, char c)
 {
 	if (c >= '\b' && c <= '\r') self.last.valid = false;
@@ -153,7 +189,7 @@ fn void Terminal.csi_dispatch(&self, char c)
 		case 'b':
 			self.repeat_last(count);
 		case 'c':
-			if (!parser.get(0)) self.reply.append_string("\x1b[?62;22c");
+			if (!parser.get(0)) self.report_attributes();
 		case 'd':
 			int x = self.cursor.x;
 			self.move_to(x, count - 1);
@@ -194,7 +230,7 @@ fn void Terminal.csi_dispatch(&self, char c)
 		case 's':
 			self.save_cursor();
 		case 't':
-			if (parser.get(0) == 18) self.reply.appendf("\x1b[8;%d;%dt", self.rows, self.columns);
+			self.report_size(parser.get(0));
 		case 'u':
 			self.restore_cursor();
 		default:
@@ -221,12 +257,34 @@ fn void Terminal.csi_intermediate(&self, char c)
 		}
 		return;
 	}
-	if (parser.intermediate == '$' && c == 'p' && parser.prefix == '?')
+	if (parser.intermediate == '$' && c == 'p' && (parser.prefix == '?' || !parser.prefix))
 	{
+		// DECRQM: 0 is an unknown mode, 1 a set and 2 a reset one.
 		int mode = parser.get(0);
 		int state = 0;
-		if (try enabled = self.private_mode(mode)) state = enabled ? 1 : 2;
-		self.reply.appendf("\x1b[?%d;%d$y", mode, state);
+		bool? enabled = parser.prefix ? self.private_mode(mode) : self.ansi_mode(mode);
+		if (try enabled) state = enabled ? 1 : 2;
+		self.reply.appendf(parser.prefix ? "\x1b[?%d;%d$y" : "\x1b[%d;%d$y", mode, state);
+	}
+}
+
+<*
+ The size of the text area in pixels (14) or cells (18), or of a cell in pixels (16). Pixels are those
+ of the framebuffer, as in the window size of the pseudoterminal: with an output scale of 2 there
+ are twice as many as logical ones. Wayland does not tell the position of a window or the size
+ of the screen, so nothing else is answered.
+*>
+fn void Terminal.report_size(&self, int what)
+{
+	bool known = self.cell_width && self.cell_height;
+	switch (what)
+	{
+		case 14:
+			if (known) self.reply.appendf("\x1b[4;%d;%dt", self.rows * self.cell_height, self.columns * self.cell_width);
+		case 16:
+			if (known) self.reply.appendf("\x1b[6;%d;%dt", self.cell_height, self.cell_width);
+		case 18:
+			self.reply.appendf("\x1b[8;%d;%dt", self.rows, self.columns);
 	}
 }
 
@@ -247,15 +305,22 @@ fn void Terminal.csi_private(&self, char c)
 					self.erase_line(parser.get(0));
 				case 'n':
 					if (parser.get(0) == 6) self.reply.appendf("\x1b[?%d;%dR", self.cursor.y + 1, self.cursor.x + 1);
+				case 'u':
+					self.reply.appendf("\x1b[?%du", self.key_settings().flags);
 			}
+		case '=':
+			if (c == 'u') self.key_settings().change(parser.get(0), parser.get(1, 1));
+		case '<':
+			if (c == 'u') self.key_settings().pop(parser.repeat());
 		case '>':
 			switch (c)
 			{
 				case 'c':
-					// The version of xterm that programs expect for all mouse modes above.
-					if (!parser.get(0)) self.reply.append_string("\x1b[>41;354;0c");
+					if (!parser.get(0)) self.report_version();
 				case 'q':
-					if (!parser.get(0)) self.reply.appendf("\x1bP>|%s\x1b\\", NAME);
+					if (!parser.get(0)) self.reply.appendf("\x1bP>|%s(%s)\x1b\\", NAME, self.version);
+				case 'u':
+					self.key_settings().push(parser.get(0));
 			}
 	}
 }
@@ -288,6 +353,16 @@ fn bool? Terminal.private_mode(&self, int mode)
 		case 2026: return modes.synchronized;
 		case 2027: return !modes.no_clusters;
 		default:   return UNKNOWN_MODE~;
+	}
+}
+
+fn bool? Terminal.ansi_mode(&self, int mode)
+{
+	switch (mode)
+	{
+		case 4:  return self.modes.insert;
+		case 20: return self.modes.newline;
+		default: return UNKNOWN_MODE~;
 	}
 }
 
@@ -368,6 +443,7 @@ fn void Terminal.soft_reset(&self)
 	self.top = 0;
 	self.bottom = self.rows - 1;
 	self.cursor.pen = {};
+	*self.key_settings() = {};
 	self.cursor.origin = false;
 	self.cursor.graphics = {};
 	self.cursor.charset = 0;
@@ -440,20 +516,24 @@ fn void Terminal.select_graphics(&self)
 		while (last + 1 < parser.count && parser.joined >> (last + 1) & 1) last++;
 		switch (value)
 		{
-			case 0:        *pen = {};
+			case 0:        *pen = { .flags = pen.flags & LINK_MASK };
 			case 1:        pen.flags |= BOLD;
 			case 2:        pen.flags |= DIM;
 			case 3:        pen.flags |= ITALIC;
 			case 4:
-				pen.flags |= UNDERLINE;
-				if (last > i && !parser.get(i + 1)) pen.flags &= ~UNDERLINE;
+				pen.flags = (pen.flags & ~UNDERLINE_STYLE) | UNDERLINE;
+				if (last == i) break;
+				// 4:0 none, 4:1 single, 4:2 double, 4:3 curly, 4:4 dotted, 4:5 dashed
+				int style = parser.get(i + 1);
+				if (!style) pen.flags &= ~UNDERLINE;
+				if (style > 1 && style <= 5) pen.flags |= (uint)(style - 1) << UNDERLINE_STYLE_SHIFT;
 			case 7:        pen.flags |= REVERSE;
 			case 8:        pen.flags |= HIDDEN;
 			case 9:        pen.flags |= STRIKE;
-			case 21:       pen.flags |= UNDERLINE;
+			case 21:       pen.flags = (pen.flags & ~UNDERLINE_STYLE) | UNDERLINE | UNDERLINE_DOUBLE;
 			case 22:       pen.flags &= ~(BOLD | DIM);
 			case 23:       pen.flags &= ~ITALIC;
-			case 24:       pen.flags &= ~UNDERLINE;
+			case 24:       pen.flags &= ~(UNDERLINE | UNDERLINE_STYLE);
 			case 27:       pen.flags &= ~REVERSE;
 			case 28:       pen.flags &= ~HIDDEN;
 			case 29:       pen.flags &= ~STRIKE;
@@ -503,122 +583,4 @@ fn int Terminal.extended_color(&self, int index, int last, uint* color)
 		default:
 			return last - index;
 	}
-}
-
-// ---- OSC ----
-
-fn void Terminal.finish_osc(&self, bool bell)
-{
-	Parser* parser = &self.parser;
-	parser.state = GROUND;
-	if (parser.string_length > MAX_STRING) return;
-	String text = (String)parser.string[:parser.string_length];
-	String terminator = bell ? "\a" : "\x1b\\";
-
-	String arguments = "";
-	if (try separator = text.index_of_char(';'))
-	{
-		arguments = text[separator + 1..];
-		text = text[:separator];
-	}
-	switch (text)
-	{
-		case "0":
-		case "2":
-			self.set_title(arguments);
-		case "4":
-			self.set_indexed_colors(arguments, terminator);
-		case "10":
-			self.set_color(10, &self.palette.foreground, arguments, terminator);
-		case "11":
-			self.set_color(11, &self.palette.background, arguments, terminator);
-		case "12":
-			self.set_color(12, &self.palette.cursor, arguments, terminator);
-		case "104":
-			if (!arguments.len)
-			{
-				for (int i = 0; i < 256; i++) self.palette.colors[i] = initial_color(i);
-			}
-			else if (try index = arguments.to_int())
-			{
-				if (index >= 0 && index < 256) self.palette.colors[index] = initial_color(index);
-			}
-			self.touch_all();
-		case "110":
-			self.palette.foreground = DEFAULT_FOREGROUND;
-			self.touch_all();
-		case "111":
-			self.palette.background = DEFAULT_BACKGROUND;
-			self.touch_all();
-		case "112":
-			self.palette.cursor = DEFAULT_CURSOR;
-			self.touch_all();
-	}
-}
-
-<* Cuts at a character boundary. Control characters never get into an OSC string. *>
-fn void Terminal.set_title(&self, String title)
-{
-	if (title.len >= MAX_TITLE)
-	{
-		sz end = MAX_TITLE - 1;
-		while (end > 0 && title[end] & 0xC0 == 0x80) end--;
-		title = title[:end];
-	}
-	self.title_buffer[:title.len] = title[..];
-	self.title_length = title.len;
-	self.title_changed = true;
-}
-
-fn void Terminal.set_indexed_colors(&self, String arguments, String terminator)
-{
-	while (try separator = arguments.index_of_char(';'))
-	{
-		int? index = arguments[:separator].to_int();
-		arguments = arguments[separator + 1..];
-		String color = arguments;
-		if (try next = arguments.index_of_char(';'))
-		{
-			color = arguments[:next];
-			arguments = arguments[next + 1..];
-		}
-		else
-		{
-			arguments = "";
-		}
-		if (catch index) return;
-		if (index < 0 || index > 255) return;
-		if (color == "?")
-		{
-			self.reply.appendf("\x1b]4;%d;", index);
-			self.report_color(self.palette.colors[index], terminator);
-		}
-		else if (try rgb = parse_color(color))
-		{
-			self.palette.colors[index] = rgb;
-			self.touch_all();
-		}
-	}
-}
-
-fn void Terminal.set_color(&self, int number, uint* target, String argument, String terminator)
-{
-	if (argument == "?")
-	{
-		self.reply.appendf("\x1b]%d;", number);
-		self.report_color(*target, terminator);
-	}
-	else if (try rgb = parse_color(argument))
-	{
-		*target = rgb;
-		self.touch_all();
-	}
-}
-
-fn void Terminal.report_color(&self, uint rgb, String terminator)
-{
-	uint red = (rgb >> 16 & 0xFF) * 0x101;
-	uint green = (rgb >> 8 & 0xFF) * 0x101;
-	uint blue = (rgb & 0xFF) * 0x101;
-	self.reply.appendf("rgb:%04x/%04x/%04x%s", red, green, blue, terminator);
 }

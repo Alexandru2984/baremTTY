@@ -25,6 +25,13 @@ const uint WIDE      = 1 << 8;
 const uint WIDE_TAIL = 1 << 9;
 <* Unused cell at the end of a row, because the next character is wide and did not fit. *>
 const uint FILLER    = 1 << 10;
+<* How a cell with UNDERLINE is underlined, a single line if there is nothing else. *>
+const uint UNDERLINE_STYLE_SHIFT = 11;
+const uint UNDERLINE_STYLE  = 7 << UNDERLINE_STYLE_SHIFT;
+const uint UNDERLINE_DOUBLE = 1 << UNDERLINE_STYLE_SHIFT;
+const uint UNDERLINE_CURLY  = 2 << UNDERLINE_STYLE_SHIFT;
+const uint UNDERLINE_DOTTED = 3 << UNDERLINE_STYLE_SHIFT;
+const uint UNDERLINE_DASHED = 4 << UNDERLINE_STYLE_SHIFT;
 
 struct Cell
 {

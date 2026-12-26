@@ -25,6 +25,9 @@ extern fn XkbState* xkb_state_new(XkbKeymap* keymap) @private;
 extern fn void xkb_state_unref(XkbState* state) @private;
 extern fn uint xkb_state_key_get_one_sym(XkbState* state, uint key) @private;
 extern fn CInt xkb_state_key_get_utf8(XkbState* state, uint key, char* buffer, usz size) @private;
+extern fn uint xkb_state_key_get_layout(XkbState* state, uint key) @private;
+extern fn CInt xkb_keymap_key_get_syms_by_level(XkbKeymap* keymap, uint key, uint layout, uint level, uint** syms) @private;
+extern fn uint xkb_keysym_to_utf32(uint keysym) @private;
 extern fn CInt xkb_state_update_mask(XkbState* state, uint depressed, uint latched, uint locked,
                                      uint depressed_layout, uint latched_layout, uint locked_layout) @private;
 extern fn CInt xkb_state_mod_name_is_active(XkbState* state, ZString name, CInt type) @private;
@@ -36,6 +39,8 @@ struct Keyboard
 	XkbContext* context;
 	XkbKeymap* keymap;
 	XkbState* state;
+	<* Modifier keys that are down, one bit for each from Shift_L to Super_R. *>
+	uint held;
 }
 
 <*
@@ -74,12 +79,17 @@ fn void Keyboard.update_modifiers(&self, uint depressed, uint latched, uint lock
 *>
 fn KeyEvent Keyboard.translate(&self, uint evdev_code, bool pressed)
 {
-	KeyEvent event = { .pressed = pressed };
+	KeyEvent event = { .code = evdev_code, .pressed = pressed };
 	if (!self.state) return event;
 
 	uint key = evdev_code + EVDEV_OFFSET;
 	event.keysym = xkb_state_key_get_one_sym(self.state, key);
 	event.modifiers = self.held_modifiers();
+	event.plain_keysym = self.keysym(key, 0);
+	event.unshifted = character_of(event.plain_keysym);
+	event.shifted = character_of(self.keysym(key, 1));
+	if (evdev_code < US_LAYOUT.len) event.us_layout = US_LAYOUT[evdev_code];
+	if (event.is_modifier()) self.apply_modifier_key(&event);
 	if (pressed)
 	{
 		int length = xkb_state_key_get_utf8(self.state, key, &event.text_buffer, KEY_TEXT_CAPACITY);
@@ -87,6 +97,58 @@ fn KeyEvent Keyboard.translate(&self, uint evdev_code, bool pressed)
 		if (length > 0 && length < KEY_TEXT_CAPACITY) event.text_length = length;
 	}
 	return event;
+}
+
+<* The characters of a US keyboard by key code, from linux/input-event-codes.h. *>
+const char[58] US_LAYOUT @private = "\0\x001234567890-=\0\0qwertyuiop[]\0\0asdfghjkl;'`\0\\zxcvbnm,./\0\0\0 ";
+
+<* The keysym of a key with (1) or without (0) Shift, whatever is held now. *>
+fn uint Keyboard.keysym(&self, uint key, uint level)
+{
+	uint layout = xkb_state_key_get_layout(self.state, key);
+	uint* syms;
+	if (layout == uint::max || xkb_keymap_key_get_syms_by_level(self.keymap, key, layout, level, &syms) != 1) return 0;
+	return syms[0];
+}
+
+fn uint character_of(uint keysym) @private
+{
+	uint character = xkb_keysym_to_utf32(keysym);
+	return character < ' ' || character == 0x7F ? 0 : character;
+}
+
+<*
+ The server announces the effect of a modifier key after the key itself, but the event should
+ include it. A modifier stays set as long as the same key on the other side is held.
+*>
+fn void Keyboard.apply_modifier_key(&self, KeyEvent* event)
+{
+	uint index = event.keysym - KEY_SHIFT_LEFT;
+	if (index > KEY_LOGO_RIGHT - KEY_SHIFT_LEFT) return;
+	if (event.pressed)
+	{
+		self.held |= 1u << index;
+	}
+	else
+	{
+		self.held &= ~(1u << index);
+	}
+	uint pair = 3u << (index & ~1u);
+	bool active = self.held & pair != 0;
+	switch (KEY_SHIFT_LEFT + (index & ~1u))
+	{
+		case KEY_SHIFT_LEFT: event.modifiers.shift = active;
+		case KEY_CTRL_LEFT:  event.modifiers.ctrl = active;
+		case KEY_ALT_LEFT:   event.modifiers.alt = active;
+		case KEY_LOGO_LEFT:  event.modifiers.logo = active;
+	}
+	if (event.keysym == KEY_CAPS_LOCK && event.pressed && !event.modifiers.caps_lock) event.modifiers.caps_lock = true;
+}
+
+<* The keys were released while another window had the focus. *>
+fn void Keyboard.forget_held_keys(&self)
+{
+	self.held = 0;
 }
 
 fn Modifiers Keyboard.held_modifiers(&self)
@@ -97,6 +159,8 @@ fn Modifiers Keyboard.held_modifiers(&self)
 		.ctrl = self.modifier_active("Control"),
 		.alt = self.modifier_active("Mod1"),
 		.logo = self.modifier_active("Mod4"),
+		.caps_lock = self.modifier_active("Lock"),
+		.num_lock = self.modifier_active("Mod2"),
 	};
 }
 

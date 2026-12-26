@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell sets_size draws_cells sends_keys copies pastes_text scrolls_back moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell sets_size draws_cells sends_keys sends_modern_keys opens_links guards_clipboard copies pastes_text scrolls_back moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -160,6 +160,59 @@ sends_keys() {
     type_keys 'aż' -k Up -k Return -k BackSpace -k F5 -k Tab -M ctrl c -k Left -m ctrl -M alt x -m alt -k Delete -M shift -k Tab -m shift -k Escape
     finish
     expect_file keys "$(printf 'a\305\274\033OA\r\177\033[15~\t\003\033[1;5D\033x\033[3~\033[Z\033')"
+}
+
+# type_on LAYOUT LINE...: types on a virtual keyboard with a real layout, see virtual_keyboard.py.
+type_on() {
+    local layout=$1
+    shift
+    { echo 'sleep 300'; printf '%s\n' "$@"; echo 'sleep 100'; } | python3 "$here/virtual_keyboard.py" "$layout"
+}
+
+# The keyboard protocol of kitty with two layouts. tests/integration/compare_keys.py covers all keys.
+sends_modern_keys() {
+    start_app -e sh -c 'stty raw -echo; printf "\033[>7u\033[?u"; head -c 79 >keys; printf "\033[<u"; head -c 3 >old'
+    type_on us,ru 'tap esc a' 'press leftctrl leftshift' 'tap a' 'release leftshift leftctrl' \
+        'layout 1' 'press leftctrl' 'tap c' 'release leftctrl' 'layout 0'
+    type_on us 'press leftctrl' 'tap i' 'release leftctrl' 'tap up'
+    finish
+    # The answer to the question about the flags comes first.
+    expect_file keys "$(printf '\033[?7u\033[27u\033[27;1:3ua\033[97;1:3u\033[97:65;6u\033[97:65;6:3u\033[1089::99;5u\033[1089::99;5:3u')"
+    expect_file old "$(printf '\t\033[A' | head -c 3)"
+}
+
+# Only a click together with Ctrl opens a link, and only if a browser is meant to handle it.
+opens_links() {
+    mkdir bin
+    printf '#!/bin/sh\nprintf "%%s|" "$@" >>%s/opened\n' "$PWD" >bin/xdg-open
+    chmod +x bin/xdg-open
+    PATH=$PWD/bin:$PATH start_app -e sh -c 'printf "\033]8;;https://example.org/?a=\$(x)&b\007link\033]8;;\007 \033]8;;file:///bin/sh\007file\033]8;;\007"; read _'
+    attach_pointer
+    python3 "$here/virtual_keyboard.py" us 2>/dev/null 8>&- < <(sleep 0.5; echo 'press leftctrl'; sleep 1.5; echo 'release leftctrl'; sleep 0.8) &
+    point_at 1 0
+    click # without Ctrl
+    [ ! -e opened ] || fail 'a plain click has opened a link'
+    sleep 0.6
+    cursor 13 18
+    expect_pixel 20 $((8 + 18 * 30 + 1)) 3b4656 # the address is shown in the last row
+    click
+    wait_for test -s opened
+    point_at 6 0
+    click
+    sleep 0.2
+    window kill
+    finish
+    [ "$(cat opened)" = 'https://example.org/?a=$(x)&b|' ] || fail "opened '$(cat opened)'"
+    grep -q 'links of this kind are not opened' app.log || fail 'nothing was said about the other link'
+}
+
+# Without permission, a program can neither write nor read the clipboard.
+guards_clipboard() {
+    printf 'secret' | wl-copy
+    start_app -e sh -c 'stty raw -echo; printf "\033]52;c;aGVsbG8=\007\033]52;c;?\007\033[6n"; head -c 6 >answer; sleep 1'
+    finish
+    expect_file answer "$(printf '\033[1;1R')"
+    [ "$(wl-paste -n)" = secret ] || fail "the clipboard contains '$(wl-paste -n)'"
 }
 
 copies() {
