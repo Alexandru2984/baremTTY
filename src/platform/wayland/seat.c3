@@ -27,6 +27,8 @@ struct Seat @private
 	uint enter_serial;
 	<* Serial of the latest button press, 0 while no button is down. *>
 	uint press_serial;
+	<* Serial of the latest key or button press. *>
+	uint input_serial;
 	<* Collected until the frame event. *>
 	int scroll_steps;
 	double scroll_distance;
@@ -34,6 +36,8 @@ struct Seat @private
 	WlCursorTheme* cursor_theme;
 	WlSurface* cursor_surface;
 	int cursor_scale;
+	<* Name of the image in the theme, null for the arrow. *>
+	ZString cursor_name;
 }
 
 WlSeatListener seat_listener @private = { .capabilities = &on_seat_capabilities, .name = &on_seat_name };
@@ -140,6 +144,7 @@ fn void on_key(void* data, WlKeyboard* self, uint serial, uint time, uint key, u
 	Window* window = data;
 	Seat* seat = &window.seat;
 	bool pressed = state == wl::WL_KEYBOARD_KEY_STATE_PRESSED;
+	if (pressed) seat.input_serial = serial;
 	if (!pressed)
 	{
 		seat.repeat.release(key);
@@ -151,6 +156,8 @@ fn void on_key(void* data, WlKeyboard* self, uint serial, uint time, uint key, u
 	KeyEvent event = seat.keys.translate(key, pressed);
 	window.handler.key_event(&event);
 }
+
+fn Modifiers Window.held_modifiers(&self) => self.seat.keys.held_modifiers();
 
 <* Wayland leaves key repeat to the client. Uses the modifiers held now, not at the first press. *>
 fn void Window.repeat_key(&self)
@@ -224,6 +231,7 @@ fn void on_pointer_button(void* data, WlPointer* self, uint serial, uint time, u
 	Window* window = data;
 	bool pressed = state == wl::WL_POINTER_BUTTON_STATE_PRESSED;
 	window.seat.press_serial = pressed ? serial : 0;
+	if (pressed) window.seat.input_serial = serial;
 	window.send_pointer(pressed ? PointerAction.PRESS : PointerAction.RELEASE, button);
 }
 
@@ -259,6 +267,14 @@ fn void on_pointer_axis_stop(void* data, WlPointer* self, uint time, uint axis) 
 
 // ---- Cursor ----
 
+<* Selects the image by its name in cursor themes, such as "text". *>
+fn void Window.set_cursor(&self, ZString name)
+{
+	if (self.seat.cursor_name == name) return;
+	self.seat.cursor_name = name;
+	self.update_cursor();
+}
+
 <*
  The cursor image is undefined after wl_pointer.enter until the client sets one. Failing to
  find a theme only costs the cursor image, so it is not treated as an error.
@@ -282,7 +298,9 @@ fn void Window.update_cursor(&self)
 	}
 	if (!seat.cursor_theme) return;
 
-	WlCursor* cursor = wl::wl_cursor_theme_get_cursor(seat.cursor_theme, "default");
+	WlCursor* cursor;
+	if (seat.cursor_name) cursor = wl::wl_cursor_theme_get_cursor(seat.cursor_theme, seat.cursor_name);
+	if (!cursor) cursor = wl::wl_cursor_theme_get_cursor(seat.cursor_theme, "default");
 	if (!cursor) cursor = wl::wl_cursor_theme_get_cursor(seat.cursor_theme, "left_ptr");
 	if (!cursor || !cursor.image_count) return;
 

@@ -33,6 +33,8 @@ struct ShmBuffer @private
 	char[] memory;
 	WlBuffer* handle;
 	Framebuffer view;
+	<* See FrameInfo.contents. *>
+	ulong contents;
 	bool busy;
 }
 
@@ -104,6 +106,7 @@ fn void? BufferPool.reshape(&self, ShmBuffer* slot, int width, int height)
 		slot.handle = null;
 	}
 
+	slot.contents = 0;
 	slot.view = gfx::wrap(slot.memory, width, height, layout.stride)!;
 	slot.handle = slot.pool.create_buffer(0, width, height, layout.stride, wl::WL_SHM_FORMAT_XRGB8888);
 	if (!slot.handle) return SHM_ALLOCATION_FAILED~;

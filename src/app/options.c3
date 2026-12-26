@@ -2,14 +2,18 @@
 module bt::app;
 import bt::gfx;
 
-const String USAGE = `usage: baremtty [options]
+const String USAGE = `usage: baremtty [options] [-e COMMAND [ARGUMENTS...]]
 
+  -e COMMAND...       run a program instead of the shell; must come last
   --help              show this help and exit
   --version           show the version and exit
   --renderer=NAME     rendering backend; only 'software' exists
   --cpu-path=NAME     pixel kernels: auto (default), c3, sse2 or avx2
   --font=PATH         font file to use instead of the system monospace font
+  --font-size=N       size of the text in pixels, 15 by default
   --diagnostics       log debug messages and print a summary on exit
+  --title-bar         draw the own title bar even if the compositor offers one
+  --demo              show the demonstration of the renderer instead of a terminal
   --frame-test=N      draw N animated frames paced by the compositor, then exit
 `;
 
@@ -26,6 +30,11 @@ struct Options
 	CpuPath cpu_path;
 	<* Number of frames to draw in the frame pacing test, 0 for normal operation. *>
 	int frame_test;
+	bool demo;
+	bool title_bar;
+	int font_size;
+	<* The program to run and its arguments. Empty for the shell. *>
+	String[] command;
 }
 
 const int MAX_TEST_FRAMES @private = 1_000_000;
@@ -37,9 +46,16 @@ const int MAX_TEST_FRAMES @private = 1_000_000;
 fn Options? parse_options(String[] args, String* message)
 {
 	*message = "";
-	Options options;
-	foreach (arg : args)
+	Options options = { .font_size = DEFAULT_FONT_SIZE };
+	foreach (index, arg : args)
 	{
+		if (arg == "-e")
+		{
+			options.command = args[index + 1..];
+			if (options.command.len) return options;
+			*message = "option '-e' needs a command";
+			return INVALID_ARGUMENTS~;
+		}
 		String name = arg;
 		String value;
 		bool has_value;
@@ -55,6 +71,8 @@ fn Options? parse_options(String[] args, String* message)
 			case "--help":        options.help = true;
 			case "--version":     options.version = true;
 			case "--diagnostics": options.diagnostics = true;
+			case "--demo":        options.demo = true;
+			case "--title-bar":   options.title_bar = true;
 			case "--renderer":
 				needs_value = true;
 				if (has_value && value != "software")
@@ -76,6 +94,14 @@ fn Options? parse_options(String[] args, String* message)
 			case "--font":
 				needs_value = true;
 				options.font_path = value;
+			case "--font-size":
+				needs_value = true;
+				options.font_size = value.to_int() ?? 0;
+				if (has_value && (options.font_size < MIN_FONT_SIZE || options.font_size > MAX_FONT_SIZE))
+				{
+					*message = string::tformat("--font-size needs a number from %d to %d", MIN_FONT_SIZE, MAX_FONT_SIZE);
+					return INVALID_ARGUMENTS~;
+				}
 			case "--frame-test":
 				needs_value = true;
 				options.frame_test = value.to_int() ?? 0;

@@ -1,6 +1,6 @@
 module bt::tests::text_area @private;
 import std::core::test;
-import bt::app;
+import bt::demo;
 
 <* The incremental layout has to match a computation from scratch. *>
 fn void check_layout(TextArea* area)
@@ -18,7 +18,7 @@ fn void erase(TextArea* area) => area.remove(area.previous(area.cursor), area.cu
 
 module bt::tests::text_area @test;
 import std::core::test;
-import bt::app, bt::tests::guarded;
+import bt::demo, bt::tests::guarded;
 
 fn void text_is_cleaned_up()
 {

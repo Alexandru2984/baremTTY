@@ -147,7 +147,7 @@ fn void Terminal.selection_overwritten(&self, int row)
 	if (line >= self.selection.start.line && line <= self.selection.end.line) self.clear_selection();
 }
 
-<* Appends the selected text to `out`. Wrapped rows are joined, blank ends of lines are left out. *>
+<* Appends the selected text to `out`. Wrapped rows are joined, spaces at the end of lines are left out. *>
 fn void Terminal.copy_selection(&self, DString* out)
 {
 	Selection* selection = &self.selection;
@@ -160,8 +160,45 @@ fn void Terminal.copy_selection(&self, DString* out)
 		int to = number == selection.end.line ? selection.end.x + 1 : self.columns;
 		int length = line.wrapped ? self.columns : line.length();
 		append_cells(out, line, from, math::min(to, length));
-		if (number < selection.end.line && !line.wrapped) out.append_char('\n');
+		if (number == selection.end.line || line.wrapped) continue;
+		while (out.len() && out.str_view()[^1] == ' ') out.chop(out.len() - 1);
+		out.append_char('\n');
 	}
+}
+
+<*
+ How many characters the cursor has to move to get to a cell of the line being edited: negative to
+ the left, 0 if the cell belongs to other text. A cell behind the end of the text means its end.
+*>
+fn int Terminal.distance_from_cursor(&self, Point target)
+{
+	Point cursor = { self.grid.pushed + self.cursor.y, self.cursor.x };
+	for (sz line = math::min(cursor.line, target.line); line < math::max(cursor.line, target.line); line++)
+	{
+		if (!self.continues(line)) return 0;
+	}
+	// The cursor may be behind the end itself, after a space.
+	int length = self.find_line(target.line).length();
+	if (target.line == cursor.line) length = math::max(length, cursor.x);
+	if (target.x > length) target.x = length;
+	if (target.x < self.columns && self.find_line(target.line).cells[target.x].flags & WIDE_TAIL) target.x--;
+
+	bool backwards = target.before(cursor);
+	Point from = backwards ? target : cursor;
+	Point to = backwards ? cursor : target;
+	int count;
+	while (from.before(to))
+	{
+		Line* line = self.find_line(from.line);
+		if (from.x == self.columns)
+		{
+			from = { from.line + 1, 0 };
+			continue;
+		}
+		if (!(line.cells[from.x].flags & (WIDE_TAIL | FILLER))) count++;
+		from.x++;
+	}
+	return backwards ? -count : count;
 }
 
 fn void append_cells(DString* out, Line* line, int from, int to) @private

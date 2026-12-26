@@ -55,6 +55,8 @@ struct Modes
 	bool focus_events;
 	bool sgr_mouse;
 	bool no_alternate_scroll;
+	<* The program is in the middle of a frame that should not be shown yet. *>
+	bool synchronized;
 	MouseMode mouse;
 }
 
@@ -189,6 +191,12 @@ fn void Terminal.touch(&self, int row) @inline
 {
 	self.row_changed[row] = self.frame;
 	if (self.selection.active) self.selection_overwritten(row);
+}
+
+<* The row has to be drawn again, although its text is the same. *>
+fn void Terminal.refresh_row(&self, int row)
+{
+	if (row < self.rows) self.row_changed[row] = self.frame;
 }
 
 fn void Terminal.touch_all(&self) @inline

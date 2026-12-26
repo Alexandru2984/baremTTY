@@ -49,6 +49,8 @@ const uint KEY_F5        = 0xffc2;
 const uint KEY_F12       = 0xffc9;
 // The numeric keypad without NumLock.
 const uint KEY_KP_ENTER     = 0xff8d;
+const uint KEY_KP_ADD       = 0xffab;
+const uint KEY_KP_SUBTRACT  = 0xffad;
 const uint KEY_KP_HOME      = 0xff95;
 const uint KEY_KP_LEFT      = 0xff96;
 const uint KEY_KP_UP        = 0xff97;

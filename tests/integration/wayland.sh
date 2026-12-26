@@ -7,7 +7,7 @@
 # and never touch the desktop session. Needs sway, grim, wtype, wl-clipboard and python3;
 # valgrind and qemu-user are optional.
 #
-# shellcheck disable=SC2329  # the scenario functions are called by name in run()
+# shellcheck disable=SC2329,SC2016  # scenarios are called by name, inner scripts are quoted
 set -uo pipefail
 export LC_ALL=C.UTF-8 # typed text is not limited to ASCII
 
@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell sets_size draws_cells sends_keys copies pastes_text scrolls_back moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -63,6 +63,8 @@ start_app() {
     sleep 0.2 # let the configure events caused by floating the window settle
 }
 
+start_demo() { start_app --demo; }
+
 # finish [exit status]: waits for the application, bounded, and checks how it exited.
 finish() {
     timeout 5 tail --pid="$app_pid" -f /dev/null || fail "the application did not exit"
@@ -101,10 +103,227 @@ scroll() { echo "scroll $1" >&9; sleep 0.1; }
 type_keys() { wtype -s 300 "$@" -s 100; }
 press_paste() { type_keys -M ctrl v -m ctrl; sleep 0.2; }
 
-# ---- Scenarios ----
+# expect_cell COLUMN ROW RRGGBB: checks the color in the top left corner of a cell. They are 9x18
+# pixels and start 8 pixels from the edges.
+expect_cell() { expect_pixel $((9 + 9 * $1)) $((9 + 18 * $2)) "$3"; }
+point_at() { cursor $((12 + 9 * $1)) $((17 + 18 * $2)); }
+click() { button press; button release; }
+
+expect_file() {
+    wait_for test -s "$1"
+    sleep 0.1
+    [ "$(cat "$1")" = "$2" ] || fail "$1 contains '$(cat -v "$1")', expected '$(cat -v <<<"$2")'"
+}
+
+# ---- Scenarios: the terminal ----
+
+# Without a command the shell of the user runs, and the window closes with it.
+runs_shell() {
+    SHELL=/bin/bash HOME=$PWD start_app
+    type_keys 'tty -s && echo $TERM $COLORTERM $0 >env; stty size >size; exit 3' -k Return
+    finish
+    expect_file env 'xterm-256color truecolor /bin/bash'
+    expect_file size "$(reported rows) $(reported columns)"
+    expect columns 100
+}
+
+sets_size() {
+    start_app -e sh -c 'trap "stty size >size" WINCH; while :; do sleep 0.02; done'
+    window 'resize set 500 400'
+    sleep 0.3
+    window kill
+    finish
+    expect columns 52
+    expect rows 21
+    expect_file size '21 52'
+}
+
+draws_cells() {
+    # shellcheck disable=SC1003
+    start_app -e sh -c 'printf "\033[41m  \033[48;5;21m \033[48;2;1;2;3m \033[7m \033[m█\033[7m \033[m\r\n\n\033]11;#203050\007\033[31m\033[3 q"; read _'
+    expect_cell 0 0 e5626b
+    expect_cell 1 0 e5626b
+    expect_cell 2 0 0000ff
+    expect_cell 3 0 010203
+    expect_cell 4 0 d7dee8
+    expect_cell 5 0 d7dee8
+    expect_cell 7 0 203050   # the new background, also in cells drawn before
+    expect_pixel 2 2 203050  # and in the margin
+    expect_pixel 10 43 203050
+    expect_pixel 8 44 4fc3f7 # without focus the cursor is an outline
+    window kill
+    finish
+}
+
+sends_keys() {
+    start_app -e sh -c 'stty raw -echo; printf "\033[?1h"; head -c 31 >keys'
+    type_keys 'aż' -k Up -k Return -k BackSpace -k F5 -k Tab -M ctrl c -k Left -m ctrl -M alt x -m alt -k Delete -M shift -k Tab -m shift -k Escape
+    finish
+    expect_file keys "$(printf 'a\305\274\033OA\r\177\033[15~\t\003\033[1;5D\033x\033[3~\033[Z\033')"
+}
+
+copies() {
+    start_app -e sh -c 'echo "first line  "; echo "second, /usr/bin/env x"; read _'
+    attach_pointer
+    point_at 6 0
+    button press
+    point_at 5 1
+    expect_cell 9 0 2f4c6e
+    button release
+    type_keys -M ctrl -M shift c -m shift -m ctrl
+    [ "$(wl-paste -n)" = "$(printf 'line\nsecond')" ] || fail "copied '$(wl-paste -n)'"
+    point_at 12 1
+    sleep 0.5 # not a double click together with the one before
+    click
+    click
+    type_keys -M ctrl -M shift c -m shift -m ctrl
+    [ "$(wl-paste -n)" = /usr/bin/env ] || fail "copied '$(wl-paste -n)'"
+    # Pasting the own selection involves both directions at once.
+    type_keys -M ctrl -M shift v -m shift -m ctrl
+    expect_cell 9 1 2f4c6e
+    window kill
+    finish
+}
+
+pastes_text() {
+    start_app -e sh -c 'stty -echo; cat >pasted; stty raw; printf "\033[?2004h"; head -c 19 >bracketed'
+    seq 5000 | wl-copy
+    type_keys -M ctrl -M shift v -m shift -m ctrl
+    sleep 0.5
+    type_keys -M ctrl d -m ctrl
+    sleep 0.3
+    printf 'a\033[201~\nb' | wl-copy --type 'text/plain;charset=utf-8'
+    type_keys -M shift -k Insert -m shift
+    finish
+    expect_file pasted "$(seq 5000)"
+    expect_file bracketed "$(printf '\033[200~a[201~\rb\033[201~' | head -c 19)"
+}
+
+scrolls_back() {
+    start_app -e sh -c 'printf "\033[42m \033[m\r\n"; seq 198; printf "\033[41m \033[m"; read _'
+    attach_pointer
+    expect_cell 0 0 10141a
+    expect_cell 0 30 e5626b
+    type_keys -M shift -k Home -m shift
+    expect_cell 0 0 81c784
+    cursor 300 300
+    scroll 1
+    expect_cell 0 0 10141a
+    scroll -1
+    expect_cell 0 0 81c784
+    cursor 917 10 # the thumb is at the top: drag it down
+    button press
+    cursor 917 580
+    button release
+    expect_cell 0 30 e5626b
+    type_keys -M shift -k Home -m shift
+    expect_cell 0 0 81c784
+    type_keys x # input goes to the end
+    expect_cell 0 30 e5626b
+    window kill
+    finish
+    expect history 169
+}
+
+# A click moves the cursor of the shell, a word is deleted with the usual key.
+moves_cursor() {
+    SHELL=/bin/bash HOME=$PWD PS1='$ ' start_app -e bash --norc --noprofile
+    attach_pointer
+    type_keys 'echo hllo wrong world >out'
+    point_at 8 0
+    # Hold the keyboard for the time of the click, so that the window has the focus.
+    wtype -s 1200 -k Shift_L -s 300 &
+    sleep 0.9
+    click
+    wait $!
+    type_keys e -M ctrl -k Right -k Right -m ctrl -M ctrl w -m ctrl -k BackSpace -k Return
+    expect_file out 'hello world'
+    type_keys 'exit' -k Return
+    finish
+}
+
+hangs_up() {
+    start_app -e bash -c 'trap "echo hup >signal; exit" HUP; while :; do sleep 0.02; done'
+    window kill
+    finish
+    expect_file signal hup
+    start_app -e /does/not/exist 2>/dev/null &
+    wait_for grep -q 'cannot start the program: /does/not/exist' app.log
+}
+
+title_bar() {
+    start_app --title-bar -e sh -c 'printf "\033]2;My title\007"; read _'
+    swaymsg -t get_tree | grep -q '"name": "My title"' || fail "the title was not set"
+    expect_pixel 5 5 1a2029
+    attach_pointer
+    cursor 904 17
+    expect_pixel 890 5 c94f4f # the close button under the pointer
+    cursor 300 17
+    expect_pixel 890 5 1a2029
+    button press # drag the window by 40,30
+    cursor 340 47
+    button release
+    expect_pixel 45 32 1a2029
+    window 'move position 100 80'
+    cursor 904 17
+    click
+    finish
+}
+
+reports_mouse() {
+    start_app -e sh -c 'stty raw -echo; printf "\033[?1000h\033[?1006h"; head -c 28 >mouse'
+    attach_pointer
+    point_at 4 2
+    click
+    scroll 1
+    finish
+    expect_file mouse "$(printf '\033[<0;5;3M\033[<0;5;3m\033[<65;5;3M')"
+}
+
+# Much output in a short time, with the window still taking part in everything else.
+floods() {
+    start_app -e sh -c 'seq 3000000; echo done >finished; printf "\033[41m \033[m"; read _'
+    window 'resize set 500 400'
+    wait_for test -s finished
+    window 'move position 100 80'
+    sleep 0.3
+    expect_cell 0 20 e5626b
+    window kill
+    finish
+    expect history 10000
+    expect bytes_read "$(($(seq 3000000 | wc -c) + 3000000 + 9))"
+}
+
+zooms() {
+    start_app -e sh -c 'read _'
+    type_keys -M ctrl '+' '+' '+' -m ctrl
+    window kill
+    finish
+    expect columns 81
+}
+
+stays_idle() { check_idle -e sh -c 'read _'; }
+
+leaks_nothing() {
+    command -v valgrind >/dev/null || { echo "  valgrind is not installed" >&2; exit 77; }
+    wrapper="valgrind --quiet --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite"
+    start_app -e sh -c 'printf "\033[1mb\033[3mi\033[m 世界 ─┼ \r\n"; seq 500; cat'
+    type_keys 'abc' -k Return -M shift -k Page_Up -m shift
+    window 'resize set 500 400'
+    attach_pointer
+    point_at 0 3
+    button press
+    point_at 9 9
+    button release
+    type_keys -M ctrl -M shift c v -m shift -m ctrl
+    window kill
+    finish
+}
+
+# ---- Scenarios: the demonstration of milestone 0.1 ----
 
 draws() {
-    start_app
+    start_demo
     expect_pixel 5 45 1a2029    # header
     expect_pixel 30 280 4fc3f7  # first swatch
     expect_pixel 30 335 962b2b  # a0e53935 blended over the background 10141a
@@ -117,7 +336,7 @@ draws() {
 }
 
 resizes() {
-    start_app
+    start_demo
     local size
     for size in "333 217" "1601 901" "1 1" "64 1000" "801 533"; do
         window "resize set $size"
@@ -136,7 +355,7 @@ resizes() {
 }
 
 keyboard() {
-    start_app
+    start_demo
     type_keys 'Hey, ~żx' -k BackSpace -M alt -k Right -k Right -k Left -m alt
     expect_pixel 61 269 d7dee8 # outline of the second swatch
     type_keys -k Escape
@@ -148,7 +367,7 @@ keyboard() {
 # Holds a key for a second. How often it repeats is up to the compositor, sway's defaults are 25
 # times per second after 600 ms.
 repeats() {
-    start_app
+    start_demo
     type_keys -P x -s 1000 -p x
     sleep 0.3 # the released key must not go on
     window kill
@@ -159,7 +378,7 @@ repeats() {
 }
 
 pastes() {
-    start_app
+    start_demo
     press_paste # an empty clipboard is harmless
     printf 'Zażółć\r\n\tgęślą\033' | wl-copy --type 'text/plain;charset=utf-8'
     press_paste
@@ -171,7 +390,7 @@ pastes() {
 
 # More than any pipe buffer holds, so it arrives in many parts.
 pastes_a_lot() {
-    start_app
+    start_demo
     seq 100000 | wl-copy
     press_paste
     window kill
@@ -182,7 +401,7 @@ pastes_a_lot() {
 
 # The owner of the clipboard is stopped and never delivers. The window must keep working.
 pastes_nothing() {
-    start_app
+    start_demo
     echo late | wl-copy --foreground &
     owner_pid=$!
     sleep 0.3
@@ -196,7 +415,7 @@ pastes_nothing() {
 
 # Moves the cursor with keys and clicks and edits in the middle of the text.
 edits() {
-    start_app
+    start_demo
     attach_pointer
     type_keys 'hello brave new world' -M ctrl -k Left -k BackSpace -m ctrl # removes "new "
     type_keys -k Left -k Left -k BackSpace                                 # and the "v"
@@ -222,7 +441,7 @@ edits() {
 # The font draws U+2588 as a full cell, which makes the text visible in a single pixel. The first
 # of 200 lines has such a block in its second cell, the others are blank there.
 scrolls() {
-    start_app
+    start_demo
     attach_pointer
     { echo ' █'; seq 198 | sed 's/^/   /'; printf '   end'; } | wl-copy
     press_paste
@@ -267,7 +486,7 @@ scrolls() {
 }
 
 pointer() {
-    start_app
+    start_demo
     attach_pointer
     cursor 160 288
     expect_pixel 149 280 ffaf95 # the fourth swatch, highlighted
@@ -283,7 +502,7 @@ pointer() {
 
 # Absolute pointer positions are rounded by the compositor, hence the tolerance of two pixels.
 drags() {
-    start_app
+    start_demo
     attach_pointer
     # Drag the header by 50,30.
     cursor 400 20
@@ -308,7 +527,7 @@ drags() {
 }
 
 scales() {
-    start_app
+    start_demo
     swaymsg -q 'output HEADLESS-1 scale 2'
     sleep 0.3
     expect_pixel 30 280 4fc3f7
@@ -319,22 +538,25 @@ scales() {
 }
 
 closes() {
-    start_app
+    start_demo
     window kill
     finish
 }
 
 compositor_dies() {
-    start_app
+    start_demo
     kill -KILL "$sway_pid"
     finish 1
     grep -q 'lost the connection to the compositor' app.log || fail "the reason was not logged"
 }
 
-# A static window must not wake up at all: no context switches and no CPU time.
-idles() {
+idles() { check_idle --demo; }
+
+# check_idle [options...]: a static window must not wake up at all, which means no context
+# switches and no CPU time.
+check_idle() {
     activity() { grep ctxt "/proc/$app_pid/status"; cut -d' ' -f14,15 "/proc/$app_pid/stat"; }
-    start_app
+    start_app "$@"
     sleep 0.5
     local before after
     before=$(activity)
@@ -371,7 +593,7 @@ bad_font() {
 without_avx2() {
     command -v qemu-x86_64 >/dev/null || { echo "  qemu-x86_64 is not installed" >&2; exit 77; }
     wrapper="qemu-x86_64 -cpu Nehalem"
-    start_app
+    start_demo
     expect_pixel 30 335 962b2b
     window kill
     finish
@@ -386,7 +608,7 @@ without_avx2() {
 leaks() {
     command -v valgrind >/dev/null || { echo "  valgrind is not installed" >&2; exit 77; }
     wrapper="valgrind --quiet --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite"
-    start_app
+    start_demo
     window 'resize set 500 400'
     type_keys 'abc'
     seq 300 | wl-copy

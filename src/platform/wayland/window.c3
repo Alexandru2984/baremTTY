@@ -51,12 +51,27 @@ struct Window
 	Seat seat;
 	Clipboard clipboard;
 
+	ZxdgDecorationManagerV1* decoration_manager;
+	ZxdgToplevelDecorationV1* decoration;
+
 	uint compositor_version;
 	bool has_xrgb8888;
 
 	<* Size from the latest xdg_toplevel.configure, applied by xdg_surface.configure. *>
 	int pending_width;
 	int pending_height;
+	bool pending_maximized;
+	bool pending_fixed;
+	bool maximized;
+	<* See FrameInfo. *>
+	bool fixed_edges;
+	bool decorated;
+
+	<* Descriptors of the application. *>
+	Posix_pollfd[MAX_WATCHED] watched;
+	int watched_count;
+	<* 0 if no timer is set. *>
+	Clock timer;
 
 	bool configured;
 	bool dirty;
@@ -68,6 +83,8 @@ struct Window
 	<* The frame in flight was submitted in direct response to the previous callback. *>
 	bool chained;
 }
+
+const int MAX_WATCHED = 4;
 
 <*
  Connects to the compositor named by WAYLAND_DISPLAY and creates the window. It becomes
@@ -146,6 +163,12 @@ fn void? Window.create_toplevel(&self, WindowOptions options)
 	self.toplevel.add_listener(&toplevel_listener, self);
 	self.toplevel.set_title(options.title);
 	self.toplevel.set_app_id(options.app_id);
+	if (self.decoration_manager && !options.undecorated)
+	{
+		self.decoration = self.decoration_manager.get_toplevel_decoration(self.toplevel);
+		self.decoration.add_listener(&decoration_listener, self);
+		self.decoration.set_mode(wl::ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+	}
 
 	// xdg-shell requires a commit without a buffer; the compositor answers with the initial
 	// configure, and only then may a buffer be attached.
@@ -156,12 +179,14 @@ fn void? Window.create_toplevel(&self, WindowOptions options)
 fn void Window.close(&self)
 {
 	if (self.frame_callback) self.frame_callback.destroy();
+	if (self.decoration) self.decoration.destroy();
 	if (self.toplevel) self.toplevel.destroy();
 	if (self.xdg_surface) self.xdg_surface.destroy();
 	if (self.surface) self.surface.destroy();
 	self.buffers.free();
 	self.clipboard.free();
 	self.seat.free();
+	if (self.decoration_manager) self.decoration_manager.destroy();
 	if (self.wm_base) self.wm_base.destroy();
 	if (self.shm) self.shm.destroy();
 	if (self.compositor) self.compositor.destroy();
@@ -184,6 +209,70 @@ fn void Window.request_redraw(&self)
 fn void Window.request_close(&self)
 {
 	self.closing = true;
+}
+
+fn void Window.set_title(&self, String title) => @pool()
+{
+	self.toplevel.set_title(title.zstr_tcopy());
+}
+
+fn void Window.toggle_maximized(&self)
+{
+	if (self.maximized)
+	{
+		self.toplevel.unset_maximized();
+	}
+	else
+	{
+		self.toplevel.set_maximized();
+	}
+}
+
+fn void Window.minimize(&self) => self.toplevel.set_minimized();
+
+<* Shows the menu of the compositor at a position in the window, if there is one. *>
+fn void Window.show_menu(&self, int x, int y)
+{
+	if (self.seat.press_serial) self.toplevel.show_window_menu(self.seat.handle, self.seat.press_serial, x, y);
+}
+
+<*
+ Calls WindowHandler.descriptor_ready() whenever the descriptor is readable, and with `output`
+ also when it is writable. Can be called again to change that.
+
+ @require self.watched_count < MAX_WATCHED || self.find_watched(descriptor) >= 0
+*>
+fn void Window.watch(&self, CInt descriptor, bool output = false)
+{
+	int index = self.find_watched(descriptor);
+	if (index < 0) index = self.watched_count++;
+	self.watched[index] = { .fd = descriptor, .events = output ? os::POLLIN | os::POLLOUT : os::POLLIN };
+}
+
+fn void Window.unwatch(&self, CInt descriptor)
+{
+	int index = self.find_watched(descriptor);
+	if (index >= 0) self.watched[index] = self.watched[--self.watched_count];
+}
+
+fn int Window.find_watched(&self, CInt descriptor)
+{
+	for (int i = 0; i < self.watched_count; i++)
+	{
+		if (self.watched[i].fd == descriptor) return i;
+	}
+	return -1;
+}
+
+<* Calls WindowHandler.timer_expired() once after this time, instead of an earlier timer. *>
+fn void Window.set_timer(&self, long milliseconds)
+{
+	self.timer = clock::now() + (NanoDuration)(milliseconds * 1_000_000);
+}
+
+fn void Window.stop_timer(&self)
+{
+	self.timer = (Clock)0;
 }
 
 <* Lets the compositor move the window. Only has an effect while a pointer button is held. *>
@@ -220,6 +309,11 @@ fn void? Window.run(&self)
 	{
 		if (wl::wl_display_dispatch_pending(self.display) < 0) return self.connection_error()~;
 		self.repeat_key();
+		if (self.timer != (Clock)0 && clock::now() >= self.timer)
+		{
+			self.stop_timer();
+			self.handler.timer_expired();
+		}
 		if (self.closing) return;
 		if (self.dirty && self.configured && !self.frame_callback) self.draw_frame()!;
 		self.callback_fresh = false;
@@ -236,11 +330,16 @@ fn void? Window.wait_for_events(&self)
 	// Fails when events are already queued: they have to be dispatched before sleeping.
 	if (wl::wl_display_prepare_read(self.display) != 0) return;
 
-	Posix_pollfd[2] descriptors = {
-		{ .fd = wl::wl_display_get_fd(self.display), .events = os::POLLIN },
-		// poll() ignores negative descriptors.
-		{ .fd = self.clipboard.receiving ? self.clipboard.pipe : -1, .events = os::POLLIN },
-	};
+	Posix_pollfd[2 + MAX_TRANSFERS + MAX_WATCHED] descriptors;
+	descriptors[0] = { .fd = wl::wl_display_get_fd(self.display), .events = os::POLLIN };
+	// poll() ignores negative descriptors.
+	descriptors[1] = { .fd = self.clipboard.receiving ? self.clipboard.pipe : -1, .events = os::POLLIN };
+	foreach (i, &transfer : self.clipboard.transfers)
+	{
+		descriptors[2 + i] = { .fd = transfer.active ? transfer.pipe : -1, .events = os::POLLOUT };
+	}
+	Posix_pollfd[] watched = descriptors[2 + MAX_TRANSFERS : self.watched_count];
+	watched[..] = self.watched[:self.watched_count];
 	if (wl::wl_display_flush(self.display) < 0)
 	{
 		if (libc::errno() != Errno.EAGAIN)
@@ -252,7 +351,7 @@ fn void? Window.wait_for_events(&self)
 		descriptors[0].events |= os::POLLOUT;
 	}
 
-	CInt ready = os::poll(&descriptors, descriptors.len, self.seat.repeat.timeout(clock::now()));
+	CInt ready = os::poll(&descriptors, (Posix_nfds_t)(2 + MAX_TRANSFERS + watched.len), self.timeout());
 	if (ready < 0 && libc::errno() != Errno.EINTR)
 	{
 		log::error("poll failed: %s", (ZString)libc::strerror(libc::errno()));
@@ -267,7 +366,28 @@ fn void? Window.wait_for_events(&self)
 	{
 		wl::wl_display_cancel_read(self.display);
 	}
-	if (ready > 0 && descriptors[1].revents) self.receive_paste();
+	if (ready <= 0) return;
+	if (descriptors[1].revents) self.receive_paste();
+	for (int i = 0; i < MAX_TRANSFERS; i++)
+	{
+		if (descriptors[2 + i].revents) self.clipboard.transfers[i].continue_sending();
+	}
+	foreach (&entry : watched)
+	{
+		if (entry.revents) self.handler.descriptor_ready(entry.fd);
+	}
+}
+
+<* Milliseconds until something has to be done without an event, -1 if there is nothing. *>
+fn CInt Window.timeout(&self)
+{
+	Clock now = clock::now();
+	CInt repeat = self.seat.repeat.timeout(now);
+	if (self.timer == (Clock)0) return repeat;
+	// Rounded up, or the loop would spin during the last millisecond.
+	long rest = math::max((long)(self.timer - now) + 999_999, 0L) / 1_000_000;
+	CInt timer = (CInt)math::min(rest, 60_000L);
+	return repeat < 0 ? timer : math::min(repeat, timer);
 }
 
 fn void? Window.draw_frame(&self)
@@ -283,7 +403,16 @@ fn void? Window.draw_frame(&self)
 
 	self.dirty = false;
 	Clock start = clock::now();
-	self.handler.draw(&buffer.view, { .width = self.width, .height = self.height, .scale = self.scale });
+	FrameInfo info = {
+		.width = self.width,
+		.height = self.height,
+		.scale = self.scale,
+		.decorated = self.decorated,
+		.fixed_edges = self.fixed_edges,
+		.contents = buffer.contents,
+	};
+	self.handler.draw(&buffer.view, &info);
+	buffer.contents = info.contents;
 	self.metrics.render_time.add((long)start.to_now());
 
 	self.frame_callback = self.surface.frame();
@@ -292,7 +421,11 @@ fn void? Window.draw_frame(&self)
 
 	self.surface.set_buffer_scale(self.scale);
 	self.surface.attach(buffer.handle, 0, 0);
-	self.surface.damage_buffer(0, 0, buffer.view.width, buffer.view.height);
+	if (!info.damage.count) info.damage.add({ 0, 0, buffer.view.width, buffer.view.height });
+	foreach (&rect : info.damage.rects[:info.damage.count])
+	{
+		self.surface.damage_buffer(rect.x, rect.y, rect.width, rect.height);
+	}
 	self.surface.commit();
 
 	buffer.busy = true;
@@ -339,6 +472,9 @@ fn void on_global(void* data, WlRegistry* registry, uint name, ZString iface, ui
 			if (self.wm_base) return;
 			self.wm_base = registry.bind(name, &wl::xdg_wm_base_interface, math::min(version, WM_BASE_MAX_VERSION));
 			self.wm_base.add_listener(&wm_base_listener, self);
+		case "zxdg_decoration_manager_v1":
+			if (self.decoration_manager) return;
+			self.decoration_manager = registry.bind(name, &wl::zxdg_decoration_manager_v1_interface, 1);
 		case "wl_seat":
 			if (self.seat.handle || version < SEAT_MIN_VERSION) return;
 			self.seat.global_name = name;
@@ -413,6 +549,8 @@ fn void on_surface_configure(void* data, XdgSurface* xdg_surface, uint serial) @
 	int width = self.pending_width > 0 ? self.pending_width : self.width;
 	int height = self.pending_height > 0 ? self.pending_height : self.height;
 	if (self.apply_size(width, height) && self.configured) self.metrics.resizes++;
+	self.maximized = self.pending_maximized;
+	self.fixed_edges = self.pending_fixed;
 	self.configured = true;
 	// The acknowledged state only takes effect with the next commit, so draw even if the size
 	// did not change.
@@ -443,6 +581,21 @@ fn void on_toplevel_configure(void* data, XdgToplevel* toplevel, int width, int 
 	Window* self = data;
 	self.pending_width = width;
 	self.pending_height = height;
+	self.pending_maximized = false;
+	self.pending_fixed = false;
+	uint[] list = ((uint*)states.data)[:(sz)states.size / (sz)uint::size];
+	foreach (state : list)
+	{
+		switch (state)
+		{
+			case wl::XDG_TOPLEVEL_STATE_MAXIMIZED:
+				self.pending_maximized = true;
+				self.pending_fixed = true;
+			case wl::XDG_TOPLEVEL_STATE_FULLSCREEN:
+			case wl::XDG_TOPLEVEL_STATE_TILED_LEFT..wl::XDG_TOPLEVEL_STATE_TILED_BOTTOM:
+				self.pending_fixed = true;
+		}
+	}
 }
 
 fn void on_toplevel_close(void* data, XdgToplevel* toplevel) @private
@@ -460,6 +613,14 @@ fn void on_configure_bounds(void* data, XdgToplevel* toplevel, int width, int he
 }
 
 fn void on_wm_capabilities(void* data, XdgToplevel* toplevel, WlArray* capabilities) @private {}
+
+ZxdgToplevelDecorationV1Listener decoration_listener @private = { .configure = &on_decoration_configure };
+
+<* Followed by xdg_surface.configure, which triggers the redraw. *>
+fn void on_decoration_configure(void* data, ZxdgToplevelDecorationV1* decoration, uint mode) @private
+{
+	((Window*)data).decorated = mode == wl::ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
+}
 
 // ---- Frame pacing ----
 

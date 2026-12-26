@@ -79,12 +79,7 @@ fn KeyEvent Keyboard.translate(&self, uint evdev_code, bool pressed)
 
 	uint key = evdev_code + EVDEV_OFFSET;
 	event.keysym = xkb_state_key_get_one_sym(self.state, key);
-	event.modifiers = {
-		.shift = self.modifier_active("Shift"),
-		.ctrl = self.modifier_active("Control"),
-		.alt = self.modifier_active("Mod1"),
-		.logo = self.modifier_active("Mod4"),
-	};
+	event.modifiers = self.held_modifiers();
 	if (pressed)
 	{
 		int length = xkb_state_key_get_utf8(self.state, key, &event.text_buffer, KEY_TEXT_CAPACITY);
@@ -92,6 +87,17 @@ fn KeyEvent Keyboard.translate(&self, uint evdev_code, bool pressed)
 		if (length > 0 && length < KEY_TEXT_CAPACITY) event.text_length = length;
 	}
 	return event;
+}
+
+fn Modifiers Keyboard.held_modifiers(&self)
+{
+	if (!self.state) return {};
+	return {
+		.shift = self.modifier_active("Shift"),
+		.ctrl = self.modifier_active("Control"),
+		.alt = self.modifier_active("Mod1"),
+		.logo = self.modifier_active("Mod4"),
+	};
 }
 
 <* Whether the keymap wants the key to repeat while held. Modifiers do not. *>

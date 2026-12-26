@@ -19,9 +19,12 @@ endif
 endif
 
 WAYLAND_XML   := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-client)/wayland.xml
-XDG_SHELL_XML := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)/stable/xdg-shell/xdg-shell.xml
+PROTOCOLS     := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)
+XDG_SHELL_XML := $(PROTOCOLS)/stable/xdg-shell/xdg-shell.xml
+DECORATION_XML := $(PROTOCOLS)/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
 
-BINDINGS := $(GENERATED)/wayland.c3 $(GENERATED)/xdg_shell.c3 $(GENERATED)/xdg-shell-protocol.c
+BINDINGS := $(GENERATED)/wayland.c3 $(GENERATED)/xdg_shell.c3 $(GENERATED)/xdg-shell-protocol.c \
+            $(GENERATED)/xdg_decoration.c3 $(GENERATED)/xdg-decoration-protocol.c
 
 ASM_OBJECTS  := $(NATIVE)/cpu_features.o $(NATIVE)/fill_rect.o $(NATIVE)/blend_rect.o
 TEST_OBJECTS := $(NATIVE)/abi_probe.o $(NATIVE)/abi_layout.o
@@ -99,5 +102,13 @@ $(GENERATED)/xdg_shell.c3: $(XDG_SHELL_XML) $(TOOLS)/wayland_bindings
 	$(TOOLS)/wayland_bindings $< $@
 
 $(GENERATED)/xdg-shell-protocol.c: $(XDG_SHELL_XML)
+	@mkdir -p $(GENERATED)
+	$(WAYLAND_SCANNER) private-code $< $@
+
+$(GENERATED)/xdg_decoration.c3: $(DECORATION_XML) $(TOOLS)/wayland_bindings
+	@mkdir -p $(GENERATED)
+	$(TOOLS)/wayland_bindings $< $@
+
+$(GENERATED)/xdg-decoration-protocol.c: $(DECORATION_XML)
 	@mkdir -p $(GENERATED)
 	$(WAYLAND_SCANNER) private-code $< $@

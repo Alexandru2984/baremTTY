@@ -1,8 +1,6 @@
 module bt;
-import std::io, std::core::log;
+import std::io, std::core::log, libc;
 import bt::app;
-
-const String VERSION = "0.1.0";
 
 fn int main(String[] args) => @pool()
 {
@@ -21,9 +19,13 @@ fn int main(String[] args) => @pool()
 	}
 	if (options.version)
 	{
-		io::printfn("baremtty %s", VERSION);
+		io::printfn("baremtty %s", app::VERSION);
 		return 0;
 	}
+
+	// Whoever a paste is sent to may stop reading at any time.
+	const CInt SIGPIPE = 13;
+	libc::signal(SIGPIPE, (SignalFunction)(void*)(uptr)1); // SIG_IGN
 
 	log::set_priority_all(options.diagnostics ? log::LogPriority.DEBUG : log::LogPriority.WARN);
 	if (catch err = app::run(options))

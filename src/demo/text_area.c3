@@ -2,7 +2,7 @@
  Text with a cursor that is wrapped into rows of cells and can be scrolled. This part knows
  nothing about pixels; positions are counted in rows and in cells, one per code point.
 *>
-module bt::app;
+module bt::demo;
 import std::math, std::collections;
 import bt::text;
 

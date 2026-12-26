@@ -1,9 +1,12 @@
 <*
- Receiving text from the clipboard ("selection") of the seat.
+ The clipboard ("selection") of the seat, in both directions.
 
  The compositor announces the clipboard contents as an offer with a list of MIME types. The data
  itself comes from the application that owns it, through a pipe and at its own pace, so the pipe
  is read by the event loop and never waited for.
+
+ Copied text is kept here until another application takes over the clipboard, and is written to
+ everyone who asks for it in the same way.
 *>
 module bt::platform::wayland;
 import std::core::log, libc;
@@ -21,6 +24,8 @@ const int NO_TEXT @private = TEXT_TYPES.len;
 const sz MAX_PASTE_SIZE @private = 16 << 20;
 
 const CInt O_CLOEXEC @private = 0x80000;
+const CInt O_NONBLOCK @private = 0x800;
+const CInt F_SETFL @private = 4;
 extern fn CInt pipe2(CInt[2]* ends, CInt flags) @private;
 
 struct Clipboard @private
@@ -40,6 +45,22 @@ struct Clipboard @private
 	bool receiving;
 	CInt pipe;
 	DString received;
+
+	<* Text offered to others, valid while `source` is set. *>
+	WlDataSource* source;
+	DString copied;
+	Transfer[MAX_TRANSFERS] transfers;
+}
+
+const int MAX_TRANSFERS @private = 4;
+
+<* Copied text on its way to another application. *>
+struct Transfer @private
+{
+	bool active;
+	CInt pipe;
+	DString text;
+	sz sent;
 }
 
 <* Asks for the clipboard contents. WindowHandler.text_pasted() is called once they arrived. *>
@@ -98,6 +119,55 @@ fn void Window.receive_paste(&self)
 	self.handler.text_pasted(text.str_view());
 }
 
+<* Puts text into the clipboard. Only possible after some input, the compositor insists on it. *>
+fn void Window.copy_text(&self, String text)
+{
+	Clipboard* clipboard = &self.clipboard;
+	if (!clipboard.device || !self.seat.input_serial || !text.len) return;
+	clipboard.drop_source();
+	clipboard.copied.init(mem);
+	clipboard.copied.append_string(text);
+	clipboard.source = clipboard.manager.create_data_source();
+	clipboard.source.add_listener(&data_source_listener, clipboard);
+	foreach (type : TEXT_TYPES) clipboard.source.offer(type);
+	clipboard.device.set_selection(clipboard.source, self.seat.input_serial);
+}
+
+fn void Clipboard.drop_source(&self)
+{
+	if (!self.source) return;
+	self.source.destroy();
+	self.source = null;
+	self.copied.free();
+}
+
+<* Writes as much as the pipe takes. Called again when there is room for more. *>
+fn void Transfer.continue_sending(&self)
+{
+	while (self.sent < self.text.len())
+	{
+		String rest = self.text.str_view()[self.sent..];
+		sz count = libc::write((Fd)self.pipe, rest.ptr, rest.len);
+		if (count < 0)
+		{
+			CInt error = libc::errno();
+			if (error == Errno.EINTR) continue;
+			if (error == Errno.EAGAIN) return;
+			break; // the receiver has lost interest
+		}
+		self.sent += count;
+	}
+	self.stop();
+}
+
+fn void Transfer.stop(&self)
+{
+	if (!self.active) return;
+	libc::close(self.pipe);
+	self.text.free();
+	*self = {};
+}
+
 fn void Clipboard.cancel_transfer(&self)
 {
 	if (self.receiving) libc::close(self.pipe);
@@ -117,6 +187,7 @@ fn void Window.watch_clipboard(&self)
 fn void Clipboard.forget_seat(&self)
 {
 	self.cancel_transfer();
+	self.drop_source();
 	drop_offer(&self.announced);
 	drop_offer(&self.selection);
 	drop_offer(&self.dragged);
@@ -127,6 +198,7 @@ fn void Clipboard.forget_seat(&self)
 fn void Clipboard.free(&self)
 {
 	self.forget_seat();
+	foreach (&transfer : self.transfers) transfer.stop();
 	if (self.manager) self.manager.destroy();
 	self.manager = null;
 }
@@ -138,6 +210,42 @@ fn void drop_offer(WlDataOffer** offer) @private
 }
 
 // ---- Events ----
+
+WlDataSourceListener data_source_listener @private = {
+	.target = &on_source_target,
+	.send = &on_source_send,
+	.cancelled = &on_source_cancelled,
+	.dnd_drop_performed = &on_source_drop,
+	.dnd_finished = &on_source_drop,
+	.action = &on_source_action,
+};
+
+fn void on_source_send(void* data, WlDataSource* source, ZString mime_type, CInt pipe) @private
+{
+	Clipboard* clipboard = data;
+	foreach (&transfer : clipboard.transfers)
+	{
+		if (transfer.active) continue;
+		libc::fcntl((Fd)pipe, F_SETFL, O_NONBLOCK);
+		*transfer = { .active = true, .pipe = pipe };
+		transfer.text.init(mem);
+		transfer.text.append_string(clipboard.copied.str_view());
+		transfer.continue_sending();
+		return;
+	}
+	libc::close(pipe);
+}
+
+<* Somebody else owns the clipboard now. *>
+fn void on_source_cancelled(void* data, WlDataSource* source) @private
+{
+	Clipboard* clipboard = data;
+	if (source == clipboard.source) clipboard.drop_source();
+}
+
+fn void on_source_target(void* data, WlDataSource* source, ZString mime_type) @private {}
+fn void on_source_drop(void* data, WlDataSource* source) @private {}
+fn void on_source_action(void* data, WlDataSource* source, uint action) @private {}
 
 WlDataDeviceListener data_device_listener @private = {
 	.data_offer = &on_data_offer,

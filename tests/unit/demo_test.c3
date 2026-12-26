@@ -1,6 +1,6 @@
 module bt::tests::demo @test;
 import std::core::test;
-import bt::app, bt::gfx, bt::input, bt::platform;
+import bt::app, bt::demo, bt::gfx, bt::input, bt::platform;
 
 fn void edges_resize_and_the_inside_does_not()
 {
@@ -15,30 +15,30 @@ fn void edges_resize_and_the_inside_does_not()
 
 fn void swatches_are_hit_exactly()
 {
-	test::eq(app::swatch_at(24, 272)!!, 0);
-	test::eq(app::swatch_at(55.9, 303.9)!!, 0);
-	test::@error(app::swatch_at(56, 280), app::NOTHING_HIT);
-	test::eq(app::swatch_at(64, 280)!!, 1);
-	test::@error(app::swatch_at(24, 271), app::NOTHING_HIT);
-	test::@error(app::swatch_at(24, 304), app::NOTHING_HIT);
-	test::@error(app::swatch_at(5000, 280), app::NOTHING_HIT);
+	test::eq(demo::swatch_at(24, 272)!!, 0);
+	test::eq(demo::swatch_at(55.9, 303.9)!!, 0);
+	test::@error(demo::swatch_at(56, 280), app::NOTHING_HIT);
+	test::eq(demo::swatch_at(64, 280)!!, 1);
+	test::@error(demo::swatch_at(24, 271), app::NOTHING_HIT);
+	test::@error(demo::swatch_at(24, 304), app::NOTHING_HIT);
+	test::@error(demo::swatch_at(5000, 280), app::NOTHING_HIT);
 }
 
 fn void text_panel_always_has_room()
 {
-	Rect wide = app::text_panel(960, 600);
+	Rect wide = demo::text_panel(960, 600);
 	test::eq(wide.x, 520);
 	test::eq(wide.x + wide.width, 936);
 	test::eq(wide.y + wide.height, 576);
-	Rect narrow = app::text_panel(520, 400);
+	Rect narrow = demo::text_panel(520, 400);
 	test::eq(narrow.x, 24);
 	test::eq(narrow.height, 120);
 	for (int width = 1; width < 1000; width += 37)
 	{
 		for (int height = 1; height < 700; height += 41)
 		{
-			Rect panel = app::text_panel(width, height);
-			Rect bar = app::scroll_bar(panel);
+			Rect panel = demo::text_panel(width, height);
+			Rect bar = demo::scroll_bar(panel);
 			assert(panel.width > 0 && panel.height > 0 && bar.height > 0);
 		}
 	}
@@ -47,13 +47,13 @@ fn void text_panel_always_has_room()
 fn void paste_shortcuts()
 {
 	KeyEvent event = { .keysym = 'v', .modifiers = { .ctrl = true } };
-	test::eq(app::is_paste(&event), true);
+	test::eq(demo::is_paste(&event), true);
 	event = { .keysym = 'V', .modifiers = { .ctrl = true, .shift = true } };
-	test::eq(app::is_paste(&event), true);
+	test::eq(demo::is_paste(&event), true);
 	event = { .keysym = input::KEY_INSERT, .modifiers = { .shift = true } };
-	test::eq(app::is_paste(&event), true);
+	test::eq(demo::is_paste(&event), true);
 	event = { .keysym = 'v' };
-	test::eq(app::is_paste(&event), false);
+	test::eq(demo::is_paste(&event), false);
 	event = { .keysym = input::KEY_INSERT };
-	test::eq(app::is_paste(&event), false);
+	test::eq(demo::is_paste(&event), false);
 }

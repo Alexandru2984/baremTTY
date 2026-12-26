@@ -283,6 +283,7 @@ fn bool? Terminal.private_mode(&self, int mode)
 		case 1006: return modes.sgr_mouse;
 		case 1007: return !modes.no_alternate_scroll;
 		case 2004: return modes.bracketed_paste;
+		case 2026: return modes.synchronized;
 		default:   return UNKNOWN_MODE~;
 	}
 }
@@ -345,6 +346,8 @@ fn void Terminal.set_private_mode(&self, int mode, bool on)
 			modes.no_alternate_scroll = !on;
 		case 2004:
 			modes.bracketed_paste = on;
+		case 2026:
+			modes.synchronized = on;
 	}
 }
 

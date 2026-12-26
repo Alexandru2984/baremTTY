@@ -1,7 +1,7 @@
 <* Layout and drawing of the demonstration scene. All constants are logical pixels. *>
-module bt::app;
+module bt::demo;
 import std::math @norecurse;
-import bt::gfx, bt::text, bt::platform, bt::diag, bt::stats;
+import bt::app, bt::gfx, bt::text, bt::platform, bt::diag, bt::stats;
 
 const uint BACKGROUND @private = 0x10141A;
 const uint HEADER     @private = 0x1A2029;
@@ -117,16 +117,16 @@ fn double milliseconds(long nanoseconds) @private => (double)nanoseconds / 1_000
 
 fn int swatch_x(sz index) @private => MARGIN + (int)index * (SWATCH_SIZE + SWATCH_GAP);
 
-<* @return? NOTHING_HIT *>
+<* @return? app::NOTHING_HIT *>
 fn int? swatch_at(double x, double y)
 {
-	if (y < SWATCH_TOP || y >= SWATCH_TOP + SWATCH_SIZE) return NOTHING_HIT~;
+	if (y < SWATCH_TOP || y >= SWATCH_TOP + SWATCH_SIZE) return app::NOTHING_HIT~;
 	foreach (i, color : ACCENTS)
 	{
 		double left = swatch_x(i);
 		if (x >= left && x < left + SWATCH_SIZE) return (int)i;
 	}
-	return NOTHING_HIT~;
+	return app::NOTHING_HIT~;
 }
 
 fn void draw_swatches(Demo* demo, Painter* painter) @private

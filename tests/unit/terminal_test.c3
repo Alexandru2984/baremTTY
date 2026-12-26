@@ -337,6 +337,37 @@ fn void selections_follow_the_text()
 	test::eq(t.selection.active, false);
 }
 
+fn void clicks_translate_to_cursor_movements()
+{
+	Terminal t;
+	t.init(10, 4, 100);
+	defer t.free();
+	t.feed("output\r\n$ ab世d ef ghijk"); // the prompt continues in the next row
+	screen::expect(&t, "output|$ ab世d ef| ghijk");
+	test::eq(t.distance_from_cursor(t.point_at(6, 2)), 0);
+	test::eq(t.distance_from_cursor(t.point_at(5, 2)), -1);
+	test::eq(t.distance_from_cursor(t.point_at(1, 2)), -5);
+	test::eq(t.distance_from_cursor(t.point_at(4, 1)), -11); // the wide character counts once
+	test::eq(t.distance_from_cursor(t.point_at(2, 1)), -13);
+	test::eq(t.distance_from_cursor(t.point_at(2, 0)), 0);   // other text
+	test::eq(t.distance_from_cursor(t.point_at(9, 3)), 0);
+	t.feed("\e[2;3H");
+	test::eq(t.distance_from_cursor(t.point_at(5, 1)), 2);
+	test::eq(t.distance_from_cursor(t.point_at(9, 2)), 13); // no further than the text
+}
+
+fn void a_synchronized_update_is_a_mode()
+{
+	Terminal t;
+	t.init(10, 4, 0);
+	defer t.free();
+	t.feed("\e[?2026$p\e[?2026h");
+	test::eq(t.modes.synchronized, true);
+	t.feed("\e[?2026l");
+	test::eq(t.modes.synchronized, false);
+	test::eq(t.reply.str_view(), "\e[?2026;2$y");
+}
+
 fn void changes_are_tracked_per_row()
 {
 	Terminal t;
