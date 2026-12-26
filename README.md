@@ -20,8 +20,8 @@ ordinary user space program and does not use the GPU for rendering.
 - Rectangle fill and blend kernels in SSE2 and AVX2 assembly, selected at run time, with C3
   reference implementations they are tested against.
 - Monospace text through Fontconfig and FreeType.
-- A demonstration scene with a scrollable text panel that exercises all of the above, and
-  diagnostics on exit.
+- A demonstration scene with an editable, scrollable text panel that exercises all of the above,
+  and diagnostics on exit.
 
 ## Limitations
 
@@ -43,9 +43,19 @@ make release
 build/release/baremtty
 ```
 
-In the demonstration, type or paste text with Ctrl+V, scroll it with the wheel, the scroll bar or
-Page Up/Page Down, use Left/Right or click a swatch to change its color, and press Escape to
-quit. `baremtty --help` lists the options.
+`baremtty --help` lists the options. The demonstration contains a text panel to type in:
+
+| Input | Effect |
+|---|---|
+| Arrows, Home, End, Page Up, Page Down, click | move the cursor |
+| Ctrl+Left, Ctrl+Right | move by a word |
+| Ctrl+Home, Ctrl+End | go to the start or end of the text |
+| Backspace, Delete | delete the character before or under the cursor |
+| Ctrl+Backspace or Ctrl+W, Ctrl+Delete | delete the word before or after the cursor |
+| Ctrl+V, Ctrl+Shift+V, Shift+Insert | paste |
+| Wheel, scroll bar | scroll without moving the cursor |
+| Alt+Left, Alt+Right, click on a swatch | change the color of the text |
+| Escape | quit |
 
 ## Test and benchmark
 

@@ -22,6 +22,7 @@ fn void report(Demo* demo) @private
 	io::eprintfn("text_rows=%d", demo.area.rows.len());
 	io::eprintfn("text_rows_visible=%d", demo.area.visible);
 	io::eprintfn("text_first_row=%d", demo.area.first_visible);
+	io::eprintfn("text_cursor=%d", demo.area.cursor);
 	report_text(demo.area.text());
 	io::eprintfn("accent=%d", demo.accent);
 }

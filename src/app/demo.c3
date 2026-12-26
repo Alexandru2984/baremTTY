@@ -24,6 +24,7 @@ struct Demo (WindowHandler)
 	<* Logical size of the latest frame, for hit testing. *>
 	int width;
 	int height;
+	int scale;
 	int accent;
 	bool focused;
 	bool pointer_inside;
@@ -110,6 +111,7 @@ fn void Demo.draw(&self, Framebuffer* target, FrameInfo info) @dynamic
 {
 	self.width = info.width;
 	self.height = info.height;
+	self.scale = info.scale;
 
 	if (catch err = self.set_text_scale(info.scale))
 	{
@@ -150,37 +152,59 @@ fn void Demo.focus_changed(&self, bool focused) @dynamic
 fn void Demo.key_event(&self, KeyEvent* event) @dynamic
 {
 	if (!event.pressed) return;
+	TextArea* area = &self.area;
+	sz cursor = area.cursor;
+	bool ctrl = event.modifiers.ctrl;
+	bool alt = event.modifiers.alt;
 	switch (event.keysym)
 	{
 		case input::KEY_ESCAPE:
 			self.window.request_close();
 		case input::KEY_LEFT:
-			self.accent = (self.accent + ACCENT_COUNT - 1) % ACCENT_COUNT;
+			if (alt)
+			{
+				self.accent = (self.accent + ACCENT_COUNT - 1) % ACCENT_COUNT;
+				break;
+			}
+			area.set_cursor(ctrl ? area.word_before(cursor) : area.previous(cursor));
 		case input::KEY_RIGHT:
-			self.accent = (self.accent + 1) % ACCENT_COUNT;
-		case input::KEY_BACKSPACE:
-			self.area.erase();
+			if (alt)
+			{
+				self.accent = (self.accent + 1) % ACCENT_COUNT;
+				break;
+			}
+			area.set_cursor(ctrl ? area.word_after(cursor) : area.next(cursor));
 		case input::KEY_UP:
-			self.area.scroll_by(-1);
+			area.move_rows(-1);
 		case input::KEY_DOWN:
-			self.area.scroll_by(1);
+			area.move_rows(1);
 		case input::KEY_PAGE_UP:
-			self.area.scroll_by(-self.area.visible);
+			area.move_rows(-area.visible);
 		case input::KEY_PAGE_DOWN:
-			self.area.scroll_by(self.area.visible);
+			area.move_rows(area.visible);
 		case input::KEY_HOME:
-			self.area.scroll_to(0);
+			area.set_cursor(ctrl ? 0 : area.line_start(cursor));
 		case input::KEY_END:
-			self.area.scroll_to(sz::max);
+			area.set_cursor(ctrl ? area.text().len : area.line_end(cursor));
+		case input::KEY_BACKSPACE:
+			area.remove(ctrl ? area.word_before(cursor) : area.previous(cursor), cursor);
+		case input::KEY_DELETE:
+			area.remove(cursor, ctrl ? area.word_after(cursor) : area.next(cursor));
 		default:
 			if (is_paste(event))
 			{
 				self.window.request_paste();
 				return;
 			}
+			if (ctrl && !alt && event.keysym == 'w')
+			{
+				// The way shells delete a word.
+				area.remove(area.word_before(cursor), cursor);
+				break;
+			}
 			// Shortcuts are not text, even if the keymap produces some for them.
-			if (event.modifiers.ctrl || event.modifiers.alt || event.modifiers.logo) return;
-			if (!self.area.append(event.text())) return;
+			if (ctrl || alt || event.modifiers.logo) return;
+			if (!area.insert(event.text())) return;
 	}
 	self.window.request_redraw();
 }
@@ -194,7 +218,7 @@ fn bool is_paste(KeyEvent* event)
 
 fn void Demo.text_pasted(&self, String text) @dynamic
 {
-	if (self.area.append(text)) self.window.request_redraw();
+	if (self.area.insert(text)) self.window.request_redraw();
 }
 
 fn void Demo.pointer_event(&self, PointerEvent* event) @dynamic
@@ -233,7 +257,8 @@ fn void Demo.press(&self)
 		self.window.begin_move();
 		return;
 	}
-	Rect bar = scroll_bar(text_panel(self.width, self.height));
+	Rect panel = text_panel(self.width, self.height);
+	Rect bar = scroll_bar(panel);
 	if (over_scroll_bar(bar, self.pointer_x, self.pointer_y))
 	{
 		// Keep the grabbed point under the pointer. Outside of the thumb, center it there first.
@@ -242,6 +267,14 @@ fn void Demo.press(&self)
 		self.bar_grip = grabbed >= 0 && grabbed < thumb.length ? grabbed : thumb.length / 2.0;
 		self.dragging_bar = true;
 		self.drag_bar();
+		return;
+	}
+	if (contains(panel, self.pointer_x, self.pointer_y))
+	{
+		Rect cells = text_cells(panel);
+		double column = (self.pointer_x - cells.x) * self.scale / self.body.advance;
+		double row = (self.pointer_y - cells.y) * self.scale / self.body.line_height;
+		self.area.click((sz)row, (sz)column);
 		return;
 	}
 	if (try index = swatch_at(self.pointer_x, self.pointer_y)) self.accent = index;

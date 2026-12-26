@@ -39,6 +39,7 @@ const uint KEY_PAGE_UP   = 0xff55;
 const uint KEY_PAGE_DOWN = 0xff56;
 const uint KEY_END       = 0xff57;
 const uint KEY_INSERT    = 0xff63;
+const uint KEY_DELETE    = 0xffff;
 
 enum PointerAction
 {

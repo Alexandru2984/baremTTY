@@ -29,6 +29,7 @@ const int PANEL_MIN_WIDTH @private = 280;
 const int PANEL_MIN_HEIGHT @private = 120;
 const int PANEL_PADDING @private = 8;
 const int BAR_WIDTH @private = 10;
+const int CURSOR_GAP @private = 12;
 
 <* Scales logical coordinates to framebuffer pixels while drawing. *>
 struct Painter @private
@@ -61,6 +62,8 @@ fn Rect Painter.scaled(&self, int x, int y, int width, int height)
 {
 	return { x * self.scale, y * self.scale, width * self.scale, height * self.scale };
 }
+
+fn Rect Painter.scaled_rect(&self, Rect rect) => self.scaled(rect.x, rect.y, rect.width, rect.height);
 
 fn void draw_scene(Demo* demo, Canvas* canvas, FrameInfo info) @private
 {
@@ -168,11 +171,11 @@ fn void draw_shapes(Demo* demo, Painter* painter, uint accent) @private
 fn void draw_help(Demo* demo, Painter* painter, FrameInfo info) @private
 {
 	const String[*] LINES = {
-		"Type, or paste with Ctrl+V. Enter starts a new line.",
-		"Wheel, Up/Down, Page Up/Down, Home/End or the bar",
-		"scroll the text. Left/Right or a click on a swatch",
-		"picks its color. Drag the header to move the window,",
-		"an edge to resize it. Escape quits.",
+		"Type, or paste with Ctrl+V. The arrows or a click",
+		"move the cursor, with Ctrl by words. Ctrl+Backspace",
+		"deletes a word. Alt+Left/Right or a swatch picks the",
+		"color. The wheel or the bar scrolls. Drag the header",
+		"to move, an edge to resize. Escape quits.",
 	};
 	foreach (i, line : LINES) painter.text(&demo.body, MARGIN, HELP_TOP + (int)i * 20, line, TEXT_DIM);
 }
@@ -192,6 +195,21 @@ fn Rect text_panel(int width, int height)
 	return { MARGIN, top, math::max(width - 2 * MARGIN, 1), math::max(bottom - top, 1) };
 }
 
+<* The part of the panel for text. The gap to the bar has room for a cursor behind a full row. *>
+fn Rect text_cells(Rect panel)
+{
+	Rect bar = scroll_bar(panel);
+	int x = panel.x + PANEL_PADDING;
+	return { x, bar.y, math::max(bar.x - CURSOR_GAP - x, 1), bar.height };
+}
+
+fn bool contains(Rect rect, double x, double y)
+{
+	int right = rect.x + rect.width;
+	int bottom = rect.y + rect.height;
+	return x >= rect.x && x < right && y >= rect.y && y < bottom;
+}
+
 fn Rect scroll_bar(Rect panel)
 {
 	return { panel.x + panel.width - PANEL_PADDING - BAR_WIDTH, panel.y + PANEL_PADDING, BAR_WIDTH, math::max(panel.height - 2 * PANEL_PADDING, 1) };
@@ -200,10 +218,7 @@ fn Rect scroll_bar(Rect panel)
 <* The bar can be grabbed a little next to it, too. *>
 fn bool over_scroll_bar(Rect bar, double x, double y)
 {
-	int left = bar.x - PANEL_PADDING;
-	int right = bar.x + bar.width + PANEL_PADDING;
-	int bottom = bar.y + bar.height;
-	return x >= left && x < right && y >= bar.y && y < bottom;
+	return contains({ bar.x - PANEL_PADDING, bar.y, bar.width + 2 * PANEL_PADDING, bar.height }, x, y);
 }
 
 fn void draw_text_panel(Demo* demo, Painter* painter, FrameInfo info, uint accent) @private
@@ -215,27 +230,42 @@ fn void draw_text_panel(Demo* demo, Painter* painter, FrameInfo info, uint accen
 
 	Font* font = &demo.body;
 	TextArea* area = &demo.area;
-	int left = (panel.x + PANEL_PADDING) * info.scale;
-	int y = bar.y * info.scale;
-	int columns = math::max((bar.x - PANEL_PADDING - panel.x - PANEL_PADDING) * info.scale / font.advance, 1);
-	int visible = math::max(bar.height * info.scale / font.line_height, 1);
+	Rect cells = painter.scaled_rect(text_cells(panel));
+	int columns = math::max(cells.width / font.advance, 1);
+	int visible = math::max(cells.height / font.line_height, 1);
 	area.layout(columns, visible);
 
+	int y = cells.y;
 	sz end = math::min(area.first_visible + visible, area.rows.len());
 	for (sz i = area.first_visible; i < end; i++)
 	{
-		int pen = text::draw(painter.canvas, font, left, y, area.row(i), accent);
-		if (demo.focused && i == area.rows.len() - 1)
-		{
-			painter.canvas.fill_rect({ pen, y, font.advance, font.line_height }, accent);
-		}
+		text::draw(painter.canvas, font, cells.x, y, area.row(i), accent);
 		y += font.line_height;
 	}
+	if (area.cursor_in_view()) draw_cursor(demo, painter, cells, accent);
 
 	Thumb thumb = area.thumb(bar.height);
 	bool highlighted = demo.dragging_bar || (demo.pointer_inside && over_scroll_bar(bar, demo.pointer_x, demo.pointer_y));
 	painter.fill(bar.x, bar.y, bar.width, bar.height, HEADER);
 	painter.fill(bar.x, bar.y + thumb.offset, bar.width, thumb.length, highlighted ? accent : THUMB);
+}
+
+<* A block with the character under it inverted, or just its outline without keyboard focus. *>
+fn void draw_cursor(Demo* demo, Painter* painter, Rect cells, uint accent) @private
+{
+	Font* font = &demo.body;
+	TextArea* area = &demo.area;
+	int x = cells.x + (int)area.cursor_column() * font.advance;
+	int y = cells.y + (int)(area.cursor_row() - area.first_visible) * font.line_height;
+	Rect block = { x, y, font.advance, font.line_height };
+	if (!demo.focused)
+	{
+		painter.canvas.outline(block, accent, painter.scale);
+		return;
+	}
+	painter.canvas.fill_rect(block, accent);
+	String under = area.text()[area.cursor:area.next(area.cursor) - area.cursor];
+	if (under != "\n") text::draw(painter.canvas, font, x, y, under, PANEL);
 }
 
 fn void draw_pointer(Demo* demo, Painter* painter, FrameInfo info, uint accent) @private

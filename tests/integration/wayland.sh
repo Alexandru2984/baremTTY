@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -137,7 +137,7 @@ resizes() {
 
 keyboard() {
     start_app
-    type_keys 'Hey, ~żx' -k BackSpace -k Right -k Right -k Left
+    type_keys 'Hey, ~żx' -k BackSpace -M alt -k Right -k Right -k Left -m alt
     expect_pixel 61 269 d7dee8 # outline of the second swatch
     type_keys -k Escape
     finish
@@ -194,41 +194,71 @@ pastes_nothing() {
     expect text ok
 }
 
+# Moves the cursor with keys and clicks and edits in the middle of the text.
+edits() {
+    start_app
+    attach_pointer
+    type_keys 'hello brave new world' -M ctrl -k Left -k BackSpace -m ctrl # removes "new "
+    type_keys -k Left -k Left -k BackSpace                                 # and the "v"
+    wtype -s 300 -k Home -s 700 &
+    sleep 0.6
+    expect_pixel 535 89 4fc3f7 # with focus the cursor fills the first cell
+    wait $!
+    sleep 0.1
+    expect_pixel 528 88 4fc3f7 # without it is an outline
+    expect_pixel 535 89 0b0e13
+    type_keys -k Delete -k Right
+    expect_pixel 528 88 0b0e13
+    cursor 550 96 # the third character of the first row
+    button press
+    button release
+    type_keys X -k Return -k Up -k End '!' -M ctrl -k End -m ctrl '.'
+    window kill
+    finish
+    expect text 'elX!\nlo brae world.'
+    expect text_cursor 19
+}
+
 # The font draws U+2588 as a full cell, which makes the text visible in a single pixel. The first
-# of 200 lines is such a block, the others start with a blank cell.
+# of 200 lines has such a block in its second cell, the others are blank there.
 scrolls() {
     start_app
     attach_pointer
-    { echo '█'; seq 198 | sed 's/^/ /'; printf ' end'; } | wl-copy
+    { echo ' █'; seq 198 | sed 's/^/   /'; printf '   end'; } | wl-copy
     press_paste
-    expect_pixel 533 92 0b0e13  # the end is shown, so the first line is not
+    expect_pixel 541 92 0b0e13  # the end is shown, so the first line is not
     expect_pixel 922 100 1a2029 # top of the scroll bar: only the track
     expect_pixel 922 560 56657a # bottom: the thumb
 
-    type_keys -k Home
-    expect_pixel 533 92 4fc3f7
+    type_keys -M ctrl -k Home -m ctrl
+    expect_pixel 541 92 4fc3f7
     expect_pixel 922 92 56657a
-    type_keys -k Right
-    expect_pixel 533 92 81c784 # text has the selected color
-    type_keys -k Down
-    expect_pixel 533 92 0b0e13
+    type_keys -M alt -k Right -m alt
+    expect_pixel 541 92 81c784 # text has the selected color
     cursor 700 300
+    scroll 1
+    expect_pixel 541 92 0b0e13
     scroll -1
-    expect_pixel 533 92 81c784
+    expect_pixel 541 92 81c784
     scroll 1000
     expect_pixel 922 560 56657a
+    type_keys a # typing brings the cursor back into view, it is still in the first cell
+    expect_pixel 550 92 81c784
 
-    # Drag the thumb from the bottom to the top and half way back.
-    cursor 922 555
+    # Drag the thumb to the bottom, to the top and half way back.
+    cursor 922 95
     button press
+    cursor 922 590
+    expect_pixel 922 560 81c784
     cursor 922 60
-    expect_pixel 533 92 81c784
+    expect_pixel 550 92 81c784
     cursor 922 300
     button release
     cursor 700 300
     window kill
     finish
     expect text_rows 200
+    expect text_cursor 1
     local first visible
     first=$(reported text_first_row)
     visible=$(reported text_rows_visible)
@@ -363,8 +393,11 @@ leaks() {
     press_paste
     press_paste
     attach_pointer
-    cursor 300 300
+    cursor 700 300
     scroll -3
+    button press
+    button release
+    type_keys 'x' -M ctrl -k BackSpace -k Delete -m ctrl -k Up
     window kill
     finish
 }

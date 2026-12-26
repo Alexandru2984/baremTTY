@@ -53,12 +53,13 @@ requests in between are merged.
   stall, missed repetitions are skipped.
 - **Pasting** is asynchronous. `request_paste()` hands the write end of a pipe to the owner of the
   clipboard, and the event loop reads the other end in pieces. An owner that never delivers cannot
-  block the window. More than 16 MiB are refused. The text is untrusted: `TextArea.append()` drops
+  block the window. More than 16 MiB are refused. The text is untrusted: `TextArea.insert()` drops
   control characters and replaces malformed UTF-8.
 - **Scrolling** is reported in whole wheel steps, or in logical pixels by touch pads.
 
-`TextArea` in `src/app/` holds the text of the demonstration and its division into rows. Changes
-at the end of the text only wrap the last two rows again; a new width wraps everything.
+`TextArea` in `src/app/` holds the text of the demonstration, the cursor, and the division into
+rows. An edit keeps the rows that start before it and wraps the text from there on; a new width
+wraps everything. Moving the cursor or editing scrolls to the cursor, scrolling leaves it alone.
 
 ## Shared memory buffers
 
