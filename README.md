@@ -40,8 +40,8 @@ make release
 build/release/baremtty
 ```
 
-In the demonstration, type to enter text, use Left/Right or click a swatch to change the accent
-color, and press Escape to quit. `baremtty --help` lists the options.
+In the demonstration, type to enter text, use Left/Right or click a swatch to change its color,
+and press Escape to quit. `baremtty --help` lists the options.
 
 ## Test and benchmark
 

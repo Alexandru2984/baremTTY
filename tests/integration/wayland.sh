@@ -9,12 +9,13 @@
 #
 # shellcheck disable=SC2329  # the scenario functions are called by name in run()
 set -uo pipefail
+export LC_ALL=C.UTF-8 # typed text is not limited to ASCII
 
 here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(draws resizes keyboard pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(draws resizes keyboard long_text pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -140,6 +141,26 @@ keyboard() {
     finish
     expect typed 'Hey, ~ż'
     expect accent 1
+}
+
+# The font draws U+2588 as a full cell, which makes the text color visible in a single pixel.
+long_text() {
+    start_app
+    local block text
+    block=$(printf '█%.0s' {1..150})
+    type_keys "$block"
+    expect_pixel 48 526 4fc3f7  # behind the prompt, in the first accent color
+    expect_pixel 48 545 4fc3f7  # wrapped into the second row
+    expect_pixel 930 545 10141a # which is not full
+    type_keys -k Right
+    expect_pixel 48 526 81c784  # existing text follows the selected color
+    type_keys "$block$block$block"
+    expect_pixel 28 526 10141a  # the prompt scrolled out of view
+    expect_pixel 48 526 81c784
+    window kill
+    finish
+    text=$(reported typed)
+    [ "${#text}" -eq 600 ] || fail "${#text} characters were kept instead of 600"
 }
 
 pointer() {

@@ -24,9 +24,10 @@ fn void swatches_are_hit_exactly()
 	test::@error(app::swatch_at(5000, 280), app::NOTHING_HIT);
 }
 
-fn void typed_text_is_bounded_and_erased_by_code_point()
+fn void typed_text_grows_and_is_erased_by_code_point()
 {
 	Demo demo;
+	defer demo.free();
 	test::eq(demo.append_typed("a"), true);
 	test::eq(demo.append_typed("ż"), true);
 	test::eq(demo.append_typed("\r"), false);
@@ -39,6 +40,8 @@ fn void typed_text_is_bounded_and_erased_by_code_point()
 	demo.erase_typed();
 	test::eq(demo.typed(), "");
 
-	while (demo.append_typed("€")) {}
-	test::eq(demo.typed().len, 63L); // 21 whole characters fit into 64 bytes
+	for (int i = 0; i < 5000; i++) demo.append_typed("€");
+	test::eq(demo.typed().len, 15000L);
+	demo.erase_typed();
+	test::eq(demo.typed().len, 14997L);
 }

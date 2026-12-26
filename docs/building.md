@@ -98,5 +98,5 @@ build/release/baremtty --diagnostics
 
 1. The window appears with sharp text, and typed text shows up in it.
 2. Dragging an edge resizes it without flicker or stale areas; dragging the header moves it.
-3. Moving the pointer highlights the swatches, clicking one selects it.
+3. Moving the pointer highlights the swatches, clicking one changes the color of the text.
 4. Escape closes it, and the shell shows exit status 0.

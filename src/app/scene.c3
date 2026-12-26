@@ -1,5 +1,6 @@
 <* Layout and drawing of the demonstration scene. All constants are logical pixels. *>
 module bt::app;
+import std::math @norecurse;
 import bt::gfx, bt::text, bt::platform, bt::diag, bt::stats;
 
 const uint BACKGROUND @private = 0x10141A;
@@ -20,6 +21,10 @@ const int SWATCH_TOP @private = 272;
 const int SWATCH_SIZE @private = 32;
 const int SWATCH_GAP @private = 8;
 const int SHAPES_TOP @private = 328;
+const int HELP_TOP @private = 472;
+const int INPUT_TOP @private = 520;
+const String PROMPT @private = "> ";
+const int PROMPT_CELLS @private = (int)PROMPT.len;
 
 <* Scales logical coordinates to framebuffer pixels while drawing. *>
 struct Painter @private
@@ -69,7 +74,7 @@ fn void draw_scene(Demo* demo, Canvas* canvas, FrameInfo info) @private
 	draw_info(demo, &painter, info);
 	draw_swatches(demo, &painter);
 	draw_shapes(demo, &painter, accent);
-	draw_input_line(demo, &painter, info, accent);
+	draw_input(demo, &painter, info, accent);
 	if (demo.pointer_inside) draw_pointer(demo, &painter, info, accent);
 	painter.outline(0, 0, info.width, info.height, BORDER);
 }
@@ -155,14 +160,37 @@ fn void draw_shapes(Demo* demo, Painter* painter, uint accent) @private
 	painter.fill(left + position, SHAPES_TOP + 84, 32, 16, accent);
 }
 
-fn void draw_input_line(Demo* demo, Painter* painter, FrameInfo info, uint accent) @private
+<*
+ The typed text in the accent color, wrapped at the right margin. When it does not fit above the
+ bottom margin the first rows scroll out of view.
+*>
+fn void draw_input(Demo* demo, Painter* painter, FrameInfo info, uint accent) @private
 {
-	int y = SHAPES_TOP + 152;
-	int pen = painter.text(&demo.body, MARGIN, y, "> ", accent);
-	pen = text::draw(painter.canvas, &demo.body, pen, y * info.scale, demo.typed(), TEXT);
-	if (demo.focused) painter.canvas.fill_rect({ pen, y * info.scale, demo.body.advance, demo.body.line_height }, accent);
-	painter.text(&demo.body, MARGIN, y + 32, "Type text. Left/Right or a click picks the color. Escape quits.", TEXT_DIM);
-	painter.text(&demo.body, MARGIN, y + 54, "Drag the header to move the window and its edges to resize it.", TEXT_DIM);
+	painter.text(&demo.body, MARGIN, HELP_TOP, "Type text. Left/Right or a click picks its color. Escape quits.", TEXT_DIM);
+	painter.text(&demo.body, MARGIN, HELP_TOP + 20, "Drag the header to move the window and its edges to resize it.", TEXT_DIM);
+
+	Font* font = &demo.body;
+	Framebuffer* target = painter.canvas.target;
+	int margin = MARGIN * info.scale;
+	int y = INPUT_TOP * info.scale;
+	int columns = math::max((target.width - 2 * margin) / font.advance - PROMPT_CELLS, 1);
+	int rows = math::max((target.height - margin - y) / font.line_height, 1);
+	int left = margin + PROMPT_CELLS * font.advance;
+
+	// The cursor needs a cell too, so a full last row is followed by an empty one.
+	String remaining = demo.typed();
+	sz length = text::count_cells(remaining);
+	sz hidden = math::max(length / columns + 1 - rows, 0L);
+	text::take_cells(&remaining, hidden * columns);
+	if (!hidden) text::draw(painter.canvas, font, margin, y, PROMPT, TEXT_DIM);
+
+	for (sz row = hidden; row < length / columns; row++)
+	{
+		text::draw(painter.canvas, font, left, y, text::take_cells(&remaining, columns), accent);
+		y += font.line_height;
+	}
+	int pen = text::draw(painter.canvas, font, left, y, remaining, accent);
+	if (demo.focused) painter.canvas.fill_rect({ pen, y, font.advance, font.line_height }, accent);
 }
 
 fn void draw_pointer(Demo* demo, Painter* painter, FrameInfo info, uint accent) @private

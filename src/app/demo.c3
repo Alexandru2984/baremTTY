@@ -12,7 +12,6 @@ const int BODY_SIZE @private = 15;
 const int TITLE_SIZE @private = 26;
 <* Distance from the window edge, in logical pixels, that starts an interactive resize. *>
 const double RESIZE_MARGIN @private = 8;
-const sz TYPED_CAPACITY @private = 64;
 
 struct Demo (WindowHandler)
 {
@@ -29,8 +28,8 @@ struct Demo (WindowHandler)
 	bool pointer_inside;
 	double pointer_x;
 	double pointer_y;
-	char[TYPED_CAPACITY] typed_buffer;
-	sz typed_length;
+	<* UTF-8 text entered so far, null until the first character. *>
+	DString typed_text;
 
 	<* Frames left in the pacing test. *>
 	int test_frames;
@@ -97,9 +96,10 @@ fn void Demo.free(&self)
 	if (self.window) self.window.close();
 	self.body.free();
 	self.title.free();
+	self.typed_text.free();
 }
 
-fn String Demo.typed(&self) => (String)self.typed_buffer[:self.typed_length];
+fn String Demo.typed(&self) => self.typed_text.str_view();
 
 // ---- WindowHandler ----
 
@@ -163,24 +163,23 @@ fn void Demo.key_event(&self, KeyEvent* event) @dynamic
 	self.window.request_redraw();
 }
 
-<* Appends printable text while it fits. Returns whether anything changed. *>
+<* Appends printable text. Returns whether anything changed. *>
 fn bool Demo.append_typed(&self, String text)
 {
 	if (!text.len || text[0] < 0x20 || text[0] == 0x7F) return false;
-	if (self.typed_length + text.len > TYPED_CAPACITY) return false;
-	self.typed_buffer[self.typed_length : text.len] = text[..];
-	self.typed_length += text.len;
+	if (!self.typed_text) self.typed_text.init(mem);
+	self.typed_text.append_string(text);
 	return true;
 }
 
 <* Removes the last code point, not just its last byte. *>
 fn void Demo.erase_typed(&self)
 {
-	while (self.typed_length > 0)
-	{
-		char removed = self.typed_buffer[--self.typed_length];
-		if (removed & 0xC0 != 0x80) return;
-	}
+	String text = self.typed();
+	if (!text.len) return;
+	sz end = text.len - 1;
+	while (end > 0 && text[end] & 0xC0 == 0x80) end--;
+	self.typed_text.chop(end);
 }
 
 fn void Demo.pointer_event(&self, PointerEvent* event) @dynamic

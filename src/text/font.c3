@@ -179,6 +179,22 @@ fn uint next_codepoint(String* text)
 	return decoded;
 }
 
+<* Number of cells `text` occupies when drawn. *>
+fn sz count_cells(String text)
+{
+	sz count;
+	for (; text.len; count++) next_codepoint(&text);
+	return count;
+}
+
+<* Splits off and returns the start of `text`, at most `cells` cells long. *>
+fn String take_cells(String* text, sz cells)
+{
+	String start = *text;
+	while (text.len && cells-- > 0) next_codepoint(text);
+	return start[:start.len - text.len];
+}
+
 <*
  Draws one line of UTF-8 text with its top left corner at (x, y).
  @return "The x coordinate after the last cell"
