@@ -1,0 +1,30 @@
+{
+  // Build through the Makefile: it assembles the NASM sources and generates the
+  // Wayland bindings listed below before it invokes c3c.
+  "langrev": "1",
+  "version": "0.1.0",
+  "authors": [ "Alexandru2984" ],
+  "warnings": [ "no-unused" ],
+  "build-dir": "build/obj",
+  "output": "build/dev",
+
+  // Baseline x86-64 only. Newer instruction sets stay behind runtime dispatch.
+  "cpu": "generic",
+  "x86cpu": "baseline",
+
+  "sources": [ "src/**" ],
+
+  "targets": {
+    "baremtty": {
+      "type": "executable",
+      "opt": "O0",
+    },
+    "baremtty-release": {
+      "type": "executable",
+      "name": "baremtty",
+      "output": "build/release",
+      "build-dir": "build/obj-release",
+      "opt": "O3",
+    },
+  },
+}

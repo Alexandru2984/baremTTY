@@ -1,0 +1,9 @@
+# All generated files (objects, binaries, protocol bindings) live here.
+/build/
+
+# Debugging leftovers.
+core
+core.*
+vgcore.*
+*.log
+perf.data*
