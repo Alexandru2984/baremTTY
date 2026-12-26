@@ -25,7 +25,7 @@ C3C_FLAGS := --threads 4
 
 vpath %.asm asm/x86_64 asm/x86_64/framebuffer tests/native
 
-.PHONY: all dev release test test-debug test-optimized clean
+.PHONY: all dev release test test-debug test-optimized test-wayland clean
 
 all: dev
 
@@ -43,6 +43,10 @@ test-debug: prepare $(TEST_OBJECTS)
 
 test-optimized: prepare $(TEST_OBJECTS)
 	$(C3C) test baremtty-test-optimized $(C3C_FLAGS)
+
+# Runs the release binary inside private headless compositors, see the script for its needs.
+test-wayland: release
+	tests/integration/wayland.sh $(BUILD)/release/baremtty
 
 clean:
 	rm -rf $(BUILD)

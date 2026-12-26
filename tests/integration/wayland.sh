@@ -1,0 +1,303 @@
+#!/usr/bin/env bash
+# Runs baremtty inside private headless sway instances and checks what it draws and reports.
+#
+# usage: tests/integration/wayland.sh <baremtty binary> [scenario...]
+#
+# Every scenario gets its own compositor and XDG_RUNTIME_DIR, so the scenarios run in parallel
+# and never touch the desktop session. Needs sway, grim, wtype and python3; valgrind
+# and qemu-user are optional.
+#
+# shellcheck disable=SC2329  # the scenario functions are called by name in run()
+set -uo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
+shift
+scenarios=("$@")
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(draws resizes keyboard pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+
+for tool in sway swaymsg grim wtype python3; do
+    command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
+done
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/baremtty-test.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+
+sway_pid='' app_pid='' pointer_pid=''
+
+# ---- Helpers ----
+
+fail() { echo "  $*" >&2; exit 1; }
+
+# Polls a command for up to five seconds.
+wait_for() {
+    for _ in $(seq 100); do
+        "$@" >/dev/null 2>&1 && return 0
+        sleep 0.05
+    done
+    fail "timed out waiting for: $*"
+}
+
+start_sway() {
+    export XDG_RUNTIME_DIR=$PWD/runtime
+    mkdir -m 700 "$XDG_RUNTIME_DIR"
+    unset DISPLAY WAYLAND_DISPLAY SWAYSOCK
+    WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
+        sway -c "$here/sway.conf" >sway.log 2>&1 &
+    sway_pid=$!
+    trap 'kill $sway_pid $app_pid $pointer_pid 2>/dev/null; wait 2>/dev/null' EXIT
+    SWAYSOCK=$XDG_RUNTIME_DIR/sway-ipc.$(id -u).$sway_pid.sock
+    export SWAYSOCK WAYLAND_DISPLAY=wayland-1
+    wait_for swaymsg -t get_version
+}
+
+window_is_mapped() { swaymsg -t get_tree | grep -q '"app_id": "baremtty"'; }
+
+# start_app [options...]: starts baremtty in the background and waits for its window. A command
+# prefix can be given in the variable `wrapper`.
+start_app() {
+    ${wrapper:-} "$app" --diagnostics "$@" >stdout.log 2>app.log &
+    app_pid=$!
+    wait_for window_is_mapped
+    sleep 0.2 # let the configure events caused by floating the window settle
+}
+
+# finish [exit status]: waits for the application, bounded, and checks how it exited.
+finish() {
+    timeout 5 tail --pid="$app_pid" -f /dev/null || fail "the application did not exit"
+    wait "$app_pid"
+    local status=$?
+    [ "$status" -eq "${1:-0}" ] || fail "exit status $status instead of ${1:-0}: $(tail -n 5 app.log)"
+    app_pid=''
+}
+
+# window COMMAND: runs a sway command on the application window.
+window() { swaymsg -q "[app_id=\"baremtty\"] $1"; }
+
+reported() { sed -n "s/^$1=//p" app.log; }
+expect() { [ "$(reported "$1")" = "$2" ] || fail "$1 is '$(reported "$1")', expected '$2'"; }
+
+# expect_pixel X Y RRGGBB: checks a color at coordinates relative to the initial window position.
+expect_pixel() {
+    local got
+    got=$(grim -t ppm -s 1 -g "$((100 + $1)),$((80 + $2)) 1x1" - | tail -c 3 | od -An -tx1 | tr -d ' \n')
+    [ "$got" = "$3" ] || fail "pixel $1,$2 is $got, expected $3"
+}
+
+# Attaches a virtual pointer that is controlled through file descriptor 9.
+attach_pointer() {
+    mkfifo pointer.fifo
+    python3 "$here/virtual_pointer.py" 1920 1200 <pointer.fifo &
+    pointer_pid=$!
+    exec 9>pointer.fifo
+    wait_for grep -q 'pointer=true' app.log
+}
+cursor() { echo "move $((100 + $1)) $((80 + $2))" >&9; sleep 0.1; }
+button() { echo "$1" >&9; sleep 0.1; }
+
+# The virtual keyboard only exists while wtype runs: give the client time to bind it.
+type_keys() { wtype -s 300 "$@" -s 100; }
+
+# ---- Scenarios ----
+
+draws() {
+    start_app
+    expect_pixel 5 45 1a2029    # header
+    expect_pixel 30 280 4fc3f7  # first swatch
+    expect_pixel 30 335 962b2b  # a0e53935 blended over the background 10141a
+    expect_pixel 0 300 2c3644   # border
+    expect_pixel 959 599 2c3644 # last pixel of the framebuffer
+    expect_pixel 960 599 203040 # compositor background right next to it
+    window kill
+    finish
+    expect window 960x600
+}
+
+resizes() {
+    start_app
+    local size
+    for size in "333 217" "1601 901" "1 1" "64 1000" "801 533"; do
+        window "resize set $size"
+        sleep 0.15
+    done
+    window 'move position 100 80' # resizing is centered
+    sleep 0.15
+    expect_pixel 800 532 2c3644
+    expect_pixel 801 532 203040
+    window kill
+    finish
+    expect window 801x533
+    [ "$(reported resizes)" -ge 5 ] || fail "only $(reported resizes) resizes were seen"
+    # At most three buffers of the current size, nothing left of the larger ones.
+    [ "$(reported buffer_bytes)" -le $((3 * 2 * 1048576)) ] || fail "$(reported buffer_bytes) bytes are still allocated"
+}
+
+keyboard() {
+    start_app
+    type_keys 'Hey, ~żx' -k BackSpace -k Right -k Right -k Left
+    expect_pixel 61 269 d7dee8 # outline of the second swatch
+    type_keys -k Escape
+    finish
+    expect typed 'Hey, ~ż'
+    expect accent 1
+}
+
+pointer() {
+    start_app
+    attach_pointer
+    cursor 160 288
+    expect_pixel 149 280 ffaf95 # the fourth swatch, highlighted
+    button press
+    button release
+    cursor 500 500
+    expect_pixel 149 280 ff8a65 # no longer highlighted
+    expect_pixel 141 269 d7dee8 # but selected
+    window kill
+    finish
+    expect accent 3
+}
+
+# Absolute pointer positions are rounded by the compositor, hence the tolerance of two pixels.
+drags() {
+    start_app
+    attach_pointer
+    # Drag the header by 50,30.
+    cursor 400 20
+    button press
+    cursor 450 50
+    button release
+    expect_pixel 47 100 203040 # left of the moved window
+    expect_pixel 53 45 1a2029  # its header
+    expect_pixel 53 27 203040  # above it
+    # Drag the bottom right corner by -160,-100.
+    window 'move position 100 80'
+    cursor 957 597
+    button press
+    cursor 797 497
+    button release
+    window kill
+    finish
+    local width height
+    IFS=x read -r width height <<<"$(reported window)"
+    [ $((width - 798)) -le 4 ] && [ $((width - 798)) -ge 0 ] && [ $((height - 498)) -le 4 ] && [ $((height - 498)) -ge 0 ] ||
+        fail "window is ${width}x$height, expected about 800x500"
+}
+
+scales() {
+    start_app
+    swaymsg -q 'output HEADLESS-1 scale 2'
+    sleep 0.3
+    expect_pixel 30 280 4fc3f7
+    window kill
+    finish
+    expect scale 2
+    expect window 960x600
+}
+
+closes() {
+    start_app
+    window kill
+    finish
+}
+
+compositor_dies() {
+    start_app
+    kill -KILL "$sway_pid"
+    finish 1
+    grep -q 'lost the connection to the compositor' app.log || fail "the reason was not logged"
+}
+
+# A static window must not wake up at all: no context switches and no CPU time.
+idles() {
+    activity() { grep ctxt "/proc/$app_pid/status"; cut -d' ' -f14,15 "/proc/$app_pid/stat"; }
+    start_app
+    sleep 0.5
+    local before after
+    before=$(activity)
+    sleep 3
+    after=$(activity)
+    [ "$before" = "$after" ] || fail "the process ran while idle: $before -> $after"
+    window kill
+    finish
+}
+
+# The headless output refreshes at 60 Hz: 120 frames take two seconds, not less.
+paces() {
+    start_app --frame-test=120
+    finish
+    expect frames_submitted 120
+    local interval
+    interval=$(sed -n 's/^callback_interval_us median=\([0-9]*\).*/\1/p' app.log)
+    [ "$interval" -ge 15000 ] && [ "$interval" -le 18500 ] || fail "median callback interval is $interval us"
+}
+
+no_display() {
+    WAYLAND_DISPLAY=does-not-exist "$app" >stdout.log 2>app.log
+    [ $? -eq 1 ] || fail "wrong exit status"
+    grep -q 'cannot connect to a Wayland compositor' app.log || fail "the reason was not logged"
+}
+
+bad_font() {
+    "$app" --font=/does/not/exist >stdout.log 2>app.log
+    [ $? -eq 1 ] || fail "wrong exit status"
+    grep -q "cannot load font '/does/not/exist'" app.log || fail "the reason was not logged"
+}
+
+# On an emulated CPU without AVX any AVX instruction raises SIGILL.
+without_avx2() {
+    command -v qemu-x86_64 >/dev/null || { echo "  qemu-x86_64 is not installed" >&2; exit 77; }
+    wrapper="qemu-x86_64 -cpu Nehalem"
+    start_app
+    expect_pixel 30 335 962b2b
+    window kill
+    finish
+    expect cpu_path sse2
+
+    $wrapper "$app" --cpu-path=avx2 >stdout.log 2>app.log
+    [ $? -eq 1 ] || fail "forcing AVX2 did not fail cleanly"
+    grep -q 'cannot run the avx2 kernels' app.log || fail "the reason was not logged"
+}
+
+# Memory errors and definite leaks over a session with input and a resize.
+leaks() {
+    command -v valgrind >/dev/null || { echo "  valgrind is not installed" >&2; exit 77; }
+    wrapper="valgrind --quiet --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite"
+    start_app
+    window 'resize set 500 400'
+    type_keys 'abc'
+    attach_pointer
+    cursor 300 300
+    window kill
+    finish
+}
+
+# ---- Runner ----
+
+run() {
+    mkdir "$work/$1"
+    cd "$work/$1" || exit 1
+    case $1 in
+        no_display | bad_font) ;;
+        *) start_sway ;;
+    esac
+    "$1"
+}
+
+pids=()
+for scenario in "${scenarios[@]}"; do
+    (run "$scenario") 2>"$work/$scenario.err" &
+    pids+=($!)
+done
+
+failed=0
+for i in "${!scenarios[@]}"; do
+    wait "${pids[$i]}"
+    case $? in
+        0) result=PASS ;;
+        77) result=SKIPPED ;;
+        *) result=FAIL failed=1 ;;
+    esac
+    echo "$result ${scenarios[$i]}"
+    [ $result = PASS ] || cat "$work/${scenarios[$i]}.err"
+done
+exit $failed
