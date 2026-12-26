@@ -43,7 +43,8 @@ fn void a_program_runs_in_a_terminal_of_the_right_size()
 
 fn void input_reaches_the_program()
 {
-	Pty pty = pty::spawn({ "sh", "-c", "stty raw -echo; echo go; head -c 300000 | cksum" }, 80, 24, "1")!!;
+	// The pause makes sure that nothing is read before everything was offered.
+	Pty pty = pty::spawn({ "sh", "-c", "stty raw -echo; echo go; sleep 0.3; head -c 300000 | cksum" }, 80, 24, "1")!!;
 	defer pty.close();
 	DString out;
 	out.init(mem);
