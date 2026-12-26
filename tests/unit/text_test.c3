@@ -36,7 +36,7 @@ fn void text_is_drawn_on_a_cell_grid()
 	uint[] pixels = mem::new_array(uint, WIDTH * HEIGHT);
 	defer mem::free(pixels);
 	Framebuffer target = gfx::wrap(((char*)pixels.ptr)[:pixels.len * 4], WIDTH, HEIGHT, WIDTH * 4)!!;
-	Canvas canvas = { &target, gfx::REFERENCE_KERNELS };
+	Canvas canvas = { &target, gfx::kernels_for(C3, 0)!! };
 	canvas.clear(0);
 	test::eq(text::draw(&canvas, &font, 10, 4, "iM\u2014", 0xFFFFFF), 10 + 3 * font.advance);
 

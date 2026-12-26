@@ -16,7 +16,7 @@ XDG_SHELL_XML := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)/
 
 BINDINGS := $(GENERATED)/wayland.c3 $(GENERATED)/xdg_shell.c3 $(GENERATED)/xdg-shell-protocol.c
 
-ASM_OBJECTS  := $(NATIVE)/cpu_features.o
+ASM_OBJECTS  := $(NATIVE)/cpu_features.o $(NATIVE)/fill_rect.o $(NATIVE)/blend_rect.o
 TEST_OBJECTS := $(NATIVE)/abi_probe.o $(NATIVE)/abi_layout.o
 
 # reloc-rel-dword flags every RIP-relative reference, which is exactly what PIE needs.

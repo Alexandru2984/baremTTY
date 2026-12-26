@@ -18,7 +18,7 @@ fn void Fixture.init(&self)
 {
 	self.memory[..] = PADDING;
 	self.target = gfx::wrap(((char*)&self.memory)[:self.memory.len * 4], WIDTH, HEIGHT, STRIDE_PIXELS * 4)!!;
-	self.canvas = { &self.target, gfx::REFERENCE_KERNELS };
+	self.canvas = { &self.target, gfx::kernels_for(C3, 0)!! };
 	self.canvas.clear(0);
 }
 

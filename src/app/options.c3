@@ -1,11 +1,13 @@
 <* Command line parsing. *>
 module bt::app;
+import bt::gfx;
 
 const String USAGE = `usage: baremtty [options]
 
   --help              show this help and exit
   --version           show the version and exit
   --renderer=NAME     rendering backend; only 'software' exists
+  --cpu-path=NAME     pixel kernels: auto (default), c3, sse2 or avx2
   --font=PATH         font file to use instead of the system monospace font
   --diagnostics       log debug messages and print a summary on exit
   --frame-test=N      draw N animated frames paced by the compositor, then exit
@@ -19,6 +21,9 @@ struct Options
 	bool version;
 	bool diagnostics;
 	String font_path;
+	<* Kernel selection; only meaningful when forced, otherwise the best supported path is used. *>
+	bool force_cpu_path;
+	CpuPath cpu_path;
 	<* Number of frames to draw in the frame pacing test, 0 for normal operation. *>
 	int frame_test;
 }
@@ -57,6 +62,17 @@ fn Options? parse_options(String[] args, String* message)
 					*message = string::tformat("unknown renderer '%s', only 'software' is available", value);
 					return INVALID_ARGUMENTS~;
 				}
+			case "--cpu-path":
+				needs_value = true;
+				options.force_cpu_path = value != "auto";
+				if (!has_value || !options.force_cpu_path) break;
+				CpuPath? path = CpuPath::lookup_field(label, value);
+				if (catch path)
+				{
+					*message = string::tformat("unknown CPU path '%s', expected auto, c3, sse2 or avx2", value);
+					return INVALID_ARGUMENTS~;
+				}
+				options.cpu_path = path;
 			case "--font":
 				needs_value = true;
 				options.font_path = value;

@@ -1,6 +1,6 @@
 module bt::tests::options @test;
 import std::core::test;
-import bt::app;
+import bt::app, bt::gfx;
 
 fn void defaults_and_all_options()
 {
@@ -13,11 +13,16 @@ fn void defaults_and_all_options()
 	test::eq(all.diagnostics, true);
 	test::eq(all.font_path, "/a=b.ttf");
 	test::eq(all.frame_test, 12);
+
+	test::eq(app::parse_options({ "--cpu-path=auto" }, &message)!!.force_cpu_path, false);
+	Options forced = app::parse_options({ "--cpu-path=sse2" }, &message)!!;
+	test::eq(forced.force_cpu_path, true);
+	test::eq(forced.cpu_path, CpuPath.SSE2);
 }
 
 fn void invalid_arguments_are_explained()
 {
-	String[*] bad = { "--renderer=opengl", "--renderer", "--renderer=", "--font", "--font=", "--diagnostics=1",
+	String[*] bad = { "--renderer=opengl", "--renderer", "--renderer=", "--cpu-path", "--cpu-path=", "--cpu-path=mmx", "--font", "--font=", "--diagnostics=1",
 	                  "--frame-test=0", "--frame-test=-3", "--frame-test=x", "--frame-test", "--nope", "file" };
 	foreach (arg : bad)
 	{

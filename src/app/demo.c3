@@ -4,7 +4,7 @@
 *>
 module bt::app;
 import std::core::log;
-import bt::gfx, bt::text, bt::input, bt::platform, bt::platform::wayland;
+import bt::cpu, bt::gfx, bt::text, bt::input, bt::platform, bt::platform::wayland;
 
 const int DEFAULT_WIDTH @private = 960;
 const int DEFAULT_HEIGHT @private = 600;
@@ -40,8 +40,19 @@ struct Demo (WindowHandler)
 
 fn void? run(Options options)
 {
+	uint features = cpu::detect();
+	CpuPath path = options.force_cpu_path ? options.cpu_path : gfx::best_path(features);
+	KernelSet? kernels = gfx::kernels_for(path, features);
+	if (catch err = kernels)
+	{
+		log::error("this machine cannot run the %s kernels", path.label);
+		return err~;
+	}
+	log::debug("cpu: avx=%s avx2=%s ymm_state=%s, using the %s kernels", features & cpu::FEATURE_AVX != 0,
+		features & cpu::FEATURE_AVX2 != 0, features & cpu::FEATURE_YMM_STATE != 0, kernels.name);
+
 	Demo demo = {
-		.kernels = gfx::REFERENCE_KERNELS,
+		.kernels = kernels,
 		.test_frames = options.frame_test,
 	};
 	defer demo.free();
