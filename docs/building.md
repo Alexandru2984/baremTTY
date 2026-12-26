@@ -95,8 +95,9 @@ do not depend on installed ones.
 **Benchmarks** are `make bench`, `bench-parser`, `bench-render`, `bench-latency`, `bench-pacing` and
 `bench-idle`, see [Benchmarks](benchmarks.md).
 
-**Continuous integration** is described in `.github/workflows/ci.yml`. It runs everything above except for
-benchmarks and long runs, and does not assume AVX2.
+**Continuous integration** is described in `.github/workflows/ci.yml`. It runs the tests above except for
+`test-resources` and `soak`, no benchmarks, and does not assume AVX2. It was checked for syntax only and has
+not run yet, since nothing was pushed.
 
 ### Checks by hand
 

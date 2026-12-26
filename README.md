@@ -33,20 +33,21 @@ rendering.
 
 ## Speed
 
-Throughput in MB/s for 10 MB of output in a window of 1920x1200 pixels, on a Ryzen 9 9955HX:
+Throughput in MB/s for 10 MB of output in a window of 1920x1200 pixels, on a Ryzen 9 9955HX, median of 15 runs:
 
-| | plain text | colored | Unicode | screen updates | short lines |
-|---|--:|--:|--:|--:|--:|
-| **baremTTY** | 368 | **351** | **276** | **436** | **185** |
-| Ghostty 1.4.0 | **662** | 120 | 248 | 148 | 44 |
-| foot 1.25.0 | 240 | 275 | 106 | 338 | 31 |
-| Alacritty 0.16.1 | 131 | 162 | 135 | 232 | 159 |
-| kitty 0.45.0 | 102 | 51 | 101 | 91 | 8 |
-| Ptyxis 50.1 (VTE) | 133 | 93 | 62 | 121 | 49 |
+| | plain text | colored | Unicode | screen updates | short lines | start | memory |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| **baremTTY 0.3.0** | 501 | **346** | **288** | **441** | **190** | **15 ms** | **42 MiB** |
+| Ghostty 1.4.0 | **634** | 118 | 237 | 115 | 44 | 231 ms | 167 MiB |
+| foot 1.25.0 | 277 | 275 | 108 | 345 | 33 | 18 ms | 55 MiB |
+| Alacritty 0.16.1 | 139 | 166 | 139 | 233 | 157 | 94 ms | 118 MiB |
+| kitty 0.45.0 | 102 | 52 | 103 | 96 | 8 | 322 ms | 156 MiB |
+| Ptyxis 50.1 (VTE) | 166 | 94 | 61 | 122 | 47 | 336 ms | 141 MiB |
 
-Ghostty is the fastest with plain text, and its lag with Unicode is small. These numbers say how fast output is taken in, not how smooth or quick to react a
-terminal is. The method, the variation and more limits are in
-[docs/benchmarks.md](docs/benchmarks.md).
+These numbers say how fast output is taken in, which hardly matters in daily work, and not how smooth a
+terminal is. They come from one machine and a compositor without a screen. Ghostty is the fastest with plain
+text. [Benchmarks](docs/benchmarks.md) has the method, the variation, the limits, and measurements of input
+latency and frame pacing.
 
 ## Limitations
 
