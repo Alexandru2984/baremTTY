@@ -12,6 +12,11 @@
   "cpu": "generic",
   "x86cpu": "baseline",
 
+  // Canaries in all functions with arrays or addresses of locals. Large stack frames touch every page, so
+  // they cannot jump over the guard page.
+  "stack-protector": "strong",
+  "stack-probe": "inline",
+
   // Wildcards only match C3 files, so every NASM object is listed by name.
   "sources": [
     "src/**",
@@ -57,6 +62,8 @@
       "output": "build/release",
       "build-dir": "build/obj-release",
       "opt": "O3",
+      // Output of programs is untrusted: a mistake shall end the terminal instead of corrupting its memory.
+      "safe": true,
     },
     "baremtty-test": {
       "type": "test",
@@ -103,6 +110,7 @@
       "output": "build/bench",
       "build-dir": "build/obj-bench-parser",
       "opt": "O3",
+      "safe": true,
       "sources-override": [ "benchmarks/parser/**", "src/term/**", "src/unicode/**", "src/input/events.c3" ],
       "c-sources-override": [],
       "linked-libraries-override": [],

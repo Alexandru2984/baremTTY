@@ -25,7 +25,7 @@ const CInt F_SETFL @private = 4;
 const CInt FD_CLOEXEC @private = 1;
 const CULong TIOCSWINSZ @private = 0x5414;
 const CInt SIGHUP @private = 1;
-const CInt SIGPIPE @private = 13;
+const CInt SIGNALS @private = 64;
 const CInt WNOHANG @private = 1;
 const CInt EIO @private = 5;
 
@@ -59,6 +59,11 @@ struct Passwd @private
 }
 extern fn Passwd* getpwuid(CInt uid) @private;
 
+<* A program that does not read its input must not make the terminal use up all memory. *>
+const sz MAX_QUEUE = 32 << 20;
+<* Answers are of no use to it either. They stop early, so that they leave room for the keyboard. *>
+const sz MAX_QUEUED_ANSWERS = 1 << 20;
+
 struct Pty
 {
 	CInt master;
@@ -69,6 +74,8 @@ struct Pty
 	DString queue;
 	sz queue_start;
 	bool hung_up;
+	<* Of the child, as a shell would report it. Valid once ended() returns true. *>
+	int exit_status;
 }
 
 <* The shell of the user: $SHELL, the one in the user database, or /bin/sh. *>
@@ -146,8 +153,12 @@ fn void run_child(ZString* arguments, ZString term, ZString version, CInt status
 	setenv("COLORTERM", "truecolor", 1);
 	setenv("TERM_PROGRAM", "baremTTY", 1);
 	setenv("TERM_PROGRAM_VERSION", version, 1);
-	// Those of the terminal this one was started from.
-	ZString[*] foreign = { "COLUMNS", "LINES", "TERMCAP", "WINDOWID", "VTE_VERSION" };
+	// Those of the terminal this one was started from. Many programs use them to find out where they run.
+	ZString[*] foreign = {
+		"COLUMNS", "LINES", "TERMCAP", "WINDOWID", "VTE_VERSION", "KITTY_WINDOW_ID", "KITTY_PID", "KITTY_PUBLIC_KEY", "ALACRITTY_WINDOW_ID",
+		"ALACRITTY_SOCKET", "ALACRITTY_LOG", "GHOSTTY_BIN_DIR", "GHOSTTY_RESOURCES_DIR", "GHOSTTY_SHELL_FEATURES", "KONSOLE_VERSION", "WEZTERM_PANE", "WT_SESSION",
+		"TERMINAL_EMULATOR", "TERM_SESSION_ID", "TMUX", "TMUX_PANE", "STY",
+	};
 	foreach (name : foreign) unsetenv(name);
 
 	prepare_exec();
@@ -160,8 +171,8 @@ fn void run_child(ZString* arguments, ZString term, ZString version, CInt status
 <* Removes what the program should not inherit. Only makes system calls, for use after a fork. *>
 fn void prepare_exec() @private
 {
-	// Ignored signals and the signal mask survive an exec.
-	set_signal(SIGPIPE, null);
+	// Ignored signals and the signal mask survive an exec. SIGKILL and SIGSTOP refuse, which is fine.
+	for (CInt number = 1; number <= SIGNALS; number++) set_signal(number, null);
 	char[128] none;
 	sigemptyset(&none);
 	const CInt SIG_SETMASK = 2;
@@ -216,12 +227,18 @@ fn char[] Pty.read(&self, char[] buffer)
 	}
 }
 
-<* Sends input to the program. What it does not accept right away is kept for flush(). *>
-fn void Pty.write(&self, String data)
+<*
+ Sends input to the program. What it does not accept right away is kept for flush().
+ @param limit : "Everything is dropped if more than this would have to be kept"
+ @return "Whether it was accepted"
+*>
+fn bool Pty.write(&self, String data, sz limit = MAX_QUEUE)
 {
-	if (!data.len) return;
+	if (!data.len) return true;
+	if (self.queue.len() - self.queue_start + data.len > limit) return false;
 	self.queue.append_string(data);
 	self.flush();
+	return true;
 }
 
 fn bool Pty.wants_to_write(&self) => self.queue.len() > self.queue_start;
@@ -255,6 +272,8 @@ fn bool Pty.ended(&self)
 	CInt status;
 	if (waitpid(self.pid, &status, WNOHANG) != self.pid) return false;
 	self.pid = 0;
+	int ending_signal = status & 0x7F;
+	self.exit_status = ending_signal ? 128 + ending_signal : status >> 8 & 0xFF;
 	return true;
 }
 

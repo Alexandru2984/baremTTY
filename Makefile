@@ -35,7 +35,7 @@ C3C_FLAGS := --threads 4
 
 vpath %.asm asm/x86_64 asm/x86_64/framebuffer tests/native
 
-.PHONY: all dev release test test-debug test-optimized test-wayland test-tmux test-terminfo install uninstall install-terminfo bench bench-parser bench-build clean
+.PHONY: all dev release test test-debug test-optimized test-wayland test-tmux test-terminfo fuzz install uninstall install-terminfo bench bench-parser bench-build clean
 
 all: dev
 
@@ -66,6 +66,21 @@ test-tmux: prepare
 test-terminfo: prepare
 	$(C3C) build screen-dump $(C3C_FLAGS)
 	tests/integration/terminfo.sh $(BUILD)/test/screen-dump
+
+# Fuzzing with AddressSanitizer and coverage: first everything that ever failed, then every target for
+# FUZZ_SECONDS. What reaches new code is kept in build/fuzz/corpus for the next time.
+FUZZ_SECONDS ?= 20
+FUZZ_SEED    ?= 1
+FUZZ_TARGETS := terminal split utf8 graphemes config keys clipboard canvas
+fuzz: prepare
+	tests/fuzz/build.sh $(BUILD)/fuzz
+	@for t in $(FUZZ_TARGETS); do \
+		mkdir -p $(BUILD)/fuzz/corpus/$$t; \
+		set -- tests/fuzz/regressions/$$t/*; \
+		[ ! -e "$$1" ] || $(BUILD)/fuzz/baremtty-fuzz $$t "$$@" || exit 1; \
+	done
+	@cd $(BUILD)/fuzz && printf '%s\n' $(FUZZ_TARGETS) | xargs -P 4 -I % \
+		./baremtty-fuzz % --seconds=$(FUZZ_SECONDS) --seed=$(FUZZ_SEED) --corpus=corpus/% --save=corpus/%
 
 # For the current user by default, so no privileges are needed. The program is renamed into place:
 # windows that are open keep the old one.

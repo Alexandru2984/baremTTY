@@ -126,6 +126,9 @@ runs_shell() {
     expect_file env 'xterm-256color truecolor /bin/bash'
     expect_file size "$(reported rows) $(reported columns)"
     expect columns 100
+    # A command from the command line passes its status on.
+    start_app -e sh -c 'sleep 0.5; exit 3'
+    finish 3
 }
 
 sets_size() {

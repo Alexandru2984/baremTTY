@@ -164,6 +164,8 @@ fn void Terminal.encode_paste(&self, String text, DString* out)
 				out.append_char('\r');
 			case (c < 0x20 && c != '\t' && c != '\r') || c == 0x7F:
 				continue;
+			case c == 0xC2 && i + 1 < text.len && text[i + 1] >= 0x80 && text[i + 1] < 0xA0:
+				i++; // U+0080 to U+009F, the C1 control characters
 			default:
 				out.append_char(c);
 		}

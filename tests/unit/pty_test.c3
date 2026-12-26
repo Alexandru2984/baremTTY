@@ -24,7 +24,7 @@ fn void read_until(Pty* pty, DString* out, String expected)
 
 module bt::tests::pty @test;
 import std::core::test, std::net::os, libc;
-import bt::pty;
+import bt::pty @public;
 
 fn void a_program_runs_in_a_terminal_of_the_right_size()
 {
@@ -84,6 +84,73 @@ fn void closing_hangs_up()
 	Posix_pollfd[1] wait = {{ .fd = process, .events = os::POLLIN }};
 	test::eq(os::poll(&wait, 1, 2000), 1);
 	libc::close(process);
+}
+
+<* The program starts with a clean slate, however the terminal itself was started. *>
+fn void nothing_is_inherited()
+{
+	libc::setenv("KITTY_WINDOW_ID", "7", 1);
+	libc::setenv("TMUX", "/tmp/x", 1);
+	defer
+	{
+		libc::unsetenv("KITTY_WINDOW_ID");
+		libc::unsetenv("TMUX");
+	}
+	const CInt SIGUSR1 = 10;
+	void* before = pty::set_signal(SIGUSR1, (void*)(uptr)1); // SIG_IGN
+	defer pty::set_signal(SIGUSR1, before);
+	CInt[2] leaked;
+	pty::pipe2(&leaked, 0); // not even closed on exec
+	defer libc::close(leaked[0]);
+	defer libc::close(leaked[1]);
+
+	// Open files (3 is the directory itself), environment, ignored signals, and whether it leads the session of the terminal.
+	Pty pty = pty::spawn({ "sh", "-c", "echo $(ls /proc/self/fd | wc -l) [$KITTY_WINDOW_ID$TMUX] $TERM_PROGRAM; grep SigIgn /proc/$$/status; ps -o sid=,tpgid= -p $$ | tr -s ' '; echo $$ end" },
+	                     80, 24, "xterm-256color", "1")!!;
+	defer pty.close();
+	DString out;
+	out.init(mem);
+	defer out.free();
+	read_until(&pty, &out, " end");
+	String text = out.str_view();
+	assert(text.starts_with("4 [] baremTTY\r\nSigIgn:\t0000000000000000\r\n"), "%s", text);
+	@pool()
+	{
+		String identity = string::tformat("%d %d\r\n%d end", pty.pid, pty.pid, pty.pid);
+		assert(text.contains(identity), "%s", text);
+	};
+}
+
+fn void the_exit_status_is_kept()
+{
+	String[2][*] cases = { { "exit 3", "3" }, { "kill -9 $$", "137" }, { "true", "0" } };
+	foreach (c : cases)
+	{
+		Pty pty = pty::spawn({ "sh", "-c", c[0] }, 80, 24, "xterm-256color", "1")!!;
+		defer pty.close();
+		Posix_pollfd[1] wait = {{ .fd = pty.process, .events = os::POLLIN }};
+		os::poll(&wait, 1, 2000);
+		assert(pty.ended());
+		test::eq(pty.exit_status, c[1].to_int()!!);
+	}
+}
+
+<* A program that never reads cannot make the queue grow without end. *>
+fn void the_queue_is_bounded()
+{
+	Pty pty = pty::spawn({ "sh", "-c", "stty raw -echo; echo go; sleep 100" }, 80, 24, "xterm-256color", "1")!!;
+	defer pty.close();
+	DString out;
+	out.init(mem);
+	defer out.free();
+	read_until(&pty, &out, "go");
+	char[] block = mem::new_array(char, 1 << 20);
+	defer mem::free(block);
+	int accepted;
+	for (int i = 0; i < 40; i++) if (pty.write((String)block)) accepted++;
+	test::eq(accepted, 32);
+	assert(!pty.write("answer", pty::MAX_QUEUED_ANSWERS));
+	assert(pty.queue.len() <= pty::MAX_QUEUE);
 }
 
 fn void a_missing_program_is_reported()

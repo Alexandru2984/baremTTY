@@ -58,6 +58,16 @@ fn void expect_same_cells(Terminal* left, Terminal* right)
 	}
 }
 
+<* Compares the characters, whatever the numbers of their clusters are. *>
+fn void expect_same_text(Terminal* left, Terminal* right)
+{
+	String a = text(left, -left.grid.history);
+	String b = text(right, -right.grid.history);
+	defer a.free(mem);
+	defer b.free(mem);
+	assert(a == b, "'%s' instead of '%s'", b, a);
+}
+
 <* Structural properties that have to hold after any input. *>
 fn void check_invariants(Terminal* terminal)
 {

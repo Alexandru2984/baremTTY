@@ -39,6 +39,22 @@ fn void the_official_break_test_passes() => @pool()
 	test::eq(count, 1093);
 }
 
+<* Found by tests/fuzz, the official test has nothing like them. *>
+fn void rare_boundaries()
+{
+	// The first half of a flag after a Prepend character still waits for the second one.
+	Segmenter s;
+	s.start(PREPEND);
+	assert(s.joins(REGIONAL) && s.joins(REGIONAL) && !s.joins(REGIONAL) && s.joins(REGIONAL));
+	// Two ZWJ do not connect emoji, and neither does one with something behind it.
+	s.start(PICTOGRAPHIC);
+	assert(s.joins(ZWJ) && s.joins(ZWJ) && !s.joins(PICTOGRAPHIC));
+	s.start(PICTOGRAPHIC);
+	assert(s.joins(ZWJ) && s.joins(EXTEND) && !s.joins(PICTOGRAPHIC));
+	s.start(PICTOGRAPHIC);
+	assert(s.joins(EXTEND) && s.joins(ZWJ) && s.joins(PICTOGRAPHIC));
+}
+
 fn void clusters_are_what_a_reader_sees()
 {
 	const String[*] SINGLE = {

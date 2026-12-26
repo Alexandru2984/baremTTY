@@ -92,7 +92,8 @@ struct TerminalApp (WindowHandler)
 	fault failure;
 }
 
-fn void? run_terminal(Options* options, KernelSet kernels, Problems* problems)
+<* Returns the exit status. *>
+fn int? run_terminal(Options* options, KernelSet kernels, Problems* problems)
 {
 	Config* config = &options.config;
 	TerminalApp app = { .config = config, .view.kernels = kernels, .layout_changed = 1, .title_changed = 1, .bar_changed = 1 };
@@ -115,6 +116,8 @@ fn void? run_terminal(Options* options, KernelSet kernels, Problems* problems)
 	defer if (config.frame_log.len) app.write_frames(config.frame_log);
 	app.window.run()!;
 	if (app.failure) return app.failure~;
+	// Like other tools that run a command. The status of a shell is just that of its last one.
+	return options.command.len ? app.pty.exit_status : 0;
 }
 
 <* The program from the command line, or the shell. *>
@@ -345,7 +348,7 @@ fn void TerminalApp.read_output(&self)
 
 	if (terminal.reply.len())
 	{
-		self.pty.write(terminal.reply.str_view());
+		self.pty.write(terminal.reply.str_view(), pty::MAX_QUEUED_ANSWERS);
 		terminal.reply.clear();
 	}
 	else
@@ -401,7 +404,7 @@ fn void TerminalApp.hand_over_clipboard(&self)
 
 fn void TerminalApp.send(&self, String data)
 {
-	self.pty.write(data);
+	if (!self.pty.write(data)) log::warn("the program does not read its input, %d bytes were dropped", data.len);
 	if (!self.pty.hung_up) self.window.watch(self.pty.master, self.pty.wants_to_write());
 }
 

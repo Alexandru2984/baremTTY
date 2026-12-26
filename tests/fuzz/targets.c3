@@ -1,0 +1,591 @@
+<* What is fuzzed: how inputs are made, how they are run and what has to hold afterwards. *>
+module fuzz;
+import std::io, std::math @norecurse;
+import bt::term, bt::unicode, bt::input, bt::config, bt::gfx, bt::cpu, bt::tests::screen;
+
+const Target[*] TARGETS = {
+	{ "terminal", &run_terminal, &generate_operations },
+	{ "split", &run_split, &generate_output },
+	{ "utf8", &run_utf8, &generate_utf8 },
+	{ "graphemes", &run_graphemes, &generate_bytes },
+	{ "config", &run_config, &generate_config },
+	{ "keys", &run_keys, &generate_bytes },
+	{ "clipboard", &run_clipboard, &generate_clipboard },
+	{ "canvas", &run_canvas, &generate_bytes },
+};
+
+<* Reads numbers from an input, zeros after its end. *>
+struct Reader
+{
+	char[] data;
+	sz position;
+}
+
+fn char Reader.byte(&self) => self.position < self.data.len ? self.data[self.position++] : 0;
+fn ushort Reader.word(&self) => (ushort)((uint)self.byte() << 8 | self.byte());
+fn uint Reader.number(&self) => (uint)self.word() << 16 | self.word();
+fn bool Reader.done(&self) => self.position >= self.data.len;
+fn char[] Reader.bytes(&self, sz count)
+{
+	count = math::min(count, self.data.len - self.position);
+	defer self.position += count;
+	return self.data[self.position:count];
+}
+
+// ---- Terminal: output of a program mixed with everything the application does to the terminal ----
+
+enum Operation : char
+{
+	FEED,
+	RESIZE,
+	SCROLL_VIEW,
+	START_SELECTION,
+	EXTEND_SELECTION,
+	COPY,
+	PASTE,
+	MOUSE,
+	KEY,
+	SETTINGS,
+	DRAWN,
+}
+
+<* An input is a size followed by operations: a kind, a length and that many bytes. *>
+fn void run_terminal(char[] input)
+{
+	Reader reader = { .data = input };
+	Terminal t;
+	t.init(1 + reader.byte() % 100, 1 + reader.byte() % 40, reader.byte() % 60);
+	defer t.free();
+	DString out;
+	out.init(mem);
+	defer out.free();
+	while (!reader.done())
+	{
+		Operation operation = Operation::from_ordinal(reader.byte() % Operation::len);
+		sz length = reader.byte();
+		Reader data = { .data = reader.bytes(length) };
+		switch (operation)
+		{
+			case FEED:
+				t.feed(data.data);
+			case RESIZE:
+				t.resize(1 + data.byte() % 120, 1 + data.byte() % 50);
+			case SCROLL_VIEW:
+				t.scroll_view((sz)(short)data.word());
+			case START_SELECTION:
+				t.start_selection(t.point_at(data.byte() % t.columns, data.byte() % t.rows), SelectionUnit::from_ordinal(data.byte() % 3));
+			case EXTEND_SELECTION:
+				t.extend_selection(t.point_at(data.byte() % t.columns, data.byte() % t.rows));
+			case COPY:
+				t.copy_selection(&out);
+				t.distance_from_cursor(t.point_at(data.byte() % t.columns, data.byte() % t.rows));
+				t.link_uri(t.link_at(data.byte() % t.columns, (sz)(data.byte() % t.rows) - t.view));
+			case PASTE:
+				t.encode_paste((String)data.data, &out);
+			case MOUSE:
+				t.encode_mouse(MouseAction::from_ordinal(data.byte() % MouseAction::len), data.byte() % 12, data.byte(), data.byte(), (Modifiers)data.byte(), &out);
+			case KEY:
+				KeyEvent event = key_event(&data);
+				t.encode_key(&event, &out);
+			case SETTINGS:
+				char bits = data.byte();
+				t.allow_clipboard = bits & 1 != 0;
+				t.ambiguous_width = bits & 2 ? 2 : 1;
+				t.cell_width = data.byte();
+				t.cell_height = data.byte();
+			case DRAWN:
+				t.drawn();
+		}
+		screen::check_invariants(&t);
+		check_links(&t);
+		assert(t.reply.len() < 1_000_000, "%d bytes of answers", t.reply.len());
+		assert(t.clipboard.len() <= 1 << 20, "%d bytes for the clipboard", t.clipboard.len());
+		t.reply.clear();
+		out.clear();
+	}
+}
+
+fn void check_links(Terminal* t)
+{
+	for (sz y = -t.grid.history; y < t.rows; y++)
+	{
+		Line* line = t.grid.line(y);
+		foreach (&cell : line.cells[:line.used])
+		{
+			uint number = cell.flags >> term::LINK_SHIFT;
+			if (number) assert(t.link_uri(number).len > 0, "a cell belongs to link %d, which does not exist", number);
+		}
+	}
+}
+
+fn void generate_operations(Random* random, DString* out)
+{
+	for (int i = 0; i < 3; i++) out.append_char((char)random.next());
+	for (uint i = 0; i <= random.below(30); i++)
+	{
+		// Mostly output.
+		Operation operation = random.below(3) ? Operation.FEED : Operation::from_ordinal(random.below(Operation::len));
+		DString data;
+		data.init(mem);
+		defer data.free();
+		if (operation == FEED)
+		{
+			generate_output(random, &data);
+		}
+		else
+		{
+			for (int j = 0; j < 12; j++) data.append_char((char)random.next());
+		}
+		sz length = math::min(data.len(), (sz)255);
+		out.append_char((char)operation.ordinal);
+		out.append_char((char)length);
+		out.append_string(data.str_view()[:length]);
+	}
+}
+
+const String[*] TEXTS = {
+	"a", "hello world", "    ", "0123456789012345678901234567890123456789", "ăîșț", "e\u0301", "漢字", "한국어", "\u1112\u1161\u11ab",
+	"👨‍👩‍👧‍👦", "🇷🇴", "🇷🇴🇫", "👋🏽", "❤️", "❤", "1️⃣", "क्षि", "\u200d", "\u0301\u0302", "\u200b", "\u00ad", "ﷺ", "─│┌█", "\ufe0f", "א ب",
+	"\xC2", "\xE2\x82", "\xF0\x9F", "\x80", "\xFF", "\xED\xA0\x80", "\xF4\x90\x80\x80", "\xC0\xAF",
+};
+const String[*] CONTROLS = {
+	"\n", "\r", "\r\n", "\t", "\b", "\a", "\x0B", "\x0C", "\x0E", "\x0F", "\x18", "\x1A", "\x00", "\x7F", "\e", "\e7", "\e8", "\eM", "\eD", "\eE", "\ec", "\eH",
+	"\e=", "\e>", "\e(0", "\e(B", "\e)0", "\e#8", "\e#3", "\eP", "\e]", "\e_", "\eX", "\e^", "\e\\", "\e%G", "\e[", "\e[!p",
+};
+const String FINALS = "@ABCDEFGHIJKLMPSTXZ`abcdefghijklmnpqrstuvwxyz~";
+const String[*] MODES = {
+	"1", "5", "6", "7", "12", "25", "47", "1000", "1002", "1003", "1004", "1006", "1007", "1047", "1048", "1049", "2004", "2026", "2027", "4", "20", "3", "69",
+};
+const String[*] STRINGS = {
+	"0;title", "2;ț\u0301", "4;1;?", "4;255;#ffffff;3;rgb:ff/00/1", "4;256;?", "10;?", "11;#123456", "12;rgb:ffff/0/1234", "104", "104;5", "110", "111", "112",
+	"8;;https://example.org/a", "8;id=x;https://example.org/b", "8;;", "8;id=x:y=z;mailto:a@b", "8;;\xC8\x9B", "52;c;aGVsbG8=", "52;p;?", "52;cp;AAAA", "52;;!!!!",
+	"$qm", "$qr", "$q q", "$q\"p", "+q544e", "+q436f;524742;zz", "+q", "133;A", "7;file://x/", "9;1;x",
+};
+const String[*] GRAPHICS = {
+	"0", "1", "2", "3", "4", "4:3", "4:0", "4:9", "7", "9", "22", "24", "31", "38;5;196", "38;2;1;2;3", "38:2::1:2:3", "48:5:300", "58:2::1:2:3", "38;5", "38", "97", "107", "39;49", "",
+};
+
+<* Output with every kind of sequence, some cut off, some with absurd numbers. *>
+fn void generate_output(Random* random, DString* out)
+{
+	const String[*] NUMBERS = { "", "0", "1", "2", "3", "5", "10", "39", "40", "79", "80", "255", "65535", "65536", "2147483648", "99999999999999999999" };
+	for (uint i = 0; i <= random.below(12); i++)
+	{
+		sz start = out.len();
+		switch (random.below(9))
+		{
+			case 0:
+			case 1:
+				for (uint j = 0; j <= random.below(6); j++) out.append_string(random.pick(&TEXTS));
+			case 2:
+				out.append_string(random.pick(&CONTROLS));
+			case 3:
+				out.appendf("\e[%s%s%s", random.pick({ "?", "", "?" }), random.pick(&MODES), random.pick({ "h", "l", "$p" }));
+			case 4:
+				out.append_string("\e[");
+				for (uint j = 0; j <= random.below(4); j++) out.appendf("%s%s", j ? ";" : "", random.pick(&GRAPHICS));
+				out.append_char('m');
+			case 5:
+				bool string_of_device = random.below(3) == 0;
+				out.appendf("%s%s%s", string_of_device ? "\eP" : "\e]", random.pick(&STRINGS), random.pick({ "\a", "\e\\", "\e\\", "", "\x18", "\e" }));
+			case 6:
+				// Any number of any parameters.
+				out.appendf("\e[%s", random.pick({ "", "", "", "?", ">", "<", "=" }));
+				for (uint j = random.below(random.below(10) ? 4 : 40); j > 0; j--) out.appendf("%s%s", random.pick(&NUMBERS), random.pick({ ";", ";", ":" }));
+				out.append_string(random.pick(&NUMBERS));
+				out.append_string(random.pick({ "", "", "", "", " ", "!", "$", "\"", "$ " }));
+				out.append_char(FINALS[(sz)random.below((uint)FINALS.len)]);
+			case 7:
+				out.appendf("\e[%d;%d%c", random.below(60), random.below(130), FINALS[(sz)random.below((uint)FINALS.len)]);
+			default:
+				for (uint j = 0; j <= random.below(8); j++) out.append_char((char)random.next());
+		}
+		if (random.below(20) == 0) out.chop(start + (sz)random.below((uint)(out.len() - start) + 1));
+	}
+}
+
+fn void generate_bytes(Random* random, DString* out)
+{
+	for (uint i = 0; i <= random.below(200); i++) out.append_char((char)random.next());
+}
+
+// ---- The same output in pieces has the same result ----
+
+fn void run_split(char[] input)
+{
+	Terminal whole;
+	Terminal pieces;
+	whole.init(20, 6, 30);
+	pieces.init(20, 6, 30);
+	defer whole.free();
+	defer pieces.free();
+	whole.allow_clipboard = pieces.allow_clipboard = true;
+	whole.feed(input);
+	// The size of the pieces depends on the input, so it can be mutated too.
+	for (sz i = 0; i < input.len;)
+	{
+		sz length = math::min(1 + (sz)(input[i] & 3), input.len - i);
+		pieces.feed(input[i:length]);
+		i += length;
+	}
+	screen::check_invariants(&whole);
+	screen::expect_same_cells(&whole, &pieces);
+	screen::expect_same_text(&whole, &pieces);
+	assert(whole.cursor.x == pieces.cursor.x && whole.cursor.y == pieces.cursor.y, "the cursor is somewhere else");
+	assert(whole.reply.str_view() == pieces.reply.str_view(), "other answers");
+	assert(whole.clipboard.str_view() == pieces.clipboard.str_view(), "another clipboard");
+	assert(whole.title() == pieces.title(), "another title");
+}
+
+// ---- UTF-8, compared with a decoder that follows table 3-7 of the Unicode Standard word by word ----
+
+<* Length of the well-formed character at the start, or of the part that U+FFFD replaces, negative. *>
+fn sz well_formed(char[] data)
+{
+	const char[5][*] TABLE = { // first bytes, range of the second, length
+		{ 0x00, 0x7F, 0, 0, 1 }, { 0xC2, 0xDF, 0x80, 0xBF, 2 }, { 0xE0, 0xE0, 0xA0, 0xBF, 3 }, { 0xE1, 0xEC, 0x80, 0xBF, 3 }, { 0xED, 0xED, 0x80, 0x9F, 3 },
+		{ 0xEE, 0xEF, 0x80, 0xBF, 3 }, { 0xF0, 0xF0, 0x90, 0xBF, 4 }, { 0xF1, 0xF3, 0x80, 0xBF, 4 }, { 0xF4, 0xF4, 0x80, 0x8F, 4 },
+	};
+	foreach (row : TABLE)
+	{
+		if (data[0] < row[0] || data[0] > row[1]) continue;
+		for (sz i = 1; i < row[4]; i++)
+		{
+			if (i >= data.len) return -i;
+			char low = i == 1 ? row[2] : 0x80;
+			char high = i == 1 ? row[3] : 0xBF;
+			if (data[i] < low || data[i] > high) return -i;
+		}
+		return row[4];
+	}
+	return -1;
+}
+
+fn void run_utf8(char[] input)
+{
+	DString raw;
+	DString clean;
+	raw.init(mem);
+	clean.init(mem);
+	defer raw.free();
+	defer clean.free();
+	foreach (c : input) if (c >= 0x20 && c != 0x7F) raw.append_char(c);
+	// A character cut off by the end is still waiting for its rest, so end it.
+	raw.append_char('.');
+	char[] rest = raw.str_view();
+	while (rest.len)
+	{
+		sz length = well_formed(rest);
+		if (length > 0)
+		{
+			clean.append_string((String)rest[:length]);
+			rest = rest[length..];
+		}
+		else
+		{
+			clean.append_string("\uFFFD");
+			rest = rest[-length..];
+		}
+	}
+	Terminal a;
+	Terminal b;
+	a.init(30, 40, 200);
+	b.init(30, 40, 200);
+	defer a.free();
+	defer b.free();
+	a.feed(raw.str_view());
+	b.feed(clean.str_view());
+	screen::check_invariants(&a);
+	screen::expect_same_cells(&a, &b);
+	screen::expect_same_text(&a, &b);
+}
+
+fn void generate_utf8(Random* random, DString* out)
+{
+	const char[*] BYTES = { 0x80, 0x8F, 0x90, 0x9F, 0xA0, 0xBF, 0xC0, 0xC1, 0xC2, 0xDF, 0xE0, 0xE1, 0xEC, 0xED, 0xEE, 0xEF, 0xF0, 0xF1, 0xF3, 0xF4, 0xF5, 0xFF, 'a' };
+	for (uint i = 0; i <= random.below(60); i++)
+	{
+		switch (random.below(4))
+		{
+			case 0:  out.append_string(random.pick(&TEXTS));
+			case 1:  out.append_char32((Char32)(random.below(2) ? 0x20 + random.below(0xD000) : 0x10000 + random.below(0x100000)));
+			default: out.append_char(BYTES[random.below(BYTES.len)]);
+		}
+	}
+}
+
+// ---- Clusters, compared with the rules of UAX #29 applied to the whole text ----
+
+fn bool extends(BreakClass c) => c == EXTEND || c == EXTEND_CONJUNCT || c == LINKER;
+
+<* Whether there is a boundary before position `i`, 0 < i < classes.len. *>
+fn bool breaks_before(BreakClass[] classes, sz i)
+{
+	BreakClass a = classes[i - 1];
+	BreakClass b = classes[i];
+	if (a == CR && b == LF) return false;                                        // GB3
+	if (a == CONTROL || a == CR || a == LF) return true;                         // GB4
+	if (b == CONTROL || b == CR || b == LF) return true;                         // GB5
+	if (a == HANGUL_L && (b == HANGUL_L || b == HANGUL_V || b == HANGUL_LV || b == HANGUL_LVT)) return false; // GB6
+	if ((a == HANGUL_LV || a == HANGUL_V) && (b == HANGUL_V || b == HANGUL_T)) return false; // GB7
+	if ((a == HANGUL_LVT || a == HANGUL_T) && b == HANGUL_T) return false;       // GB8
+	if (extends(b) || b == ZWJ) return false;                                    // GB9
+	if (b == SPACING || a == PREPEND) return false;                         // GB9a, GB9b
+	if (b == CONSONANT)                                                          // GB9c
+	{
+		bool linked;
+		sz j = i - 1;
+		while (j >= 0 && (classes[j] == EXTEND_CONJUNCT || classes[j] == LINKER || classes[j] == ZWJ))
+		{
+			if (classes[j] == LINKER) linked = true;
+			j--;
+		}
+		if (linked && j >= 0 && classes[j] == CONSONANT) return false;
+	}
+	if (a == ZWJ && b == PICTOGRAPHIC)                                           // GB11
+	{
+		sz j = i - 2;
+		while (j >= 0 && extends(classes[j])) j--;
+		if (j >= 0 && classes[j] == PICTOGRAPHIC) return false;
+	}
+	if (a == REGIONAL && b == REGIONAL)                                          // GB12, GB13
+	{
+		sz count;
+		for (sz j = i - 1; j >= 0 && classes[j] == REGIONAL; j--) count++;
+		if (count % 2 == 1) return false;
+	}
+	return true;                                                                 // GB999
+}
+
+fn void run_graphemes(char[] input)
+{
+	if (!input.len) return;
+	BreakClass[] classes = mem::new_array(BreakClass, input.len);
+	defer mem::free(classes);
+	foreach (i, c : input) classes[i] = BreakClass::from_ordinal(c % BreakClass::len);
+	Segmenter segmenter;
+	segmenter.start(classes[0]);
+	for (sz i = 1; i < classes.len; i++)
+	{
+		bool joins = segmenter.joins(classes[i]);
+		assert(joins != breaks_before(classes, i), "wrong boundary at %d between %s and %s", i, classes[i - 1], classes[i]);
+	}
+}
+
+// ---- Settings ----
+
+fn void run_config(char[] input) => @pool()
+{
+	Problems problems;
+	problems.text.init(tmem);
+	Config config = config::defaults();
+	config.parse((String)input, "fuzz", &problems);
+	foreach (line : ((String)input).tsplit("\n")) config.override(line, &problems);
+	assert(config.font_size >= config::MIN_FONT_SIZE && config.font_size <= config::MAX_FONT_SIZE);
+	assert(config.scrollback >= 0 && config.scrollback <= config::MAX_SCROLLBACK);
+	assert(config.padding >= 0 && config.padding <= config::MAX_PADDING);
+	assert(config.columns >= 1 && config.columns <= config::MAX_COLUMNS && config.rows >= 1 && config.rows <= config::MAX_COLUMNS);
+	assert(config.frame_limit >= 0 && config.frame_limit <= config::MAX_FRAME_LIMIT);
+	assert(config.foreground <= 0xFFFFFF && config.background <= 0xFFFFFF);
+	assert(config.term.len > 0 && config.font_family.len > 0);
+	assert(!config.term.contains("/"));
+}
+
+fn void generate_config(Random* random, DString* out)
+{
+	const String[*] NAMES = {
+		"family", "size", "fallback", "ligatures", "color_emoji", "foreground", "palette", "style", "blink", "lines", "padding", "columns", "rows",
+		"program", "arguments", "term", "ambiguous_width", "clipboard_write", "backend", "cpu_path", "frame_limit", "frame_log", "x",
+	};
+	const String[*] TABLES = { "font", "colors", "cursor", "scrollback", "window", "shell", "unicode", "security", "renderer", "diagnostics", "" };
+	const String[*] VALUES = {
+		"\"a\"", "'b'", "\"\\u00e9\"", "\"\\U0001F600\"", "\"\\", "\"", "\"\"\"", "1", "-1", "20", "1_000", "99999999999999999999", "+5", "1.5", "true", "false", "maybe",
+		"[]", "[\"a\"]", "[\"a\", 'b',]", "[ # x\n \"a\"\n]", "[", "[1]", "\"#ffffff\"", "\"bar\"", "\"wide\"", "\"auto\"", "", "# x", "{ a = 1 }",
+	};
+	for (uint i = 0; i <= random.below(20); i++)
+	{
+		if (random.below(4) == 0) out.appendf("[%s]\n", random.pick(&TABLES));
+		if (random.below(10) == 0) out.appendf("%s.", random.pick(&TABLES));
+		out.appendf("%s = %s%s", random.pick(&NAMES), random.pick(&VALUES), random.pick({ "\n", "\n", "\n", "\r\n", " ", " # comment\n" }));
+	}
+}
+
+// ---- Keys ----
+
+fn KeyEvent key_event(Reader* reader)
+{
+	const uint[*] KEYSYMS = {
+		'a', 'A', '1', '!', ' ', 0x1b1 /* ą */, 0x1000219, input::KEY_RETURN, input::KEY_TAB, input::KEY_BACK_TAB, input::KEY_BACKSPACE, input::KEY_ESCAPE,
+		input::KEY_UP, input::KEY_HOME, input::KEY_DELETE, input::KEY_F1, input::KEY_F5, input::KEY_F12, input::KEY_F35, input::KEY_SHIFT_LEFT, input::KEY_CAPS_LOCK,
+		input::KEY_NUM_LOCK, 0xffab /* KP_Add */, 0xffb5 /* KP_5 */, 0xff9d /* KP_Begin */, 0xfe03 /* ISO_Level3_Shift */, 0,
+	};
+	const uint[*] CHARACTERS = { 0, 'a', 'A', '1', 'i', '[', 0x103, 0x4e00, 0x1F600, 0x10FFFF };
+	KeyEvent event = {
+		.keysym = reader.byte() & 0x80 ? reader.word() : KEYSYMS[reader.byte() % KEYSYMS.len],
+		.code = reader.byte(),
+		.plain_keysym = KEYSYMS[reader.byte() % KEYSYMS.len],
+		.unshifted = CHARACTERS[reader.byte() % CHARACTERS.len],
+		.shifted = CHARACTERS[reader.byte() % CHARACTERS.len],
+		.us_layout = CHARACTERS[reader.byte() % CHARACTERS.len],
+		.modifiers = (Modifiers)(char)(reader.byte() & 0x3F),
+	};
+	char bits = reader.byte();
+	event.pressed = bits & 1 != 0;
+	event.repeated = event.pressed && bits & 2;
+	if (bits & 4)
+	{
+		String text = TEXTS[reader.byte() % 13];
+		event.text_length = (int)math::min(text.len, (sz)input::KEY_TEXT_CAPACITY);
+		event.text_buffer[:event.text_length] = text[:event.text_length];
+	}
+	return event;
+}
+
+fn void run_keys(char[] input)
+{
+	Reader reader = { .data = input };
+	Terminal t;
+	t.init(10, 3, 0);
+	defer t.free();
+	DString out;
+	out.init(mem);
+	defer out.free();
+	while (!reader.done())
+	{
+		@pool()
+		{
+			switch (reader.byte() % 8)
+			{
+				case 0: t.feed(string::tformat("\e[>%du", reader.byte()));
+				case 1: t.feed(string::tformat("\e[<%du", reader.byte()));
+				case 2: t.feed(string::tformat("\e[=%d;%du", reader.byte(), reader.byte() % 5));
+				case 3: t.feed(string::tformat("\e[?%d%s", reader.byte() % 2 ? 1049 : 1, reader.byte() % 2 ? "h" : "l"));
+				default: break;
+			}
+		};
+		KeySettings* settings = t.key_settings();
+		assert(settings.flags < 32, "unknown flags %d", settings.flags);
+		KeyEvent event = key_event(&reader);
+		out.clear();
+		t.encode_key(&event, &out);
+		assert(out.len() < 200, "%d bytes for a key", out.len());
+		if (!event.pressed && !(settings.flags & 2)) assert(!out.len(), "a release without being asked for");
+		t.reply.clear();
+	}
+}
+
+// ---- Clipboard: whatever is sent, only text reaches the clipboard ----
+
+fn void run_clipboard(char[] input)
+{
+	Terminal t;
+	t.init(10, 3, 0);
+	defer t.free();
+	t.feed("\e]52;c;");
+	t.feed(input);
+	t.feed("\a\e]52;c;?\a");
+	assert(!t.wants_clipboard && !t.wants_primary && !t.clipboard.len(), "written without permission");
+	t.allow_clipboard = true;
+	t.feed("\e]52;c;");
+	t.feed(input);
+	t.feed("\a");
+	String text = t.clipboard.str_view();
+	for (sz i = 0; i < text.len;)
+	{
+		assert(text[i] != 0, "NUL in the clipboard");
+		sz length = well_formed(((char[])text)[i..]);
+		assert(length > 0, "malformed UTF-8 in the clipboard");
+		i += length;
+	}
+	// Pasted text cannot end the paste early.
+	DString out;
+	out.init(mem);
+	defer out.free();
+	t.feed("\e[?2004h");
+	t.encode_paste((String)input, &out);
+	String pasted = out.str_view();
+	foreach (c : pasted[6..^7]) assert(c >= ' ' || c == '\t' || c == '\r', "control character %02x was pasted", c);
+}
+
+fn void generate_clipboard(Random* random, DString* out)
+{
+	const String ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+	const String[*] SAMPLES = { "aGVsbG8=", "yJvE", "AA==", "/w==", "aGVsbG8", "=", "====", "\e[201~", "\n", "\x9b", "a\r\nb" };
+	for (uint i = 0; i <= random.below(6); i++)
+	{
+		if (random.below(3)) out.append_string(random.pick(&SAMPLES));
+		for (uint j = random.below(40); j > 0; j--) out.append_char(ALPHABET[(sz)random.below((uint)ALPHABET.len)]);
+	}
+}
+
+// ---- Drawing: all kernels agree with plain arithmetic, and nothing is written outside ----
+
+fn int coordinate(Reader* reader)
+{
+	const int[*] EXTREMES = { int::min, int::min + 1, int::max, int::max - 1, -1, 0, 1, 1 << 30, -(1 << 30) };
+	char kind = reader.byte();
+	if (kind < 40) return EXTREMES[kind % EXTREMES.len];
+	return (int)reader.byte() - 100;
+}
+
+fn void run_canvas(char[] input)
+{
+	const int MARGIN = 64;
+	const uint GUARD = 0x5AA55AA5;
+	Reader reader = { .data = input };
+	int width = 1 + reader.byte() % 90;
+	int height = 1 + reader.byte() % 40;
+	int stride = width + reader.byte() % 20;
+	int size = stride * height;
+	uint features = cpu::detect();
+	uint[][3] pixels;
+	Framebuffer[3] targets;
+	Canvas[3] canvases;
+	int count;
+	foreach (path : CpuPath::values)
+	{
+		KernelSet? kernels = gfx::kernels_for(path, features);
+		if (catch kernels) continue;
+		pixels[count] = mem::new_array(uint, (sz)size + 2 * MARGIN);
+		foreach (&pixel : pixels[count]) *pixel = GUARD;
+		char[] bytes = ((char*)pixels[count].ptr)[MARGIN * 4 : size * 4];
+		targets[count] = gfx::wrap(bytes, width, height, stride * 4)!!;
+		canvases[count] = { &targets[count], kernels };
+		count++;
+	}
+	defer foreach (buffer : pixels[:count]) mem::free(buffer);
+	char[] mask = mem::new_array(char, 40 * 40);
+	uint[] image = mem::new_array(uint, 40 * 40);
+	defer mem::free(mask);
+	defer mem::free(image);
+	foreach (i, &c : mask) *c = (char)(i * 37);
+	// Premultiplied: no channel exceeds alpha.
+	foreach (i, &c : image) *c = (uint)(i * 53 & 0xFF) << 24 | (uint)(i * 53 & 0xFF) >> 1;
+
+	while (!reader.done())
+	{
+		int operation = reader.byte() % 5;
+		Rect rect = { coordinate(&reader), coordinate(&reader), coordinate(&reader), coordinate(&reader) };
+		uint color = reader.number();
+		int thickness = reader.byte() % 5;
+		int side = reader.byte() % 41;
+		foreach (&canvas : canvases[:count])
+		{
+			switch (operation)
+			{
+				case 0:  canvas.fill_rect(rect, color);
+				case 1:  canvas.blend_rect(rect, color);
+				case 2:  canvas.outline(rect, color, thickness);
+				case 3:  canvas.draw_mask(rect.x, rect.y, mask, side, 40, color);
+				default: canvas.draw_image(rect.x, rect.y, image, side, 40, (char)color);
+			}
+		}
+		for (int i = 1; i < count; i++) assert(pixels[0] == pixels[i], "%s draws something else", canvases[i].kernels.name);
+	}
+	foreach (i, pixel : pixels[0])
+	{
+		sz inside = (sz)i - MARGIN;
+		bool visible = inside >= 0 && inside < size && inside % stride < width;
+		if (!visible) assert(pixel == GUARD, "written outside at %d", inside);
+	}
+}

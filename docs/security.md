@@ -1,0 +1,102 @@
+# Security
+
+Everything a program prints is untrusted: it can come from another machine or from a file that somebody
+else has made. The same is true for the clipboard and for a configuration file that was copied from
+somewhere. This page lists what baremTTY does about it, and what it does not.
+
+## What output can do
+
+| | |
+|---|---|
+| Write to the clipboard (OSC 52) | only if `security.clipboard_write` is on; off by default |
+| Read the clipboard | never |
+| Open something | never. Links open after Ctrl and a click, only `http`, `https` and `mailto`, without a shell |
+| Make the terminal type | only fixed answers to questions, listed in [Terminal protocols](terminal.md#questions). The title cannot be asked for, and answers never contain text that the program has sent |
+| Change the title | up to 255 bytes without control characters |
+| Use memory | bounded, see below |
+
+Pasted text loses its control characters, including the end marker of the bracketed paste mode and
+the C1 control characters. Line breaks stay, so text pasted into a shell **without** bracketed paste
+mode runs at each line break.
+
+## Limits
+
+| | |
+|---|--:|
+| Parameters of a sequence | 32, up to 65535 each |
+| Title; link; other strings | 255; 2083; 4096 bytes |
+| Text for the clipboard | 1 MiB decoded |
+| Characters in one cluster | 32 |
+| Different clusters, different links | 32768, 4096; unused ones make room |
+| Lines of the history | `scrollback.lines`, at most a million |
+| Fallback fonts, cached glyphs | 24; 4096 or 16 MiB |
+| Pasted text | 16 MiB |
+| Input waiting for a program that does not read it | 32 MiB, of which answers use up to 1 MiB |
+| Configuration file | 64 KiB |
+
+Sequences that exceed a limit are ignored as a whole, except that parameters are clamped.
+
+## Processes
+
+The program runs in a session of its own with the pseudoterminal as its controlling terminal. It
+inherits neither open files nor ignored signals, and no variables by which it could mistake the terminal for
+another one. Everything else in the environment is passed on. Closing the window sends SIGHUP to
+this one process, whose number cannot have been reused, because the terminal has not collected its
+exit status yet; the kernel does the same for the foreground group of the pseudoterminal.
+
+## Testing
+
+| | |
+|---|---|
+| `make test` | debug and optimized build, both with bounds checks and contracts |
+| `make fuzz` | eight targets under AddressSanitizer and LeakSanitizer, guided by coverage |
+| `make test-wayland` | includes runs under Valgrind, if it is installed |
+
+**Fuzzing.** c3c has no coverage instrumentation, and its LLVM is too new for the libFuzzer of
+distributions. So `tests/fuzz/build.sh` adds the instrumentation to the generated assembly, as
+AFL once did, and `tests/fuzz/engine.c3` generates, mutates, keeps and reduces inputs. The targets do not only wait
+for crashes, they check results:
+
+| Target | What has to hold |
+|---|---|
+| `terminal` | invariants of the screen after any output, mixed with resizing, scrolling, selections, keys and pastes |
+| `split` | output cut into pieces has the same result as in one |
+| `utf8` | malformed text is replaced as in a second decoder, written from table 3-7 of the Unicode Standard |
+| `graphemes` | boundaries are those of a second implementation of UAX #29 |
+| `config` | settings stay in their ranges |
+| `keys` | the encoding of any key in any state is short, and releases are only reported on request |
+| `clipboard` | nothing but UTF-8 without NUL gets through, and nothing without permission |
+| `canvas` | C3, SSE2 and AVX2 draw the same and nothing outside of the target |
+
+`make fuzz FUZZ_SECONDS=600 FUZZ_SEED=2` runs longer and with other inputs. A failure is reduced and written to
+`build/fuzz/crash-TARGET-HASH`; `build/fuzz/baremtty-fuzz TARGET FILE` runs it again. Fixed ones
+belong into `tests/fuzz/regressions/TARGET/`, which `make fuzz` checks first. MemorySanitizer,
+UndefinedBehaviorSanitizer and ThreadSanitizer are not used: the first would need instrumented
+libraries, C3 defines integer overflow, and there is only one thread.
+
+**Valgrind** finds no errors. One block of 256 bytes belonging to Fontconfig was reported as lost until
+0.2.0; it is freed since the terminal calls `FcFini()`.
+
+## The executable
+
+| | |
+|---|---|
+| Position independent (ASLR) | yes |
+| Stack not executable | yes, the NASM files say so too |
+| Full RELRO, immediate binding | yes |
+| Stack canaries | yes, `strong` |
+| Probes for large stack frames | yes, inline |
+| Bounds checks and contracts | yes, also in the release build: a mistake ends the terminal instead of corrupting its memory |
+| `_FORTIFY_SOURCE` | no, it belongs to the headers of C |
+| CET (IBT, shadow stack) | no, c3c cannot generate it |
+
+The checks do not cover the assembly, which gets its rectangles already clipped. The differential
+tests call it with buffers between inaccessible pages.
+
+## Not covered
+
+- Fonts are parsed by FreeType and HarfBuzz. They come from the system, never from output.
+- The compositor is trusted, and so are all programs that run as the same user.
+- Text that looks like something else, such as homoglyphs or bidirectional tricks, is shown as it is.
+
+Please report problems privately through the security advisories of the repository on GitHub.

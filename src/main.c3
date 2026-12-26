@@ -39,10 +39,11 @@ fn int main(String[] args) => @pool()
 	libc::signal(SIGPIPE, (SignalFunction)(void*)(uptr)1); // SIG_IGN
 
 	log::set_priority_all(options.config.diagnostics ? log::LogPriority.DEBUG : log::LogPriority.WARN);
-	if (catch err = app::run(&options, &problems))
+	int? status = app::run(&options, &problems);
+	if (catch err = status)
 	{
 		log::error("exiting: %s", err);
 		return 1;
 	}
-	return 0;
+	return status;
 }

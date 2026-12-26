@@ -5,7 +5,8 @@ import bt::config, bt::cpu, bt::gfx, bt::text, bt::demo;
 
 const String VERSION = "0.2.0";
 
-fn void? run(Options* options, Problems* problems)
+<* Runs the application and returns its exit status. *>
+fn int? run(Options* options, Problems* problems)
 {
 	Config* config = &options.config;
 	uint features = cpu::detect();
@@ -20,7 +21,11 @@ fn void? run(Options* options, Problems* problems)
 		features & cpu::FEATURE_AVX2 != 0, features & cpu::FEATURE_YMM_STATE != 0, kernels.name);
 
 	defer text::shut_down();
-	if (options.demo || options.frame_test) return demo::run(options, kernels);
+	if (options.demo || options.frame_test)
+	{
+		demo::run(options, kernels)!;
+		return 0;
+	}
 	return run_terminal(options, kernels, problems);
 }
 

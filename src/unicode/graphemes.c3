@@ -110,8 +110,10 @@ fn bool Segmenter.joins(&self, BreakClass next) @inline
 			self.consonant = false;
 			self.linked = false;
 	}
-	self.pictographic = next == PICTOGRAPHIC || (self.pictographic && is_extend(next)) || (self.pictographic && next == ZWJ);
-	self.regional = false;
+	// Only one ZWJ, directly before the next character.
+	self.pictographic = next == PICTOGRAPHIC || (self.pictographic && self.previous != ZWJ && (is_extend(next) || next == ZWJ));
+	// The first of a pair can also join a Prepend character. The second one completes the pair.
+	self.regional = next == REGIONAL && !self.regional;
 	self.previous = next;
 	return true;
 }
