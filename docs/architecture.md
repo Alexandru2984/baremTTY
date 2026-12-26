@@ -1,13 +1,16 @@
 # Architecture
 
-baremTTY 0.1 is a single-threaded program. Dependencies point downwards only:
+baremTTY is a single-threaded program. Dependencies point downwards only:
 
 ```
 bt                      src/main.c3              command line, exit status
-bt::app                 src/app/                 demonstration: state, scene, options, report
+bt::app                 src/app/                 terminal window: drawing, input, options
+bt::demo                src/demo/                demonstration of the renderer (--demo, --frame-test)
 bt::platform::wayland   src/platform/wayland/    window, buffers, seat, clipboard
 bt::platform            src/platform/platform.c3 interface between application and backend
-bt::text                src/text/                Fontconfig lookup, FreeType, glyph cache
+bt::term                src/term/                screen, history, control sequences, key encoding
+bt::pty                 src/pty/                 pseudoterminal and the program in it
+bt::text                src/text/                fonts, fallback, glyph cache, box characters
 bt::input               src/input/               events, libxkbcommon keyboard state, key repeat
 bt::gfx                 src/render/              framebuffer, canvas, kernels, dispatch
 bt::diag, bt::stats     src/diagnostics/         counters and timing statistics
@@ -16,9 +19,39 @@ bt::wl                  generated + client.c3    libwayland bindings
                         asm/x86_64/              CPU probe and pixel kernels
 ```
 
-`bt::gfx`, `bt::text` and `bt::input` know nothing about Wayland. The application implements
-`WindowHandler` (`draw`, `key_event`, `pointer_event`, `focus_changed`, `text_pasted`) and never
-sees a protocol object.
+`bt::gfx`, `bt::text`, `bt::term`, `bt::pty` and `bt::input` know nothing about Wayland, and
+`bt::term` neither reads files nor draws. The application implements `WindowHandler` (`draw`,
+`key_event`, `pointer_event`, `focus_changed`, `text_pasted`, `descriptor_ready`, `timer_expired`)
+and never sees a protocol object.
+
+## Terminal
+
+`Terminal.feed()` takes the output of the program in pieces of any size and changes the screen.
+Answers to queries collect in `reply`, which the application sends back.
+
+- **Parser.** A state machine after the DEC ANSI parser of Paul Williams, extended by UTF-8. Plain
+  text, complete CSI sequences and line ends have shortcuts in front of it. They only exist for
+  speed: a test feeds random input at once and byte by byte, and every cell has to be the same.
+- **Grid.** Screen and history share a ring of lines, so scrolling the screen moves no cells. A
+  line knows how many of its cells are in use. The cells after them count as blank whatever is in
+  the memory, therefore `Line.at()` reads and `Line.reserve()` precedes writing.
+- **Cells** have 16 bytes: code point, foreground, background and flags. A wide character is
+  followed by a cell marked as its second half; every operation that would cut one erases both.
+- **Wrapping again.** Lines remember whether the text continues in the next one. A new width joins
+  and divides them again, and the cursor stays on its character. The alternate screen is cropped.
+- **Selection** refers to lines by a number that stays valid while the screen scrolls.
+- **Widths** come from `wcwidth()` of the C library, which the programs in the terminal use too.
+
+## Program and pseudoterminal
+
+`pty::spawn()` starts the program with `TERM=xterm-256color`. An error of `exec` comes back through
+a pipe, so that a missing program is reported instead of an empty window. The end of the program is
+noticed through a pidfd. Input that the kernel does not accept at once waits in a queue.
+
+The application reads for at most 4 ms before it returns to the event loop, so a program that
+writes without end blocks neither the keyboard nor drawing. Between two frames the screen may
+change any number of times; only the last state is drawn. A program can hold back drawing with
+synchronized output (mode 2026) for up to 150 ms.
 
 ## Wayland bindings
 
@@ -40,10 +73,13 @@ the C headers by a test (`tests/native/abi_layout.c`).
    when the connection is lost. `Window.close()` releases everything, also after a partial open.
 
 `run()` dispatches queued events, draws if needed, flushes, and blocks in `poll()` until the
-compositor sends something, the clipboard delivers data, or a held key has to repeat. Without a
-held key there is no timeout, so a window that does not change does not wake up. At most one
-frame is in flight: after a commit nothing is drawn until the frame callback arrives, and redraw
-requests in between are merged.
+compositor, the clipboard or a descriptor given to `watch()` has something, a held key has to
+repeat, or the timer of the application expires. Without those there is no timeout, so a window
+that does not change does not wake up. At most one frame is in flight: after a commit nothing is
+drawn until the frame callback arrives, and redraw requests in between are merged.
+
+Compositors are asked for a title bar through xdg-decoration. Where there is none, the application
+draws its own and moves and resizes the window through the compositor.
 
 ## Input
 
@@ -53,11 +89,13 @@ requests in between are merged.
   stall, missed repetitions are skipped.
 - **Pasting** is asynchronous. `request_paste()` hands the write end of a pipe to the owner of the
   clipboard, and the event loop reads the other end in pieces. An owner that never delivers cannot
-  block the window. More than 16 MiB are refused. The text is untrusted: `TextArea.insert()` drops
-  control characters and replaces malformed UTF-8.
+  block the window. More than 16 MiB are refused. The text is untrusted: control characters are
+  removed before it reaches the program, also those that would end a bracketed paste.
+- **Copying** works the other way: `copy_text()` offers a copy of the text, and the event loop
+  writes it to whoever asks without waiting for them.
 - **Scrolling** is reported in whole wheel steps, or in logical pixels by touch pads.
 
-`TextArea` in `src/app/` holds the text of the demonstration, the cursor, and the division into
+`TextArea` in `src/demo/` holds the text of the demonstration, the cursor, and the division into
 rows. An edit keeps the rows that start before it and wraps the text from there on; a new width
 wraps everything. Moving the cursor or editing scrolls to the cursor, scrolling leaves it alone.
 
@@ -86,11 +124,17 @@ A `Framebuffer` is a view of memory owned by someone else: pixels, width, height
 so every size fits the `int32` used by `wl_shm`.
 
 `Canvas` combines a framebuffer with a `KernelSet`. It clips each operation in 64-bit arithmetic
-and calls kernels only with rectangles that lie inside the framebuffer. Every frame is drawn
-completely and the whole buffer is marked as damaged; there is no damage tracking yet.
+and calls kernels only with rectangles that lie inside the framebuffer.
 
-Text is one code point per cell. FreeType renders 8-bit coverage masks, which are cached (at most
-1024 glyphs per font) and blended by `Canvas.draw_mask()` in C3.
+**Damage.** The terminal records for each row the number of the frame in which it changed last, and
+each buffer remembers the frame it shows. Drawing into a buffer covers the rows that changed since
+then, and the compositor is told about those that changed since the last commit.
+
+**Text.** FreeType renders 8-bit coverage masks, which are cached (at most 4096 glyphs) and blended
+by `Canvas.draw_mask()` in C3. Bold and italic come from the matching font files, or are derived
+from the regular one. Characters the font lacks are looked up in up to 12 other fonts. Lines,
+blocks, Braille and Powerline separators are computed for the exact size of the cell, because
+glyphs of a font would leave gaps between cells.
 
 ## Assembly interface
 
@@ -148,5 +192,5 @@ These are places where later milestones are expected to connect, not finished ab
 - another windowing backend provides the methods of `wayland::Window` and calls `WindowHandler`;
 - another kernel is a function with the `RectKernel` signature, a `CpuPath` value and a case in
   `kernels_for()`; the differential tests take a new entry in their table;
-- a terminal grid replaces the demonstration as the implementation of `WindowHandler`. The event
-  loop then has to poll the PTY too, next to the clipboard pipe in `wait_for_events()`.
+- another control sequence is a case in `src/term/dispatch.c3`; `make test-tmux` generates random
+  ones from a table in `tests/integration/compare_tmux.py`.

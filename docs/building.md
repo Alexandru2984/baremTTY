@@ -9,7 +9,7 @@
 | GCC | 15.2.0 | linking, one generated C file, layout tests |
 | GNU Make, pkg-config, wayland-scanner | Ubuntu 26.04 | build steps |
 | wayland-client, wayland-cursor | 1.24.0 | window |
-| wayland-protocols | 1.47 | xdg-shell definition |
+| wayland-protocols | 1.47 | xdg-shell and xdg-decoration definitions |
 | libxkbcommon | 1.13.1 | keyboard |
 | FreeType, Fontconfig | 26.5.20 (pkg-config), 2.17.1 | text |
 
@@ -50,8 +50,12 @@ run-time check.
 
 | Option | Effect |
 |---|---|
+| `-e COMMAND...` | run a program instead of the shell; has to come last |
 | `--cpu-path=auto\|c3\|sse2\|avx2` | select the pixel kernels |
 | `--font=PATH` | use a font file instead of the system monospace font |
+| `--font-size=N` | size of the text in pixels, 6 to 72, 15 by default |
+| `--title-bar` | draw the own title bar even if the compositor offers one |
+| `--demo` | show the demonstration of the renderer instead of a terminal |
 | `--diagnostics` | log debug messages, print `key=value` statistics on exit, including up to 256 bytes of the entered text |
 | `--frame-test=N` | draw N animated frames paced by the compositor, then exit with statistics |
 | `--renderer=software` | the only renderer |
@@ -63,17 +67,18 @@ make -j2 test       # both suites below side by side
 make test-debug     # unoptimized
 make test-optimized # -O3 with safety checks
 make test-wayland   # end-to-end
+make test-tmux      # comparison with tmux
 ```
 
 `make test` needs no display. The font tests need an installed monospace font.
 
 `make test-wayland` runs the release binary in headless instances of sway, each with its own
-runtime directory, so it does not touch the desktop session. It checks pixels in screenshots,
-resizing, keyboard, key repeat, pasting, editing, scrolling, pointer, interactive move and
-resize, output scale, closing, a crashing compositor, frame pacing, and that an idle window uses
-no CPU time. It needs `sway`, `grim`, `wtype`, `wl-clipboard` and `python3`. With `valgrind` it
-also checks for memory errors and definite leaks, and with `qemu-user` it runs on an emulated CPU
-without AVX. Single scenarios can be named:
+runtime directory, so it does not touch the desktop session. It checks the shell, pixels in
+screenshots, resizing, keyboard, key repeat, copying and pasting, the history, mouse reports, the
+title bar, interactive move and resize, output scale, closing, a crashing compositor, frame pacing,
+and that an idle window uses no CPU time. It needs `sway`, `grim`, `wtype`, `wl-clipboard` and
+`python3`. With `valgrind` it also checks for memory errors and definite leaks, and with `qemu-user`
+it runs on an emulated CPU without AVX. Single scenarios can be named:
 
 ```sh
 tests/integration/wayland.sh build/release/baremtty resizes pointer
@@ -87,21 +92,29 @@ qemu-x86_64 -cpu Nehalem build/test-optimized/testrun
 ```
 
 Under QEMU `detection_matches_kernel` fails as expected: it compares CPUID with `/proc/cpuinfo`,
-which still describes the host. Tests that need AVX2 are skipped there.
+which still describes the host. Tests that need AVX2 are skipped there. With `--leak-check=full`
+Valgrind reports one block of 256 bytes from inside Fontconfig, because the tests do not call
+`FcFini()`; the application does.
+
+`make test-tmux` sends the same random control sequences to baremTTY and to an installed `tmux` and
+compares the screens. Where tmux deviates from xterm the generator avoids the case; the reasons are
+listed in `tests/integration/compare_tmux.py`.
 
 ### Checks by hand
 
 The automated tests use sway. In another compositor, check by hand:
 
 ```sh
-build/release/baremtty --diagnostics
+build/release/baremtty
 ```
 
-1. The window appears with sharp text, and typed text shows up in the panel. Holding a key repeats
-   it at the speed set in the desktop settings.
-2. Dragging an edge resizes it without flicker or stale areas; dragging the header moves it.
-3. Moving the pointer highlights the swatches, clicking one changes the color of the text.
-4. The arrow keys and clicks move the cursor, and typing and deleting happen there.
-5. Text copied in another application is pasted by Ctrl+V. When it does not fit, the wheel and the
-   scroll bar reach all of it.
-6. Escape closes it, and the shell shows exit status 0.
+1. The prompt appears with sharp text. Holding a key repeats it at the speed of the desktop settings.
+2. Under GNOME there is a title bar. Dragging it moves the window, double-clicking maximizes it, and
+   its buttons work. Dragging an edge resizes the window without stale areas, and long lines wrap
+   again.
+3. Text selected by dragging is copied by Ctrl+Shift+C and arrives in another application; the
+   other direction works with Ctrl+Shift+V.
+4. A click in the command line moves the cursor there.
+5. After `seq 1000` the wheel and the scroll bar reach the older lines.
+6. Programs such as `less`, `nano` and `htop` look right and restore the screen when they end.
+7. `exit` closes the window.
