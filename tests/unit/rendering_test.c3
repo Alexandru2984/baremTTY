@@ -58,6 +58,15 @@ fn void Picture.draw(&self, String input)
 
 fn uint Picture.at(&self, int x, int y) => self.target.get(self.view.left + x, self.view.top + y) & 0xFFFFFF;
 
+fn void Picture.expect_filled(&self, int column, uint color, int line = $$LINE)
+{
+	for (int y = 0; y < 16; y++) for (int x = 0; x < 8; x++)
+	{
+		uint pixel = self.at(column * 8 + x, y);
+		assert(pixel == color, "line %d: %d,%d is %06x instead of %06x", line, x, y, pixel, color);
+	}
+}
+
 <*
  `rows` are the 16 rows of the picture without empty ones at the end and without spaces on the
  right, divided by `|`. `#` has the color of the text, `r`, `g`, `b` and `y` are pure colors.
@@ -203,6 +212,141 @@ fn void color_emoji_from_bitmaps()
 	p.view.font.drop_glyphs();
 	p.draw("\U0001F601");
 	assert(p.at(3, 8) != 0x0000FF, "color was turned off");
+}
+
+fn void lines_below_and_through()
+{
+	Picture p;
+	p.init();
+	defer p.free();
+	p.draw("\e[4maa");
+	p.expect("||||||.######..######|.######..######|.######..######|.######..######|.######..######|.######..######|||################");
+	p.draw("\e[4:2ma");
+	p.expect("||||||.######|.######|.######|.######|.######|.######|########||########");
+	p.draw("\e[4:3ma");
+	p.expect("||||||.######|.######|.######|.######|.######|.######|||##..##|..##..##");
+	p.draw("\e[4:4maa");
+	p.expect("||||||.######..######|.######..######|.######..######|.######..######|.######..######|.######..######|||#.#.#.#.#.#.#.#");
+	p.draw("\e[4:5maa");
+	p.expect("||||||.######..######|.######..######|.######..######|.######..######|.######..######|.######..######|||###...#####...##");
+	p.draw("\e[9ma");
+	p.expect("||||||.######|.######|########|.######|.######|.######");
+}
+
+fn void the_link_under_the_mouse_is_underlined()
+{
+	Picture p;
+	p.init();
+	defer p.free();
+	uint line = p.terminal.palette.foreground;
+	uint none = p.terminal.palette.background;
+	p.draw("\e]8;;https://example.com/\e\\a\e]8;;\e\\a");
+	test::eq(p.at(3, 14), none);
+	p.view.hovered_link = p.terminal.grid.line(0).at(0).flags >> term::LINK_SHIFT;
+	assert(p.view.hovered_link);
+	CursorLook cursor;
+	p.view.draw_row(&p.target, &p.terminal, 0, &cursor);
+	test::eq(p.at(3, 14), line);
+	test::eq(p.at(11, 14), none);
+}
+
+fn void colors_of_text_and_background()
+{
+	Picture p;
+	p.init();
+	defer p.free();
+	Palette* palette = &p.terminal.palette;
+	// The corner of the cell shows the background, its middle the letter.
+	p.draw("\e[31;44ma\e[7ma\e[27;2ma\e[m\e[7ma");
+	test::eq(p.at(0, 0), palette.colors[4]);
+	test::eq(p.at(3, 8), palette.colors[1]);
+	test::eq(p.at(8, 0), palette.colors[1]);
+	test::eq(p.at(11, 8), palette.colors[4]);
+	test::eq(p.at(16, 0), palette.colors[4]);
+	uint dim = p.at(19, 8);
+	assert(dim != palette.colors[1] && dim != palette.colors[4], "dim text has the color %06x", dim);
+	test::eq(p.at(24, 0), palette.foreground);
+	test::eq(p.at(27, 8), palette.background);
+	// Hidden text leaves only its background.
+	p.draw("\e[8;42ma");
+	p.expect_filled(0, palette.colors[2]);
+
+	p.draw("aaaa");
+	p.terminal.start_selection(p.terminal.point_at(1, 0), CELL);
+	p.terminal.extend_selection(p.terminal.point_at(2, 0));
+	CursorLook none;
+	p.view.draw_row(&p.target, &p.terminal, 0, &none);
+	int[4] selected = { 0, 1, 1, 0 };
+	foreach (i, s : selected) test::eq(p.at((int)i * 8, 0), s ? p.view.selection_color : palette.background);
+	test::eq(p.at(11, 8), palette.foreground);
+}
+
+fn void bold_and_italic_differ_from_regular()
+{
+	Picture p;
+	p.init();
+	defer p.free();
+	int[4] pixels;
+	foreach (i, style : (String[*]){ "", "\e[1m", "\e[3m", "\e[1;3m" })
+	{
+		p.draw(string::tformat("%sM", style));
+		for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) if (p.at(x, y) != p.terminal.palette.background) pixels[i] += 1 + x * y;
+	}
+	for (int i = 0; i < 4; i++) for (int j = 0; j < i; j++) assert(pixels[i] != pixels[j], "styles %d and %d look the same", i, j);
+}
+
+struct CursorPixel
+{
+	CursorShape shape;
+	bool focused;
+	int x;
+	int y;
+	bool drawn;
+}
+
+fn void shapes_of_the_cursor()
+{
+	Picture p;
+	p.init();
+	defer p.free();
+	const uint COLOR = 0xFFFF00;
+	p.draw("世");
+	CursorLook cursor = { .visible = true, .focused = true, .shape = BLOCK, .color = COLOR };
+	CursorPixel[*] cases = {
+		// A block covers both cells of a wide character and shows it in the color of the background.
+		{ BLOCK, true, 0, 0, true }, { BLOCK, true, 15, 15, true }, { BLOCK, true, 16, 0, false },
+		// Without the focus only its outline is left.
+		{ BLOCK, false, 0, 0, true }, { BLOCK, false, 15, 15, true }, { BLOCK, false, 1, 1, false },
+		{ BAR, true, 0, 0, true }, { BAR, true, 1, 15, true }, { BAR, true, 2, 0, false },
+		{ UNDERLINE, true, 0, 15, true }, { UNDERLINE, true, 15, 14, true }, { UNDERLINE, true, 0, 13, false },
+	};
+	foreach (i, c : cases)
+	{
+		cursor.shape = c.shape;
+		cursor.focused = c.focused;
+		p.view.draw_row(&p.target, &p.terminal, 0, &cursor);
+		assert((p.at(c.x, c.y) == COLOR) == c.drawn, "case %d: %06x", i, p.at(c.x, c.y));
+	}
+	cursor = { .visible = true, .focused = true, .shape = BLOCK, .color = COLOR };
+	p.view.draw_row(&p.target, &p.terminal, 0, &cursor);
+	test::eq(p.at(3, 8), p.terminal.palette.background);
+}
+
+fn void lines_and_separators_meet()
+{
+	Picture p;
+	p.init();
+	defer p.free();
+	uint color = p.terminal.palette.foreground;
+	p.draw("─┼█\uE0B0");
+	for (int x = 0; x < 16; x++) test::eq(p.at(x, 8) == color || p.at(x, 7) == color, true);
+	for (int y = 0; y < 16; y++) test::eq(p.at(11, y) == color || p.at(12, y) == color, true);
+	p.expect_filled(2, color);
+	// A triangle that starts at the full height and ends in the middle of the other side.
+	test::eq(p.at(24, 1), color);
+	test::eq(p.at(24, 14), color);
+	test::eq(p.at(31, 0), p.terminal.palette.background);
+	test::eq(p.at(30, 8) != p.terminal.palette.background, true);
 }
 
 fn void missing_characters_are_boxes()

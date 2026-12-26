@@ -74,8 +74,9 @@ belong into `tests/fuzz/regressions/TARGET/`, which `make fuzz` checks first. Me
 UndefinedBehaviorSanitizer and ThreadSanitizer are not used: the first would need instrumented
 libraries, C3 defines integer overflow, and there is only one thread.
 
-**Valgrind** finds no errors. One block of 256 bytes belonging to Fontconfig was reported as lost until
-0.2.0; it is freed since the terminal calls `FcFini()`.
+**Valgrind** finds no errors, neither in the unit tests (`make test-memory`) nor in the whole terminal,
+which also loses no memory. In the unit tests `--leak-check=full` shows one block of 256 bytes that
+belongs to Fontconfig: they do not call `FcFini()`, which the terminal does at its end.
 
 ## The executable
 

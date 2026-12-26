@@ -271,9 +271,11 @@ fn void View.draw_row(&self, Framebuffer* target, Terminal* terminal, int row, C
 			font.draw_glyph(&canvas, glyph, x * width, 0, color, cell.flags & term::DIM ? DIM_OPACITY : 255);
 		}
 		uint link = cell.flags >> term::LINK_SHIFT;
-		if (cell.flags & term::UNDERLINE || (link && link == self.hovered_link))
+		// Cells without a link have number 0, and so has the hovered link if there is none.
+		bool hovered = link && link == self.hovered_link;
+		if (cell.flags & term::UNDERLINE || hovered)
 		{
-			self.underline(&canvas, x, link == self.hovered_link ? 0 : cell.flags & term::UNDERLINE_STYLE, color);
+			self.underline(&canvas, x, hovered ? 0 : cell.flags & term::UNDERLINE_STYLE, color);
 		}
 		if (cell.flags & term::STRIKE) canvas.fill_rect({ x * width, font.ascent * 2 / 3, width, font.line_thickness }, color);
 	}
