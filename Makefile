@@ -16,8 +16,8 @@ XDG_SHELL_XML := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)/
 
 BINDINGS := $(GENERATED)/wayland.c3 $(GENERATED)/xdg_shell.c3 $(GENERATED)/xdg-shell-protocol.c
 
-ASM_OBJECTS      := $(NATIVE)/cpu_features.o
-TEST_ASM_OBJECTS := $(NATIVE)/abi_probe.o
+ASM_OBJECTS  := $(NATIVE)/cpu_features.o
+TEST_OBJECTS := $(NATIVE)/abi_probe.o $(NATIVE)/abi_layout.o
 
 # reloc-rel-dword flags every RIP-relative reference, which is exactly what PIE needs.
 NASMFLAGS := -f elf64 -g -F dwarf -Wall -Werror -Wno-reloc-rel-dword
@@ -25,7 +25,7 @@ C3C_FLAGS := --threads 4
 
 vpath %.asm asm/x86_64 asm/x86_64/framebuffer tests/native
 
-.PHONY: all dev release test clean
+.PHONY: all dev release test test-debug test-optimized clean
 
 all: dev
 
@@ -35,8 +35,13 @@ dev: prepare
 release: prepare
 	$(C3C) build baremtty-release $(C3C_FLAGS)
 
-test: prepare $(TEST_ASM_OBJECTS)
+# The two suites are independent: `make -j2 test` runs them side by side.
+test: test-debug test-optimized
+
+test-debug: prepare $(TEST_OBJECTS)
 	$(C3C) test baremtty-test $(C3C_FLAGS)
+
+test-optimized: prepare $(TEST_OBJECTS)
 	$(C3C) test baremtty-test-optimized $(C3C_FLAGS)
 
 clean:
@@ -45,11 +50,15 @@ clean:
 # c3c does not create nested output directories.
 .PHONY: prepare
 prepare: $(BINDINGS) $(ASM_OBJECTS)
-	@mkdir -p $(addprefix $(BUILD)/,obj obj-release obj-test dev release test)
+	@mkdir -p $(addprefix $(BUILD)/,obj obj-release obj-test obj-test-optimized dev release test test-optimized)
 
 $(NATIVE)/%.o: %.asm
 	@mkdir -p $(NATIVE)
 	$(NASM) $(NASMFLAGS) -o $@ $<
+
+$(NATIVE)/abi_layout.o: tests/native/abi_layout.c
+	@mkdir -p $(NATIVE)
+	$(CC) -c -Wall -Werror $(shell $(PKG_CONFIG) --cflags freetype2 wayland-client wayland-cursor) -o $@ $<
 
 $(TOOLS)/wayland_bindings: tools/wayland_bindings.c3
 	@mkdir -p $(TOOLS)
