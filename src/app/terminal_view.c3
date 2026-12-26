@@ -1,6 +1,6 @@
 <* Geometry of the terminal window and drawing of its cells. *>
 module bt::app;
-import std::math @norecurse;
+import std::core::log, std::math @norecurse;
 import bt::gfx, bt::text, bt::term, bt::platform;
 
 const int DEFAULT_FONT_SIZE = 15;
@@ -14,13 +14,15 @@ const int BAR_WIDTH @private = 8;
 const int BAR_MIN_THUMB @private = 24;
 
 const uint SELECTION_COLOR @private = 0x2F4C6E;
+const char DIM_OPACITY @private = 150;
 
 <* All coordinates are physical pixels. *>
 struct View
 {
 	KernelSet kernels;
-	<* Indexed by the attributes bold (1) and italic (2). *>
-	Font[4] fonts;
+	Font font;
+	<* Look for ligatures of the font in programming operators. *>
+	bool ligatures;
 	int font_size;
 	int scale;
 	int width;
@@ -64,28 +66,28 @@ fn void? View.load_fonts(&self, String path, int size) => @pool()
 	self.scale = 1;
 	FontFile regular = choose_font(path)!;
 	log::debug("font: %s (face %d)", regular.path, regular.index);
+	self.font.load(regular, size)!;
 	foreach (style : FontStyle::values)
 	{
 		// A font named by its file has no known relatives.
-		FontFile file = path.len ? regular : choose_font("", style) ?? regular;
-		Font* font = &self.fonts[style.ordinal];
-		font.load(file, size)!;
-		bool same = style != REGULAR && file.path.str_view() == regular.path.str_view();
-		font.embolden = same && style.bold;
-		font.slant = same && style.italic;
+		if (path.len || style == REGULAR) continue;
+		FontFile? file = choose_font("", style);
+		if (catch file) continue;
+		if (file.path.str_view() == regular.path.str_view() && file.index == regular.index) continue;
+		if (catch err = self.font.load_style(style, file, false)) log::warn("no %s font: %s", style, err);
 	}
 	self.measure();
 }
 
 fn void View.measure(&self)
 {
-	self.cell_width = self.fonts[0].advance;
-	self.cell_height = self.fonts[0].line_height;
+	self.cell_width = self.font.advance;
+	self.cell_height = self.font.line_height;
 }
 
 fn void View.free(&self)
 {
-	foreach (&font : self.fonts) font.free();
+	self.font.free();
 	mem::free(self.foreground);
 	mem::free(self.background);
 	*self = {};
@@ -101,10 +103,10 @@ fn bool? View.layout(&self, FrameInfo* info)
 	int size = self.font_size * info.scale;
 	int width = info.width * info.scale;
 	int height = info.height * info.scale;
-	if (size == self.fonts[0].pixel_size && width == self.width && height == self.height
+	if (size == self.font.pixel_size && width == self.width && height == self.height
 		&& info.scale == self.scale && info.decorated == self.decorated) return false;
 
-	foreach (&font : self.fonts) font.set_pixel_size(size)!;
+	self.font.set_pixel_size(size)!;
 	self.measure();
 	self.scale = info.scale;
 	self.width = width;
@@ -216,26 +218,38 @@ fn void View.draw_row(&self, Framebuffer* target, Terminal* terminal, int row, C
 		while (x < columns && self.background[x] == color) x++;
 		canvas.fill_rect({ start * width, 0, (x - start) * width, height }, color);
 	}
-	Font* regular = &self.fonts[0];
+	Font* font = &self.font;
+	int run_end;
 	foreach (int x, &cell : cells)
 	{
 		uint color = self.foreground[x];
-		if (cell.codepoint > ' ' && !(cell.flags & term::HIDDEN))
+		if (cell.codepoint > ' ' && !(cell.flags & term::HIDDEN) && x >= run_end)
 		{
-			Font* font = regular;
-			if (cell.flags & (term::BOLD | term::ITALIC) && !text::is_box_character(cell.codepoint))
+			FontStyle style = FontStyle::from_ordinal((cell.flags & term::BOLD ? 1 : 0) + (cell.flags & term::ITALIC ? 2 : 0));
+			int cell_count = cell.flags & term::WIDE ? 2 : 1;
+			Glyph* glyph;
+			if (self.ligatures && is_operator(cell.codepoint))
 			{
-				font = &self.fonts[(cell.flags & term::BOLD ? 1 : 0) + (cell.flags & term::ITALIC ? 2 : 0)];
+				uint[text::MAX_RUN] run @noinit;
+				int length = self.operator_run(cells, x, has_cursor ? cursor.x : -1, &run);
+				if (length > 1) glyph = font.ligature(run[:length], style);
+				if (glyph) run_end = x + length;
 			}
-			if (try glyph = font.glyph(cell.codepoint, cell.flags & term::WIDE ? 2 : 1))
+			switch
 			{
-				canvas.draw_mask(x * width + glyph.left, regular.ascent - glyph.top, glyph.coverage, glyph.width, glyph.height, color);
+				case glyph != null:
+					break;
+				case cell.codepoint & term::CLUSTER != 0:
+					glyph = font.cluster(terminal.clusters.get(cell.codepoint), cell_count, style);
+				default:
+					glyph = font.glyph(cell.codepoint, cell_count, style);
 			}
+			font.draw_glyph(&canvas, glyph, x * width, 0, color, cell.flags & term::DIM ? DIM_OPACITY : 255);
 		}
 		if (cell.flags & (term::UNDERLINE | term::STRIKE))
 		{
-			if (cell.flags & term::UNDERLINE) canvas.fill_rect({ x * width, regular.underline, width, regular.line_thickness }, color);
-			if (cell.flags & term::STRIKE) canvas.fill_rect({ x * width, regular.ascent * 2 / 3, width, regular.line_thickness }, color);
+			if (cell.flags & term::UNDERLINE) canvas.fill_rect({ x * width, font.underline, width, font.line_thickness }, color);
+			if (cell.flags & term::STRIKE) canvas.fill_rect({ x * width, font.ascent * 2 / 3, width, font.line_thickness }, color);
 		}
 	}
 	if (!has_cursor || block) return;
@@ -251,6 +265,31 @@ fn void View.draw_row(&self, Framebuffer* target, Terminal* terminal, int row, C
 		default:
 			canvas.fill_rect({ box.x, height - thickness, box.width, thickness }, cursor.color);
 	}
+}
+
+<* The ASCII characters that fonts for programming have ligatures of. *>
+fn bool is_operator(uint codepoint) @private
+{
+	return codepoint > ' ' && codepoint < 0x7F && !((char)codepoint).is_alnum();
+}
+
+<*
+ Collects the operators from `x` on that look the same. The cell of the cursor stays on its own, so
+ that what is edited can be seen.
+ @return "Their number, 1 if there are more than fit"
+*>
+fn int View.operator_run(&self, Cell[] cells, int x, int cursor, uint[text::MAX_RUN]* run)
+{
+	int end = x;
+	const ushort LOOK = term::BOLD | term::ITALIC | term::DIM | term::HIDDEN;
+	while (end < cells.len && is_operator(cells[end].codepoint) && self.foreground[end] == self.foreground[x]
+		&& (cells[end].flags ^ cells[x].flags) & LOOK == 0 && end != cursor)
+	{
+		if (end - x == text::MAX_RUN) return 1;
+		(*run)[end - x] = cells[end].codepoint;
+		end++;
+	}
+	return end - x;
 }
 
 <* Resolves the colors and attributes of a row into `foreground` and `background`. *>
@@ -275,7 +314,7 @@ fn void View.choose_colors(&self, Terminal* terminal, Cell[] cells, sz number)
 			foreground = background;
 			background = swapped;
 		}
-		if (cell.flags & term::DIM) foreground = blend(foreground, background, 150);
+		if (cell.flags & term::DIM) foreground = blend(foreground, background, DIM_OPACITY);
 		if (selected && terminal.is_selected(number, x)) background = SELECTION_COLOR;
 		self.foreground[x] = foreground;
 		self.background[x] = background;

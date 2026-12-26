@@ -18,8 +18,9 @@ GPU for rendering.
   changes its size.
 - **Selection and clipboard:** select by dragging, double click (word) or triple click (line),
   copy and paste. A click in the command line moves the cursor of the shell there.
-- **Text:** any monospace font through Fontconfig and FreeType, bold and italic, other fonts for
-  missing characters. Lines, blocks, Braille and Powerline separators are drawn to fit the cell.
+- **Text:** any monospace font through Fontconfig, FreeType and HarfBuzz, bold and italic, combining
+  marks, [grapheme clusters](docs/unicode.md), color emoji and other fonts for missing characters.
+  Lines, blocks, Braille and Powerline separators are drawn to fit the cell.
 - **Window:** native Wayland, title bar of its own where the compositor adds none (GNOME), integer
   output scales. Only rows that changed are drawn, and an idle window uses no CPU time.
 - **Assembly kernels** for filling and blending rectangles in SSE2 and AVX2, selected at run time

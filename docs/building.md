@@ -11,14 +11,14 @@
 | wayland-client, wayland-cursor | 1.24.0 | window |
 | wayland-protocols | 1.47 | xdg-shell and xdg-decoration definitions |
 | libxkbcommon | 1.13.1 | keyboard |
-| FreeType, Fontconfig | 26.5.20 (pkg-config), 2.17.1 | text |
+| FreeType, HarfBuzz, Fontconfig | 26.5.20 (pkg-config), 12.3.2, 2.17.1 | text |
 
 These are the versions of the machine baremTTY was developed on, Ubuntu 26.04 on x86-64. Others
 have not been tried. C3 still changes between releases; use 0.8.7.
 
 ```sh
 sudo apt install nasm gcc make pkg-config libwayland-dev libwayland-bin wayland-protocols \
-    libxkbcommon-dev libfreetype-dev libfontconfig-dev
+    libxkbcommon-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev
 ```
 
 Ubuntu does not package this version of `c3c`. Take the official 0.8.7 release from

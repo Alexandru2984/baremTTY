@@ -107,3 +107,33 @@ fn void Canvas.draw_mask(&self, int x, int y, char[] coverage, int width, int he
 		}
 	}
 }
+
+<*
+ Blends an image with premultiplied alpha, 0xAARRGGBB, rows packed without padding.
+
+ @param [in] image
+ @require width >= 0, height >= 0
+ @require image.len >= (sz)width * (sz)height : "the image is smaller than its dimensions"
+*>
+fn void Canvas.draw_image(&self, int x, int y, uint[] image, int width, int height, char opacity = 255)
+{
+	Rect visible = clip({ x, y, width, height }, self.target.width, self.target.height);
+	for (int row = 0; row < visible.height; row++)
+	{
+		uint[] pixels = self.target.row(visible.y + row)[visible.x : visible.width];
+		sz offset = (sz)(visible.y - y + row) * (sz)width + (sz)(visible.x - x);
+		foreach (i, over : image[offset : visible.width])
+		{
+			if (!over) continue;
+			uint inverse = 255 - div255((over >> 24) * opacity);
+			uint pixel = pixels[i];
+			uint result = OPAQUE;
+			for (uint shift = 0; shift < 24; shift += 8)
+			{
+				uint channel = div255((over >> shift & 0xFF) * opacity) + div255((pixel >> shift & 0xFF) * inverse);
+				result |= math::min(channel, 255u) << shift;
+			}
+			pixels[i] = result;
+		}
+	}
+}

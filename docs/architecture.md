@@ -130,11 +130,25 @@ and calls kernels only with rectangles that lie inside the framebuffer.
 each buffer remembers the frame it shows. Drawing into a buffer covers the rows that changed since
 then, and the compositor is told about those that changed since the last commit.
 
-**Text.** FreeType renders 8-bit coverage masks, which are cached (at most 4096 glyphs) and blended
-by `Canvas.draw_mask()` in C3. Bold and italic come from the matching font files, or are derived
-from the regular one. Characters the font lacks are looked up in up to 12 other fonts. Lines,
-blocks, Braille and Powerline separators are computed for the exact size of the cell, because
-glyphs of a font would leave gaps between cells.
+**Text.** A character, a cluster of characters or a ligature becomes one image, which starts at the
+left edge of its cells (`src/text/font.c3`):
+
+1. Lines, blocks, Braille and Powerline separators are computed for the exact size of the cell,
+   because glyphs of a font would leave gaps (`box.c3`).
+2. Clusters that are emoji, by the rules of Unicode, are drawn with the color emoji font: bitmaps
+   (CBDT) or layers of outlines (COLR version 0), reduced to the size of the cells.
+3. HarfBuzz chooses and places the glyphs of everything else. If the font lacks a character, the
+   whole cluster comes from one of up to 24 other fonts. Text that is wider than its cells is made
+   smaller. Bold and italic come from the matching font files or are derived from the regular one.
+
+Text is shaped cluster by cluster, so the grid always holds. Only with ligatures turned on, up to 16
+operators of the same look are shaped together, and the result is used if it is as wide as their
+cells.
+
+Images are kept in a cache of at most 4096 entries and 16 MiB, whose key is the text and not its
+place on the screen. When it is full, images that were used only once make room first. FreeType
+delivers 8-bit coverage, which `Canvas.draw_mask()` blends with the color of the text;
+`Canvas.draw_image()` blends colored images. Both are C3.
 
 ## Assembly interface
 

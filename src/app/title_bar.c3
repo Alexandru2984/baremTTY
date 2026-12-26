@@ -62,7 +62,8 @@ fn void TitleBar.draw(&self, View* view, Framebuffer* target, String title)
 	canvas.horizontal_line(0, view.title_height - scale, view.width, TITLE_HOVER, scale);
 
 	uint color = self.focused ? TITLE_TEXT : TITLE_TEXT_INACTIVE;
-	Font* font = &view.fonts[self.focused ? 1 : 0];
+	Font* font = &view.font;
+	FontStyle style = self.focused ? BOLD : REGULAR;
 	int margin = (BUTTON_COUNT * TITLE_BUTTON_WIDTH + 12) * scale;
 	int available = math::max(view.width - 2 * margin, 0) / font.advance;
 	int width = title_cells(title);
@@ -75,10 +76,7 @@ fn void TitleBar.draw(&self, View* view, Framebuffer* target, String title)
 		int cells = unicode::width(codepoint);
 		if (!cells) continue;
 		if (width > available && available <= cells) codepoint = 0x2026; // no room for the rest: an ellipsis
-		if (try glyph = font.glyph(codepoint, cells))
-		{
-			canvas.draw_mask(x + glyph.left, y + font.ascent - glyph.top, glyph.coverage, glyph.width, glyph.height, color);
-		}
+		font.draw_glyph(&canvas, font.glyph(codepoint, cells, style), x, y, color);
 		x += cells * font.advance;
 		available -= cells;
 	}

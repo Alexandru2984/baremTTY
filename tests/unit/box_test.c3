@@ -141,7 +141,7 @@ fn void missing_characters_come_from_other_fonts() => @pool()
 	const uint[*] MISSING = { 0x4E16, 0xAC00, 0x1F600, 0xF115, 0x10FFFD };
 	foreach (codepoint : MISSING)
 	{
-		Glyph* glyph = font.glyph(codepoint, 2)!!;
+		Glyph* glyph = font.glyph(codepoint, 2);
 		assert(glyph.width <= 2 * font.advance + 2, "U+%04X is %d pixels wide", codepoint, glyph.width);
 	}
 }

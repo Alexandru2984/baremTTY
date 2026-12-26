@@ -55,9 +55,9 @@ fn void resizing_replaces_cached_glyphs()
 	Font font;
 	defer font.free();
 	font.load(text::find_monospace(tmem)!!, 16)!!;
-	int small = font.glyph('M')!!.height;
+	int small = font.glyph('M').height;
 	font.set_pixel_size(32)!!;
-	assert(font.glyph('M')!!.height > small);
+	assert(font.glyph('M').height > small);
 }
 
 <* More distinct glyphs than the cache holds: old ones are dropped, memory stays bounded. *>
@@ -68,7 +68,7 @@ fn void glyph_cache_is_bounded()
 	font.load(text::find_monospace(tmem)!!, 12)!!;
 	for (uint codepoint = 0x20; codepoint < 0x20 + 6000; codepoint++)
 	{
-		(void)font.glyph(codepoint);
-		assert(font.glyphs.len() <= text::MAX_CACHED_GLYPHS);
+		font.glyph(codepoint);
+		assert(font.cache.entries.len <= text::MAX_CACHED_GLYPHS);
 	}
 }

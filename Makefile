@@ -11,7 +11,7 @@ GENERATED := $(BUILD)/generated
 NATIVE    := $(BUILD)/native
 TOOLS     := $(BUILD)/tools
 
-PACKAGES := wayland-client wayland-cursor wayland-protocols xkbcommon freetype2 fontconfig
+PACKAGES := wayland-client wayland-cursor wayland-protocols xkbcommon freetype2 harfbuzz fontconfig
 ifneq ($(MAKECMDGOALS),clean)
 ifneq ($(shell $(PKG_CONFIG) --exists $(PACKAGES) && echo found),found)
 $(error Development packages are missing, see docs/building.md. $(shell $(PKG_CONFIG) --print-errors --exists $(PACKAGES) 2>&1))
@@ -93,7 +93,7 @@ $(NATIVE)/%.o: %.asm
 
 $(NATIVE)/abi_layout.o: tests/native/abi_layout.c
 	@mkdir -p $(NATIVE)
-	$(CC) -c -Wall -Werror $(shell $(PKG_CONFIG) --cflags freetype2 wayland-client wayland-cursor) -o $@ $<
+	$(CC) -c -Wall -Werror $(shell $(PKG_CONFIG) --cflags freetype2 harfbuzz fontconfig wayland-client wayland-cursor) -o $@ $<
 
 $(TOOLS)/wayland_bindings: tools/wayland_bindings.c3
 	@mkdir -p $(TOOLS)
