@@ -1,0 +1,33 @@
+<*
+ Interprets terminal output from standard input and prints the resulting screen as text, one row
+ per line, followed by the position of the cursor. Used by tests/integration/compare_tmux.py.
+
+ usage: screen_dump <columns> <rows>
+*>
+module screen_dump;
+import std::io;
+import bt::term;
+
+fn int main(String[] args)
+{
+	Terminal terminal;
+	terminal.init(args[1].to_int()!!, args[2].to_int()!!, 1000);
+	defer terminal.free();
+	char[4096] buffer;
+	while (try count = io::stdin().read(&buffer))
+	{
+		if (!count) break;
+		terminal.feed(buffer[:count]);
+	}
+	for (int y = 0; y < terminal.rows; y++)
+	{
+		foreach (&cell : terminal.grid.line(y).cells)
+		{
+			if (cell.flags & (term::WIDE_TAIL | term::FILLER)) continue;
+			io::printf("%c", cell.codepoint ?: (uint)' ');
+		}
+		io::printn();
+	}
+	io::printfn("%d,%d", terminal.cursor.x, terminal.cursor.y);
+	return 0;
+}

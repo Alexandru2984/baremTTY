@@ -32,7 +32,7 @@ C3C_FLAGS := --threads 4
 
 vpath %.asm asm/x86_64 asm/x86_64/framebuffer tests/native
 
-.PHONY: all dev release test test-debug test-optimized test-wayland bench bench-build clean
+.PHONY: all dev release test test-debug test-optimized test-wayland test-tmux bench bench-build clean
 
 all: dev
 
@@ -55,6 +55,11 @@ test-optimized: prepare $(TEST_OBJECTS)
 test-wayland: release
 	tests/integration/wayland.sh $(BUILD)/release/baremtty
 
+# Compares the interpretation of control sequences with an installed tmux, seed by seed.
+test-tmux: prepare
+	$(C3C) build screen-dump $(C3C_FLAGS)
+	@printf '%s\n' 1 2 3 4 5 6 7 8 | xargs -P 4 -I % python3 tests/integration/compare_tmux.py $(BUILD)/test/screen-dump 100 %
+
 # Run one after the other: they must not compete for memory bandwidth.
 bench: bench-build
 	$(BUILD)/bench/baremtty-bench
@@ -71,7 +76,7 @@ clean:
 # c3c does not create nested output directories.
 .PHONY: prepare
 prepare: $(BINDINGS) $(ASM_OBJECTS)
-	@mkdir -p $(addprefix $(BUILD)/,obj obj-release obj-test obj-test-optimized obj-bench obj-bench-scalar bench dev release test test-optimized)
+	@mkdir -p $(addprefix $(BUILD)/,obj obj-release obj-test obj-test-optimized obj-bench obj-bench-scalar obj-dump bench dev release test test-optimized)
 
 $(NATIVE)/%.o: %.asm
 	@mkdir -p $(NATIVE)

@@ -17,7 +17,6 @@ fn void Terminal.control(&self, char c)
 		case '\f':
 			self.linefeed();
 			if (self.modes.newline) self.cursor.x = 0;
-			self.cursor.wrap_pending = false;
 		case '\r':
 			self.cursor.x = 0;
 			self.cursor.wrap_pending = false;

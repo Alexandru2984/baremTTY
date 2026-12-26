@@ -217,7 +217,6 @@ fn void Terminal.wrap(&self) @inline
 {
 	self.grid.line(self.cursor.y).wrapped = true;
 	self.cursor.x = 0;
-	self.cursor.wrap_pending = false;
 	self.linefeed();
 }
 
@@ -347,6 +346,7 @@ fn void Terminal.scroll_rows(&self, int top, int count)
 
 fn void Terminal.linefeed(&self) @inline
 {
+	self.cursor.wrap_pending = false;
 	if (self.cursor.y == self.bottom)
 	{
 		self.scroll(1);
@@ -359,6 +359,7 @@ fn void Terminal.linefeed(&self) @inline
 
 fn void Terminal.reverse_linefeed(&self)
 {
+	self.cursor.wrap_pending = false;
 	if (self.cursor.y == self.top)
 	{
 		self.scroll(-1);

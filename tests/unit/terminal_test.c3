@@ -20,6 +20,27 @@ fn void text_wraps_and_scrolls()
 	test::eq(t.grid.line(-2).wrapped, false);
 }
 
+fn void moving_cancels_a_pending_wrap()
+{
+	// Every one of these moves the cursor, so the next character must not go to one more row.
+	const String[*] SEQUENCES = { "\eE", "\eD", "\eM", "\n", "\r", "\b", "\e[A", "\e[B", "\e[C", "\e[D", "\e[3G", "\e[2d", "\e[2;2H", "\t", "\e[Z" };
+	foreach (sequence : SEQUENCES)
+	{
+		Terminal t;
+		t.init(4, 4, 0);
+		defer t.free();
+		t.feed("\e[2;1Habcd");
+		test::eq(t.cursor.wrap_pending, true);
+		t.feed(sequence);
+		assert(!t.cursor.wrap_pending, "after %s", sequence[1..]);
+	}
+	Terminal t;
+	t.init(4, 4, 0);
+	defer t.free();
+	t.feed("abcd\eEx");
+	screen::expect(&t, "abcd|x");
+}
+
 fn void history_is_bounded()
 {
 	Terminal t;

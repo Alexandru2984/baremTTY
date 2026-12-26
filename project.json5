@@ -25,7 +25,9 @@
   "linked-libraries": [ "wayland-client", "wayland-cursor", "xkbcommon", "freetype", "fontconfig" ],
 
   "test-sources": [
-    "tests/**",
+    "tests/differential/**",
+    "tests/support/**",
+    "tests/unit/**",
     "build/native/abi_probe.o",
     "build/native/abi_layout.o",
   ],
@@ -55,6 +57,15 @@
       "build-dir": "build/obj-test-optimized",
       "opt": "O3",
       "safe": true,
+    },
+    "screen-dump": {
+      "type": "executable",
+      "output": "build/test",
+      "build-dir": "build/obj-dump",
+      "opt": "O1",
+      "sources-override": [ "tests/tools/screen_dump.c3", "src/term/**", "src/input/events.c3" ],
+      "c-sources-override": [],
+      "linked-libraries-override": [],
     },
     "baremtty-bench": {
       "type": "executable",
