@@ -1,0 +1,460 @@
+<*
+ Native Wayland window: one xdg_toplevel presented through wl_shm.
+
+ Everything runs on the calling thread. Window.run() sleeps in poll() until the compositor
+ sends something, dispatches it, and draws at most one frame per frame callback.
+*>
+module bt::platform::wayland;
+import std::io, std::core::log, std::math, std::time, std::net::os, libc;
+import bt::wl, bt::gfx, bt::platform, bt::input, bt::diag;
+
+<* v4 introduced damage_buffer, v6 preferred_buffer_scale. *>
+const uint COMPOSITOR_MIN_VERSION @private = 4;
+const uint COMPOSITOR_MAX_VERSION @private = 6;
+$assert COMPOSITOR_MAX_VERSION <= wl::WL_COMPOSITOR_VERSION;
+<* v4 introduced configure_bounds, v5 wm_capabilities. *>
+const uint WM_BASE_MAX_VERSION @private = 5;
+$assert WM_BASE_MAX_VERSION <= wl::XDG_WM_BASE_VERSION;
+
+<* Missing from the Linux values of libc::Errno in C3 0.8.7. *>
+const CInt EPROTO @private = 71;
+
+excuse
+	CONNECTION_FAILED,
+	MISSING_GLOBAL,
+	UNSUPPORTED_VERSION,
+	UNSUPPORTED_FORMAT,
+	OBJECT_CREATION_FAILED,
+	CONNECTION_LOST;
+
+struct Window
+{
+	WindowHandler handler;
+	Metrics metrics;
+	<* Current logical size and buffer scale. *>
+	int width;
+	int height;
+	int scale;
+
+	// Everything below belongs to the backend. Applications only use the methods of Window.
+	WlDisplay* display;
+	WlRegistry* registry;
+	WlCompositor* compositor;
+	WlShm* shm;
+	XdgWmBase* wm_base;
+	WlSurface* surface;
+	XdgSurface* xdg_surface;
+	XdgToplevel* toplevel;
+	WlCallback* frame_callback;
+	BufferPool buffers;
+	Seat seat;
+
+	uint compositor_version;
+	bool has_xrgb8888;
+
+	<* Size from the latest xdg_toplevel.configure, applied by xdg_surface.configure. *>
+	int pending_width;
+	int pending_height;
+
+	bool configured;
+	bool dirty;
+	bool closing;
+
+	Clock last_callback;
+	<* A frame callback arrived in the current loop iteration. *>
+	bool callback_fresh;
+	<* The frame in flight was submitted in direct response to the previous callback. *>
+	bool chained;
+}
+
+<*
+ Connects to the compositor named by WAYLAND_DISPLAY and creates the window. It becomes
+ visible once run() has processed the first configure event.
+
+ The handler must outlive the window. Release the window with close().
+*>
+fn Window*? open(WindowOptions options, WindowHandler handler)
+{
+	Window* self = mem::new(Window, {
+		.handler = handler,
+		.width = options.width,
+		.height = options.height,
+		.scale = 1,
+	});
+	defer catch self.close();
+
+	self.display = wl::wl_display_connect(null);
+	if (!self.display)
+	{
+		log::error("cannot connect to a Wayland compositor: %s", (ZString)libc::strerror(libc::errno()));
+		return CONNECTION_FAILED~;
+	}
+	self.bind_globals()!;
+	self.create_toplevel(options)!;
+	return self;
+}
+
+fn void? Window.bind_globals(&self)
+{
+	self.registry = self.display.get_registry();
+	if (!self.registry) return OBJECT_CREATION_FAILED~;
+	self.registry.add_listener(&registry_listener, self);
+	if (wl::wl_display_roundtrip(self.display) < 0) return self.connection_error()~;
+
+	if (self.compositor_version && self.compositor_version < COMPOSITOR_MIN_VERSION)
+	{
+		log::error("wl_compositor v%d is too old, v%d is required", self.compositor_version, COMPOSITOR_MIN_VERSION);
+		return UNSUPPORTED_VERSION~;
+	}
+	require_global(self.compositor, "wl_compositor")!;
+	require_global(self.shm, "wl_shm")!;
+	require_global(self.wm_base, "xdg_wm_base")!;
+	if (!self.seat.handle) log::warn("no usable wl_seat, input is disabled");
+
+	// The second round trip delivers the initial events of the globals bound by the first.
+	if (wl::wl_display_roundtrip(self.display) < 0) return self.connection_error()~;
+	if (!self.has_xrgb8888)
+	{
+		log::error("the compositor does not support XRGB8888 shared memory buffers");
+		return UNSUPPORTED_FORMAT~;
+	}
+	self.buffers.shm = self.shm;
+	self.buffers.metrics = &self.metrics;
+}
+
+fn void? require_global(void* global, String name) @private
+{
+	if (global) return;
+	log::error("the compositor does not provide %s", name);
+	return MISSING_GLOBAL~;
+}
+
+fn void? Window.create_toplevel(&self, WindowOptions options)
+{
+	self.surface = self.compositor.create_surface();
+	if (!self.surface) return OBJECT_CREATION_FAILED~;
+	self.surface.add_listener(&surface_listener, self);
+
+	self.xdg_surface = self.wm_base.get_xdg_surface(self.surface);
+	if (!self.xdg_surface) return OBJECT_CREATION_FAILED~;
+	self.xdg_surface.add_listener(&xdg_surface_listener, self);
+
+	self.toplevel = self.xdg_surface.get_toplevel();
+	if (!self.toplevel) return OBJECT_CREATION_FAILED~;
+	self.toplevel.add_listener(&toplevel_listener, self);
+	self.toplevel.set_title(options.title);
+	self.toplevel.set_app_id(options.app_id);
+
+	// xdg-shell requires a commit without a buffer; the compositor answers with the initial
+	// configure, and only then may a buffer be attached.
+	self.surface.commit();
+}
+
+<* Releases every resource, including those of a partially opened window, and frees it. *>
+fn void Window.close(&self)
+{
+	if (self.frame_callback) self.frame_callback.destroy();
+	if (self.toplevel) self.toplevel.destroy();
+	if (self.xdg_surface) self.xdg_surface.destroy();
+	if (self.surface) self.surface.destroy();
+	self.buffers.free();
+	self.seat.free();
+	if (self.wm_base) self.wm_base.destroy();
+	if (self.shm) self.shm.destroy();
+	if (self.compositor) self.compositor.destroy();
+	if (self.registry) self.registry.destroy();
+	if (self.display)
+	{
+		wl::wl_display_flush(self.display);
+		wl::wl_display_disconnect(self.display);
+	}
+	mem::free(self);
+}
+
+<* Schedules a call to WindowHandler.draw() as soon as the compositor is ready for a frame. *>
+fn void Window.request_redraw(&self)
+{
+	self.dirty = true;
+}
+
+<* Makes run() return after the current batch of events. *>
+fn void Window.request_close(&self)
+{
+	self.closing = true;
+}
+
+<* Lets the compositor move the window. Only has an effect while a pointer button is held. *>
+fn void Window.begin_move(&self)
+{
+	if (self.seat.press_serial) self.toplevel.move(self.seat.handle, self.seat.press_serial);
+}
+
+<* Lets the compositor resize the window. Only has an effect while a pointer button is held. *>
+fn void Window.begin_resize(&self, ResizeEdge edge)
+{
+	if (!self.seat.press_serial) return;
+	uint native;
+	switch (edge)
+	{
+		case TOP:          native = wl::XDG_TOPLEVEL_RESIZE_EDGE_TOP;
+		case BOTTOM:       native = wl::XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM;
+		case LEFT:         native = wl::XDG_TOPLEVEL_RESIZE_EDGE_LEFT;
+		case RIGHT:        native = wl::XDG_TOPLEVEL_RESIZE_EDGE_RIGHT;
+		case TOP_LEFT:     native = wl::XDG_TOPLEVEL_RESIZE_EDGE_TOP_LEFT;
+		case TOP_RIGHT:    native = wl::XDG_TOPLEVEL_RESIZE_EDGE_TOP_RIGHT;
+		case BOTTOM_LEFT:  native = wl::XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_LEFT;
+		case BOTTOM_RIGHT: native = wl::XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_RIGHT;
+	}
+	self.toplevel.resize(self.seat.handle, self.seat.press_serial, native);
+}
+
+// ---- Event loop ----
+
+<* Processes events until the window is closed by the user, the application or an error. *>
+fn void? Window.run(&self)
+{
+	while (true)
+	{
+		if (wl::wl_display_dispatch_pending(self.display) < 0) return self.connection_error()~;
+		if (self.closing) return;
+		if (self.dirty && self.configured && !self.frame_callback) self.draw_frame()!;
+		self.callback_fresh = false;
+		self.wait_for_events()!;
+	}
+}
+
+<* Flushes requests and blocks until the socket has data, then moves it to the event queue. *>
+fn void? Window.wait_for_events(&self)
+{
+	// Fails when events are already queued: they have to be dispatched before sleeping.
+	if (wl::wl_display_prepare_read(self.display) != 0) return;
+
+	Posix_pollfd descriptor = { .fd = wl::wl_display_get_fd(self.display), .events = os::POLLIN };
+	if (wl::wl_display_flush(self.display) < 0)
+	{
+		if (libc::errno() != Errno.EAGAIN)
+		{
+			wl::wl_display_cancel_read(self.display);
+			return self.connection_error()~;
+		}
+		// The socket buffer is full: also wake up when the rest can be written.
+		descriptor.events |= os::POLLOUT;
+	}
+
+	CInt ready = os::poll(&descriptor, 1, -1);
+	if (ready < 0 && libc::errno() != Errno.EINTR)
+	{
+		log::error("poll failed: %s", (ZString)libc::strerror(libc::errno()));
+		wl::wl_display_cancel_read(self.display);
+		return CONNECTION_LOST~;
+	}
+	if (ready > 0 && descriptor.revents & ~os::POLLOUT)
+	{
+		if (wl::wl_display_read_events(self.display) < 0) return self.connection_error()~;
+	}
+	else
+	{
+		wl::wl_display_cancel_read(self.display);
+	}
+}
+
+fn void? Window.draw_frame(&self)
+{
+	ShmBuffer*? acquired = self.buffers.acquire(self.width * self.scale, self.height * self.scale);
+	if (catch err = acquired)
+	{
+		// `dirty` stays set: the release event wakes the loop and the frame is retried.
+		if (err == NO_FREE_BUFFER) return;
+		return err~;
+	}
+	ShmBuffer* buffer = acquired;
+
+	self.dirty = false;
+	Clock start = clock::now();
+	self.handler.draw(&buffer.view, { .width = self.width, .height = self.height, .scale = self.scale });
+	self.metrics.render_time.add((long)start.to_now());
+
+	self.frame_callback = self.surface.frame();
+	if (!self.frame_callback) return OBJECT_CREATION_FAILED~;
+	self.frame_callback.add_listener(&frame_listener, self);
+
+	self.surface.set_buffer_scale(self.scale);
+	self.surface.attach(buffer.handle, 0, 0);
+	self.surface.damage_buffer(0, 0, buffer.view.width, buffer.view.height);
+	self.surface.commit();
+
+	buffer.busy = true;
+	self.chained = self.callback_fresh;
+	self.metrics.frames_submitted++;
+}
+
+<* Logs why the connection failed. *>
+fn fault Window.connection_error(&self)
+{
+	CInt error = wl::wl_display_get_error(self.display);
+	if (error == EPROTO)
+	{
+		WlInterface* target;
+		uint id;
+		uint code = wl::wl_display_get_protocol_error(self.display, &target, &id);
+		log::error("protocol error %d on %s#%d", code, target ? target.name : (ZString)"unknown", id);
+	}
+	else
+	{
+		log::error("lost the connection to the compositor: %s", (ZString)libc::strerror(error));
+	}
+	return CONNECTION_LOST;
+}
+
+// ---- Registry ----
+
+WlRegistryListener registry_listener @private = { .global = &on_global, .global_remove = &on_global_remove };
+
+fn void on_global(void* data, WlRegistry* registry, uint name, ZString iface, uint version) @private
+{
+	Window* self = data;
+	switch (iface.str_view())
+	{
+		case "wl_compositor":
+			self.compositor_version = version;
+			if (self.compositor || version < COMPOSITOR_MIN_VERSION) return;
+			self.compositor = registry.bind(name, &wl::wl_compositor_interface, math::min(version, COMPOSITOR_MAX_VERSION));
+		case "wl_shm":
+			if (self.shm) return;
+			self.shm = registry.bind(name, &wl::wl_shm_interface, 1);
+			self.shm.add_listener(&shm_listener, self);
+		case "xdg_wm_base":
+			if (self.wm_base) return;
+			self.wm_base = registry.bind(name, &wl::xdg_wm_base_interface, math::min(version, WM_BASE_MAX_VERSION));
+			self.wm_base.add_listener(&wm_base_listener, self);
+		case "wl_seat":
+			if (self.seat.handle || version < SEAT_MIN_VERSION) return;
+			self.seat.global_name = name;
+			self.seat.handle = registry.bind(name, &wl::wl_seat_interface, math::min(version, SEAT_MAX_VERSION));
+			self.seat.handle.add_listener(&seat_listener, self);
+		default:
+			return;
+	}
+	log::debug("bound %s (compositor offers v%d)", iface, version);
+}
+
+fn void on_global_remove(void* data, WlRegistry* registry, uint name) @private
+{
+	Window* self = data;
+	if (self.seat.handle && self.seat.global_name == name) self.seat.free();
+}
+
+WlShmListener shm_listener @private = { .format = &on_shm_format };
+
+fn void on_shm_format(void* data, WlShm* shm, uint format) @private
+{
+	if (format == wl::WL_SHM_FORMAT_XRGB8888) ((Window*)data).has_xrgb8888 = true;
+}
+
+XdgWmBaseListener wm_base_listener @private = { .ping = &on_ping };
+
+fn void on_ping(void* data, XdgWmBase* wm_base, uint serial) @private => wm_base.pong(serial);
+
+// ---- Surface ----
+
+WlSurfaceListener surface_listener @private = {
+	.enter = &on_surface_enter,
+	.leave = &on_surface_leave,
+	.preferred_buffer_scale = &on_preferred_scale,
+	.preferred_buffer_transform = &on_preferred_transform,
+};
+
+fn void on_surface_enter(void* data, WlSurface* surface, WlOutput* output) @private {}
+fn void on_surface_leave(void* data, WlSurface* surface, WlOutput* output) @private {}
+fn void on_preferred_transform(void* data, WlSurface* surface, uint transform) @private {}
+
+<*
+ Sent since wl_surface v6. Older compositors never report a scale here; the window then stays
+ at scale 1, which the compositor upsamples.
+*>
+fn void on_preferred_scale(void* data, WlSurface* surface, int factor) @private
+{
+	Window* self = data;
+	if (factor < 1 || factor == self.scale) return;
+	log::debug("buffer scale %d -> %d", self.scale, factor);
+	self.scale = factor;
+	self.apply_size(self.width, self.height);
+	self.dirty = true;
+	self.update_cursor();
+}
+
+XdgSurfaceListener xdg_surface_listener @private = { .configure = &on_surface_configure };
+
+fn void on_surface_configure(void* data, XdgSurface* xdg_surface, uint serial) @private
+{
+	Window* self = data;
+	xdg_surface.ack_configure(serial);
+
+	// Zero means that the client decides: keep the current size.
+	int width = self.pending_width > 0 ? self.pending_width : self.width;
+	int height = self.pending_height > 0 ? self.pending_height : self.height;
+	if (self.apply_size(width, height) && self.configured) self.metrics.resizes++;
+	self.configured = true;
+	// The acknowledged state only takes effect with the next commit, so draw even if the size
+	// did not change.
+	self.dirty = true;
+}
+
+<* Sets the logical size, limited to what a framebuffer can hold. Returns whether it changed. *>
+fn bool Window.apply_size(&self, int width, int height)
+{
+	int limit = math::max(gfx::MAX_DIMENSION / self.scale, 1);
+	width = math::clamp(width, 1, limit);
+	height = math::clamp(height, 1, limit);
+	if (width == self.width && height == self.height) return false;
+	self.width = width;
+	self.height = height;
+	return true;
+}
+
+XdgToplevelListener toplevel_listener @private = {
+	.configure = &on_toplevel_configure,
+	.close = &on_toplevel_close,
+	.configure_bounds = &on_configure_bounds,
+	.wm_capabilities = &on_wm_capabilities,
+};
+
+fn void on_toplevel_configure(void* data, XdgToplevel* toplevel, int width, int height, WlArray* states) @private
+{
+	Window* self = data;
+	self.pending_width = width;
+	self.pending_height = height;
+}
+
+fn void on_toplevel_close(void* data, XdgToplevel* toplevel) @private
+{
+	((Window*)data).request_close();
+}
+
+<* Announces the usable area before the first configure: do not open larger than the screen. *>
+fn void on_configure_bounds(void* data, XdgToplevel* toplevel, int width, int height) @private
+{
+	Window* self = data;
+	if (self.configured || width <= 0 || height <= 0) return;
+	self.width = math::min(self.width, width);
+	self.height = math::min(self.height, height);
+}
+
+fn void on_wm_capabilities(void* data, XdgToplevel* toplevel, WlArray* capabilities) @private {}
+
+// ---- Frame pacing ----
+
+WlCallbackListener frame_listener @private = { .done = &on_frame_done };
+
+fn void on_frame_done(void* data, WlCallback* callback, uint time) @private
+{
+	Window* self = data;
+	callback.destroy();
+	self.frame_callback = null;
+
+	Clock now = clock::now();
+	if (self.chained) self.metrics.callback_interval.add((long)(now - self.last_callback));
+	self.last_callback = now;
+	self.callback_fresh = true;
+	self.metrics.frame_callbacks++;
+}
