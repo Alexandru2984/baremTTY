@@ -35,7 +35,7 @@ C3C_FLAGS := --threads 4
 
 vpath %.asm asm/x86_64 asm/x86_64/framebuffer tests/native
 
-.PHONY: all dev release test test-debug test-optimized test-wayland test-tmux bench bench-parser bench-build clean
+.PHONY: all dev release test test-debug test-optimized test-wayland test-tmux test-terminfo install-terminfo bench bench-parser bench-build clean
 
 all: dev
 
@@ -62,6 +62,14 @@ test-wayland: release
 test-tmux: prepare
 	$(C3C) build screen-dump $(C3C_FLAGS)
 	@printf '%s\n' 1 2 3 4 5 6 7 8 | xargs -P 4 -I % python3 tests/integration/compare_tmux.py $(BUILD)/test/screen-dump 100 %
+
+test-terminfo: prepare
+	$(C3C) build screen-dump $(C3C_FLAGS)
+	tests/integration/terminfo.sh $(BUILD)/test/screen-dump
+
+# For the current user only, no privileges are needed.
+install-terminfo:
+	tic -x -o $(HOME)/.terminfo terminfo/baremtty.terminfo
 
 # Run one after the other: they must not compete for memory bandwidth.
 bench: bench-build

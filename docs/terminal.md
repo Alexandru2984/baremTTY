@@ -1,0 +1,147 @@
+# Terminal protocols
+
+What programs can expect from baremTTY, how it answers their questions and what it does not do. The
+code is in `src/term`; `tests/unit/terminal_test.c3`, `protocol_test.c3` and `modern_keys_test.c3`
+test it, and `tests/integration/compare_tmux.py` compares the screens after random sequences with
+those of tmux.
+
+This is a list of what was implemented and tested. It is no claim of complete conformance to
+ECMA-48, xterm or any DEC terminal.
+
+## Identity
+
+| Question | Answer | Meaning |
+|---|---|---|
+| `CSI c` (DA1) | `CSI ? 62 ; 22 c` | a VT220 with colors; `; 52` is added if programs may write to the clipboard |
+| `CSI > c` (DA2) | `CSI > 1 ; 300 ; 0 c` | a VT220, and the version: 300 is 0.3.0 |
+| `CSI > q` (XTVERSION) | `DCS > \| baremTTY(0.3.0) ST` | name and version |
+| `TERM_PROGRAM`, `TERM_PROGRAM_VERSION` | `baremTTY` | the same in the environment |
+
+Until 0.2.0 the second answer was that of xterm 354, which was not true. Programs hardly use it.
+Known to us is Vim, which turns on the modern mouse protocol if the version is at least 277, the
+version of xterm that introduced it. The number of 0.3.0 happens to be larger.
+
+`TERM` is `xterm-256color`, because this entry exists everywhere, also on machines reached by SSH. It
+describes some things that baremTTY lacks, see [Terminfo](#terminfo), of which only blinking text is
+noticeable.
+
+## Control sequences
+
+- **Movement and tabs:** CUU, CUD, CUF, CUB, CNL, CPL, CHA, CUP, HVP, HPA, HPR, VPA, VPR, CHT, CBT, HTS,
+  TBC, IND, NEL, RI, DECSC, DECRC, SCOSC, SCORC
+- **Editing:** ED, EL, ECH, ICH, DCH, IL, DL, REP, SU, SD, DECSTBM, DECALN
+- **Modes:** IRM (4), LNM (20), and the private ones 1, 5, 6, 7, 25, 47, 1000, 1002, 1003, 1004, 1006,
+  1007, 1047, 1048, 1049, 2004 (bracketed paste), 2026 (synchronized output) and 2027 (clusters, see
+  [Unicode](unicode.md))
+- **Attributes (SGR):** bold, faint, italic, reverse, hidden, struck out; underlines in the styles
+  single, double, curly, dotted and dashed (`4:1` to `4:5`); 16, 256 and 24-bit colors with
+  semicolons or colons. The color of underlines (58) is read but not used.
+- **Strings (OSC):** 0 and 2 (title), 4, 10, 11, 12, 104, 110, 111, 112 (colors, also as questions), 8
+  (links), 52 (clipboard)
+- **Others:** DECSCUSR (shape of the cursor, always steady), DECSTR, RIS, DEC Special Graphics
+
+Everything else is recognized as a sequence and ignored. CAN and SUB cancel a sequence. Strings end
+with ST or, for OSC, with BEL. The parts of a sequence are bounded: 32 parameters up to 65535, 4096
+bytes in a string, or 1 MiB of decoded text for the clipboard. The control characters of 8 bits
+(C1) are not used, since they cannot be told apart from malformed UTF-8.
+
+## Questions
+
+| Question | Answer |
+|---|---|
+| `CSI 5 n`, `CSI 6 n`, `CSI ? 6 n` | status and position of the cursor |
+| `CSI ? n $ p`, `CSI n $ p` (DECRQM) | 1 set, 2 reset, 0 unknown, for all modes above |
+| `CSI 14 t` | size of the text area in pixels |
+| `CSI 16 t` | size of a cell in pixels |
+| `CSI 18 t` | size of the text area in cells |
+| `CSI ? u` | flags of the keyboard protocol |
+| `DCS $ q … ST` (DECRQSS) | for `m`, `r` and `SP q` |
+| `DCS + q … ST` (XTGETTCAP) | for `TN`, `Co`, `colors`, `RGB`, `Smulx`, `Ss` and `Se` |
+
+**Pixels are those of the framebuffer.** On an output with scale 2 a cell has twice as many as in the
+logical coordinates of the compositor. The window size of the pseudoterminal (`TIOCGWINSZ`) uses the
+same ones, so `rows × cell height` is always the height of the text area. The margins, the title bar
+and the scroll bar do not belong to it. Wayland does not tell a window its position or the size of
+the screen, so questions about them are not answered.
+
+## Keyboard
+
+By default keys are encoded like those of xterm. Programs can turn on the
+[keyboard protocol of kitty](https://sw.kovidgoyal.net/kitty/keyboard-protocol/). All five
+enhancements are implemented:
+
+| Flag | Effect |
+|--:|---|
+| 1 | Esc, combinations with Ctrl and Alt, and the keypad become unambiguous |
+| 2 | repetitions and releases are reported |
+| 4 | the shifted key and the key at the same place of a US keyboard are added |
+| 8 | keys that produce text are reported as keys too, and so are modifiers and locks |
+| 16 | the text is added to these reports |
+
+`CSI > flags u` saves the current flags and sets new ones, `CSI < n u` returns to saved ones, and
+`CSI = flags ; mode u` changes them. Both screens have their own, of which 16 are saved at most; then the
+oldest is forgotten. RIS and DECSTR reset them.
+
+Shift, Ctrl, Alt and Super are reported, and CapsLock and NumLock as far as the protocol demands it.
+Hyper and Meta are not. There is no support for dead keys, compose sequences and input methods, so
+flag 16 reports the text of single keys only. xterm's `modifyOtherKeys` is not supported.
+
+`tests/integration/compare_keys.py` types about 3000 combinations into baremTTY and kitty and compares
+the bytes. The intended differences are listed there; most are releases of Enter, Tab and Backspace
+together with modifiers, which the text of the protocol excludes and kitty reports.
+
+Keys that the terminal uses itself never reach the program, nor do their releases: Ctrl+Shift+C and V,
+Ctrl with +, - and 0, Shift+Insert, and Shift with Page Up, Page Down, Home and End while the normal
+screen is shown.
+
+## Links
+
+Text can belong to a link (OSC 8). Nothing shows this until Ctrl is held: then the link under the
+pointer is underlined and its complete address is shown in the last row. Ctrl and a click open it with
+`xdg-open`. The terminal **never** opens anything without such a click.
+
+- Only `http`, `https` and `mailto` are opened. A `file` address could start a program.
+- Addresses contain printable ASCII only, so no other characters can imitate a known name.
+- The address is passed as an argument, without a shell.
+- They have up to 2083 bytes, and up to 4096 different ones are kept. Those that no longer belong to any
+  text make room for new ones.
+- While a program uses the mouse, hold Shift as well.
+
+## Clipboard
+
+Programs can write to the clipboard with OSC 52, **if the user has allowed it** in the configuration.
+It is off by default: output can come from another machine, or from a file that somebody else has made,
+and what it puts into the clipboard may be pasted into a shell later. Programs can **never read** the
+clipboard. Questions for its contents are not answered, whatever the configuration says.
+
+Text has to be valid base64 and valid UTF-8 without NUL, and up to 1 MiB. Anything else changes
+nothing.
+
+Pasted text never contains control characters except for tabs and line breaks, so it cannot leave
+the bracketed paste mode.
+
+## Terminfo
+
+`terminfo/baremtty.terminfo` describes `xterm-baremtty`. It contains what baremTTY adds to
+`xterm-256color`: 24-bit color, styles for underlines, links and synchronized output. It leaves out what
+is missing: blinking, left and right margins, the title stack, printing and separate codes of the
+keypad.
+
+```sh
+make install-terminfo                                    # into ~/.terminfo, for the current user
+tic -x -o ~/.terminfo terminfo/baremtty.terminfo         # the same by hand
+TERM=xterm-baremtty nvim                                 # try it for one program
+```
+
+The entry is not the default, because a program that does not find it often does not start at all.
+
+**SSH** passes `TERM` on. With the default there is nothing to do. If you use `xterm-baremtty`, install the
+entry on the other machine too, which needs no privileges there:
+
+```sh
+infocmp -x xterm-baremtty | ssh HOST 'tic -x -o ~/.terminfo /dev/stdin'
+```
+
+or connect with `TERM=xterm-256color ssh HOST`.
+
+`make test-terminfo` compiles the entry and checks its strings.
