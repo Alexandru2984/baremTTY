@@ -193,20 +193,22 @@ fn void View.draw_row(&self, Framebuffer* target, Terminal* terminal, int row, C
 	Canvas canvas = { &strip, self.kernels };
 
 	sz y = row - terminal.view;
-	Cell[] cells = terminal.grid.line(y).cells;
+	Line* line = terminal.grid.line(y);
+	Cell[] cells = line.cells[:line.used];
 	bool has_cursor = cursor.visible && y == cursor.y;
 	bool block = has_cursor && cursor.focused && cursor.shape == BLOCK;
 	self.choose_colors(terminal, cells, terminal.grid.pushed + y);
+	bool wide_cursor = has_cursor && line.at(cursor.x).flags & term::WIDE;
 	if (block)
 	{
 		self.background[cursor.x] = cursor.color;
 		self.foreground[cursor.x] = terminal.palette.background;
-		if (cells[cursor.x].flags & term::WIDE) self.background[cursor.x + 1] = cursor.color;
+		if (wide_cursor) self.background[cursor.x + 1] = cursor.color;
 	}
 
 	int width = self.cell_width;
 	int height = self.cell_height;
-	int columns = (int)cells.len;
+	int columns = self.columns;
 	for (int x = 0; x < columns;)
 	{
 		uint color = self.background[x];
@@ -238,7 +240,7 @@ fn void View.draw_row(&self, Framebuffer* target, Terminal* terminal, int row, C
 	}
 	if (!has_cursor || block) return;
 
-	Rect box = { cursor.x * width, 0, cells[cursor.x].flags & term::WIDE ? 2 * width : width, height };
+	Rect box = { cursor.x * width, 0, wide_cursor ? 2 * width : width, height };
 	int thickness = math::max(self.scale * 2, height / 10);
 	switch
 	{
@@ -277,5 +279,10 @@ fn void View.choose_colors(&self, Terminal* terminal, Cell[] cells, sz number)
 		if (selected && terminal.is_selected(number, x)) background = SELECTION_COLOR;
 		self.foreground[x] = foreground;
 		self.background[x] = background;
+	}
+	for (int x = (int)cells.len; x < self.columns; x++)
+	{
+		self.foreground[x] = default_foreground;
+		self.background[x] = selected && terminal.is_selected(number, x) ? SELECTION_COLOR : default_background;
 	}
 }

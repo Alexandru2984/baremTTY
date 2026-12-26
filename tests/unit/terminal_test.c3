@@ -1,6 +1,6 @@
 module bt::tests::terminal @test;
 import std::core::test;
-import bt::term, bt::tests::screen, bt::tests::guarded;
+import bt::term @public, bt::tests::screen, bt::tests::guarded;
 
 fn void text_wraps_and_scrolls()
 {
@@ -406,6 +406,25 @@ fn void the_view_stays_on_old_lines()
 	test::eq(t.view, 0L);
 }
 
+fn void runs_of_plain_text_are_found()
+{
+	// Every byte at every position, with and without others after it.
+	char[24] data;
+	for (sz length = 0; length <= data.len; length++)
+	{
+		for (sz position = 0; position < length; position++)
+		{
+			for (int value = 0; value < 256; value++)
+			{
+				foreach (&c : data) *c = '~';
+				data[position] = (char)value;
+				bool plain = value >= ' ' && value <= '~';
+				test::eq(term::printable_length(data[:length]), plain ? length : position);
+			}
+		}
+	}
+}
+
 fn void random_input_keeps_the_state_valid()
 {
 	// Pieces of sequences are more likely to reach interesting states than random bytes.
@@ -414,6 +433,9 @@ fn void random_input_keeps_the_state_valid()
 		"A", "B", "C", "D", "H", "J", "K", "L", "M", "P", "S", "T", "X", "@", "b", "h", "l", "m", "r", "p", "d", "\t", "\n", "\r", "\b",
 		"\e[?1049h", "\e[?1049l", "\e[?6h", "\e[?7l", "\e[?7h", "\e[4h", "\e[2;5r", "\e[r", "\e7", "\e8", "\eM", "\eD", "\ec",
 		"世", "😀", "ż", "hello world", "x", "\xE4", "\xB8", "\x9B", "\x18", "\e(0", "\e[4l", "\e[38;5", "\e[3J", "\e[#8",
+		"0123456789abcdefghi", "abcdefg\x7F", "1234567\n89", "1234567é89", "\x7F", "\xC2", "\x80", "\xC2\x85", "\xC2\xA0", "e\xCC\x81",
+		"\xED\xA0\x80", "\xF4\x90\x80\x80", "\xE0\x80\xAF", "язык", "日本語", "\e(B", "\e[1;31m", "\e[48;2;1;2;3m", "\e[4:3m", "\e[m", "\e[1\nm",
+		"\e[1;2;3;4;5;6;7;8;9;1;2;3;4;5;6;7;8;9;1;2;3;4;5;6;7;8;9;1;2;3;4;5;6;7;8;9m",
 	};
 	Random random = { 42 };
 	for (int run = 0; run < 150; run++)
@@ -446,7 +468,10 @@ fn void random_input_keeps_the_state_valid()
 		String left = screen::text(&t, -t.grid.history);
 		String right = screen::text(&whole, -whole.grid.history);
 		test::eq(left, right);
+		screen::expect_same_cells(&t, &whole);
 		test::eq(t.cursor.x, whole.cursor.x);
+		test::eq(t.cursor.y, whole.cursor.y);
+		assert(screen::same_cell(t.cursor.pen, whole.cursor.pen), "different attributes in run %d", run);
 		test::eq(t.reply.str_view(), whole.reply.str_view());
 		left.free(mem);
 		right.free(mem);

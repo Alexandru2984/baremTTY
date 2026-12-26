@@ -97,9 +97,8 @@ fn uint Terminal.character_at(&self, Point point)
 {
 	Line* line = self.find_line(point.line);
 	if (!line) return 0;
-	Cell* cell = &line.cells[point.x];
-	if (cell.flags & WIDE_TAIL && point.x) cell--;
-	return cell.codepoint;
+	if (line.at(point.x).flags & WIDE_TAIL && point.x) point.x--;
+	return line.at(point.x).codepoint;
 }
 
 <* Characters that end a word. The others include those common in paths and addresses. *>
@@ -181,7 +180,7 @@ fn int Terminal.distance_from_cursor(&self, Point target)
 	int length = self.find_line(target.line).length();
 	if (target.line == cursor.line) length = math::max(length, cursor.x);
 	if (target.x > length) target.x = length;
-	if (target.x < self.columns && self.find_line(target.line).cells[target.x].flags & WIDE_TAIL) target.x--;
+	if (target.x < self.columns && self.find_line(target.line).at(target.x).flags & WIDE_TAIL) target.x--;
 
 	bool backwards = target.before(cursor);
 	Point from = backwards ? target : cursor;
@@ -195,7 +194,7 @@ fn int Terminal.distance_from_cursor(&self, Point target)
 			from = { from.line + 1, 0 };
 			continue;
 		}
-		if (!(line.cells[from.x].flags & (WIDE_TAIL | FILLER))) count++;
+		if (!(line.at(from.x).flags & (WIDE_TAIL | FILLER))) count++;
 		from.x++;
 	}
 	return backwards ? -count : count;
@@ -205,7 +204,7 @@ fn void append_cells(DString* out, Line* line, int from, int to) @private
 {
 	for (int x = from; x < to; x++)
 	{
-		Cell* cell = &line.cells[x];
+		Cell cell = line.at(x);
 		if (cell.flags & (WIDE_TAIL | FILLER)) continue;
 		out.append_char32(cell.codepoint ?: ' ');
 	}

@@ -39,6 +39,11 @@ $assert Cell::size == 16;
 struct Line
 {
 	Cell[] cells;
+	<*
+	 Cells from here on are blank, whatever is in the memory. Most lines are short, and this saves
+	 reading and clearing the rest of them. Use at() to read cells that may be beyond.
+	*>
+	int used;
 	<* The text continues in the next line without a line break. *>
 	bool wrapped;
 }
@@ -106,9 +111,36 @@ fn void Grid.clear_line(&self, sz y, Cell blank)
 	{
 		if (line.cells.len) mem::free(line.cells);
 		line.cells = mem::alloc_array(Cell, self.columns);
+		line.used = 0;
 	}
-	foreach (&cell : line.cells) *cell = blank;
+	line.fill(0, self.columns, blank);
 	line.wrapped = false;
+}
+
+fn Cell Line.at(&self, int x) @inline => x < self.used ? self.cells[x] : {};
+
+<* Has to be called before the cells from `from` up to but excluding `to` are written. *>
+fn void Line.reserve(&self, int from, int to) @inline
+{
+	for (int x = self.used; x < from; x++) self.cells[x] = {};
+	if (to > self.used) self.used = to;
+}
+
+<* Sets the cells from `from` up to but excluding `to`. *>
+fn void Line.fill(&self, int from, int to, Cell cell)
+{
+	if (cell.codepoint || cell.background || cell.flags || cell.foreground)
+	{
+		self.reserve(from, to);
+		for (int x = from; x < to; x++) self.cells[x] = cell;
+		return;
+	}
+	if (to >= self.used)
+	{
+		self.used = math::min(self.used, from);
+		return;
+	}
+	for (int x = from; x < to; x++) self.cells[x] = {};
 }
 
 <* Moves the whole screen up by a row, into the history if there is one. *>
@@ -171,7 +203,7 @@ fn bool Cell.is_blank(&self) => !self.codepoint && !self.background && !(self.fl
 <* Number of cells up to the last one that is not blank. *>
 fn int Line.length(&self)
 {
-	sz length = self.cells.len;
+	sz length = self.used;
 	while (length > 0 && self.cells[length - 1].is_blank()) length--;
 	return (int)length;
 }
@@ -200,7 +232,7 @@ fn void Reflow.begin_row(&self)
 
 fn void Reflow.end_row(&self, bool wrapped)
 {
-	for (int x = self.filled; x < self.next.columns; x++) self.line.cells[x] = {};
+	self.line.used = self.filled;
 	self.line.wrapped = wrapped;
 	self.written++;
 }
@@ -259,7 +291,7 @@ fn void Grid.resize(&self, int columns, int rows, Position* cursor)
 				cursor_row = flow.written;
 				cursor_x = cursor.x;
 			}
-			flow.filled = columns;
+			flow.filled = line.used;
 			flow.end_row(line.wrapped);
 			continue;
 		}
@@ -274,7 +306,7 @@ fn void Grid.resize(&self, int columns, int rows, Position* cursor)
 				cursor_row = flow.filled == columns ? flow.written + 1 : flow.written;
 				cursor_x = flow.filled == columns ? 0 : flow.filled;
 			}
-			flow.add(line.cells[x]);
+			flow.add(line.at(x));
 		}
 		if (has_cursor && cursor.x >= length)
 		{
@@ -313,9 +345,11 @@ fn void Grid.crop(&self, int columns, int rows)
 	for (int y = 0; y < math::min(rows, self.rows); y++)
 	{
 		int count = math::min(columns, self.columns);
-		next.line(y).cells[:count] = self.line(y).cells[:count];
-		Cell* end = &next.line(y).cells[count - 1];
-		if (end.flags & WIDE) *end = {};
+		Line* source = self.line(y);
+		Line* target = next.line(y);
+		target.used = math::min(count, source.used);
+		target.cells[:target.used] = source.cells[:target.used];
+		if (target.at(count - 1).flags & WIDE) target.cells[count - 1] = {};
 	}
 	self.free();
 	*self = next;

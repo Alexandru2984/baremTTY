@@ -79,7 +79,7 @@ fn void Terminal.alignment_test(&self)
 	self.move_to(0, 0);
 	for (int y = 0; y < self.rows; y++)
 	{
-		foreach (&cell : self.grid.line(y).cells) *cell = { .codepoint = 'E' };
+		self.grid.line(y).fill(0, self.columns, { .codepoint = 'E' });
 		self.touch(y);
 	}
 }

@@ -217,8 +217,8 @@ fn Cell Terminal.blank(&self) @inline => { .background = self.cursor.pen.backgro
 <* Overwriting one half of a wide character removes the other one as well. *>
 fn void Terminal.split_wide(&self, Line* line, int from, int to) @inline
 {
-	if (line.cells[from].flags & WIDE_TAIL && from > 0) line.cells[from - 1] = {};
-	if (to < self.columns && line.cells[to].flags & WIDE_TAIL) line.cells[to] = {};
+	if (from < line.used && line.cells[from].flags & WIDE_TAIL && from > 0) line.cells[from - 1] = {};
+	if (to < line.used && line.cells[to].flags & WIDE_TAIL) line.cells[to] = {};
 }
 
 fn void Terminal.wrap(&self) @inline
@@ -228,15 +228,36 @@ fn void Terminal.wrap(&self) @inline
 	self.linefeed();
 }
 
+<*
+ Prints the plain text at the start of `data` and returns its length. Stops at control characters
+ and at anything unusual, such as malformed or incomplete characters, which step() takes care of.
+*>
+fn sz Terminal.print_text(&self, char[] data)
+{
+	Cursor* cursor = &self.cursor;
+	if (self.modes.insert || self.modes.no_autowrap || cursor.graphics[cursor.charset]) return 0;
+	sz position;
+	while (position < data.len)
+	{
+		sz length = printable_length(data[position..]);
+		if (length)
+		{
+			self.print_ascii(data[position:length]);
+		}
+		else
+		{
+			length = self.print_multibyte(data[position..]);
+			if (!length) break;
+		}
+		position += length;
+	}
+	return position;
+}
+
 <* Prints characters from ' ' to '~'. *>
 fn void Terminal.print_ascii(&self, char[] text)
 {
 	Cursor* cursor = &self.cursor;
-	if (self.modes.insert || self.modes.no_autowrap || cursor.graphics[cursor.charset])
-	{
-		foreach (c : text) self.print(c);
-		return;
-	}
 	self.last_printed = text[text.len - 1];
 	while (text.len)
 	{
@@ -244,6 +265,7 @@ fn void Terminal.print_ascii(&self, char[] text)
 		int count = (int)math::min(text.len, (sz)(self.columns - cursor.x));
 		Line* line = self.grid.line(cursor.y);
 		self.split_wide(line, cursor.x, cursor.x + count);
+		line.reserve(cursor.x, cursor.x + count);
 		Cell cell = cursor.pen;
 		Cell* target = &line.cells[cursor.x];
 		char* source = text.ptr;
@@ -261,6 +283,68 @@ fn void Terminal.print_ascii(&self, char[] text)
 		}
 		text = text[count..];
 	}
+}
+
+<* Prints characters of more than one byte, up to the first other one or the end of the row. *>
+fn sz Terminal.print_multibyte(&self, char[] data)
+{
+	Cursor* cursor = &self.cursor;
+	uint codepoint;
+	int size = decode(data, &codepoint);
+	if (!size) return 0;
+	if (cursor.wrap_pending)
+	{
+		if (!char_width(codepoint)) return size;
+		self.wrap();
+	}
+	int columns = self.columns;
+	int x = cursor.x;
+	Line* line = self.grid.line(cursor.y);
+	Cell* cells = line.cells.ptr;
+	Cell pen = cursor.pen;
+	sz position;
+	uint printed;
+	self.touch(cursor.y);
+	do
+	{
+		int width = char_width(codepoint);
+		if (width)
+		{
+			if (x + width > columns) break;
+			self.split_wide(line, x, x + width);
+			line.reserve(x, x + width);
+			pen.codepoint = codepoint;
+			cells[x] = pen;
+			if (width == 2)
+			{
+				cells[x].flags |= WIDE;
+				pen.codepoint = 0;
+				cells[x + 1] = pen;
+				cells[x + 1].flags |= WIDE_TAIL;
+			}
+			x += width;
+			printed = codepoint;
+		}
+		position += size;
+		if (x == columns) break;
+		size = decode(data[position..], &codepoint);
+	}
+	while (size);
+
+	if (printed) self.last_printed = printed;
+	cursor.x = x;
+	if (x == columns)
+	{
+		cursor.x--;
+		cursor.wrap_pending = true;
+	}
+	if (!position)
+	{
+		// A wide character that does not fit into the last column.
+		self.print(codepoint);
+		return size;
+	}
+	return position;
 }
 
 fn void Terminal.print(&self, uint codepoint)
@@ -283,7 +367,7 @@ fn void Terminal.print(&self, uint codepoint)
 		else
 		{
 			self.split_wide(self.grid.line(cursor.y), cursor.x, self.columns);
-			self.grid.line(cursor.y).cells[cursor.x] = { .background = cursor.pen.background, .flags = FILLER };
+			self.grid.line(cursor.y).fill(cursor.x, self.columns, { .background = cursor.pen.background, .flags = FILLER });
 			self.touch(cursor.y);
 			self.wrap();
 		}
@@ -292,6 +376,7 @@ fn void Terminal.print(&self, uint codepoint)
 
 	Line* line = self.grid.line(cursor.y);
 	self.split_wide(line, cursor.x, cursor.x + width);
+	line.reserve(cursor.x, cursor.x + width);
 	Cell cell = cursor.pen;
 	cell.codepoint = codepoint;
 	if (width == 2)
@@ -400,8 +485,7 @@ fn void Terminal.erase_cells(&self, int y, int from, int to)
 fn void Terminal.fill_blank(&self, int y, int from, int to)
 {
 	Line* line = self.grid.line(y);
-	Cell blank = self.blank();
-	foreach (&cell : line.cells[from : to - from]) *cell = blank;
+	line.fill(from, to, self.blank());
 	if (to == self.columns) line.wrapped = false;
 	self.touch(y);
 }
@@ -422,8 +506,12 @@ fn void Terminal.insert_cells(&self, int count)
 	Line* line = self.grid.line(self.cursor.y);
 	count = math::min(count, self.columns - x);
 	self.split_wide(line, x, x);
-	for (int i = self.columns - 1; i >= x + count; i--) line.cells[i] = line.cells[i - count];
-	if (line.cells[self.columns - 1].flags & WIDE) line.cells[self.columns - 1] = {};
+	if (line.used > x)
+	{
+		line.reserve(x, math::min(line.used + count, self.columns));
+		for (int i = line.used - 1; i >= x + count; i--) line.cells[i] = line.cells[i - count];
+		if (line.at(self.columns - 1).flags & WIDE) line.cells[self.columns - 1] = {};
+	}
 	self.fill_blank(self.cursor.y, x, x + count);
 	self.cursor.wrap_pending = false;
 }
@@ -435,7 +523,11 @@ fn void Terminal.delete_cells(&self, int count)
 	Line* line = self.grid.line(self.cursor.y);
 	count = math::min(count, self.columns - x);
 	self.split_wide(line, x, x + count);
-	for (int i = x; i < self.columns - count; i++) line.cells[i] = line.cells[i + count];
+	if (line.used > x)
+	{
+		for (int i = x; i < line.used - count; i++) line.cells[i] = line.cells[i + count];
+		line.used = math::max(line.used - count, x);
+	}
 	self.fill_blank(self.cursor.y, self.columns - count, self.columns);
 	self.cursor.wrap_pending = false;
 }

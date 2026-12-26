@@ -36,6 +36,24 @@ fn void expect(Terminal* terminal, String expected, sz from = 0, String file = $
 	assert(actual == expected, "%s:%d: screen is '%s' instead of '%s'", file, line, actual, expected);
 }
 
+fn bool same_cell(Cell a, Cell b)
+{
+	return a.codepoint == b.codepoint && a.foreground == b.foreground && a.background == b.background && a.flags == b.flags;
+}
+
+<* Compares characters, colors and styles, including the history. *>
+fn void expect_same_cells(Terminal* left, Terminal* right)
+{
+	assert(left.grid.history == right.grid.history, "%d and %d lines of history", left.grid.history, right.grid.history);
+	for (sz y = -left.grid.history; y < left.rows; y++)
+	{
+		Line* a = left.grid.line(y);
+		Line* b = right.grid.line(y);
+		assert(a.wrapped == b.wrapped, "row %d is wrapped only once", y);
+		for (int x = 0; x < left.columns; x++) assert(same_cell(a.at(x), b.at(x)), "different cells at %d,%d", x, y);
+	}
+}
+
 <* Structural properties that have to hold after any input. *>
 fn void check_invariants(Terminal* terminal)
 {
@@ -48,9 +66,11 @@ fn void check_invariants(Terminal* terminal)
 	{
 		Line* line = terminal.grid.line(y);
 		assert(line.cells.len == terminal.columns, "row %d has %d cells", y, line.cells.len);
-		foreach (x, &cell : line.cells)
+		assert(line.used >= 0 && line.used <= terminal.columns, "%d used cells", line.used);
+		for (int x = 0; x < terminal.columns; x++)
 		{
-			bool tail_follows = x + 1 < line.cells.len && line.cells[x + 1].flags & term::WIDE_TAIL != 0;
+			Cell cell = line.at(x);
+			bool tail_follows = x + 1 < terminal.columns && line.at(x + 1).flags & term::WIDE_TAIL != 0;
 			bool wide = cell.flags & term::WIDE != 0;
 			assert(wide == tail_follows, "half of a wide character at %d,%d", x, y);
 		}

@@ -207,7 +207,7 @@ fn void TerminalApp.find_changes(&self)
 		.shape = terminal.cursor_shape,
 		.color = terminal.palette.cursor,
 	};
-	if (cursor.x > 0 && terminal.grid.line(cursor.y).cells[cursor.x].flags & term::WIDE_TAIL) cursor.x--;
+	if (cursor.x > 0 && terminal.grid.line(cursor.y).at(cursor.x).flags & term::WIDE_TAIL) cursor.x--;
 	if (cursor != self.cursor)
 	{
 		terminal.refresh_row(self.cursor.y);
@@ -248,7 +248,8 @@ fn void TerminalApp.descriptor_ready(&self, CInt descriptor) @dynamic
 fn void TerminalApp.read_output(&self)
 {
 	Terminal* terminal = &self.terminal;
-	char[16384] buffer;
+	// As much as the kernel queues, so that the program can go on writing during feed().
+	char[65536] buffer @noinit;
 	Clock start = clock::now();
 	bool changed;
 	do

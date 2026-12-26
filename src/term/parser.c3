@@ -63,26 +63,132 @@ fn void Terminal.feed(&self, char[] data)
 	for (sz i = 0; i < data.len;)
 	{
 		char c = data[i];
-		if (parser.state == GROUND && !parser.missing && c >= 0x20 && c < 0x7F)
+		// Shortcuts for what most output consists of. Everything also works without them.
+		if (parser.state == GROUND && !parser.missing)
 		{
-			sz length = printable_length(data[i..]);
-			self.print_ascii(data[i:length]);
-			i += length;
-			continue;
+			sz length;
+			switch
+			{
+				case c >= 0x20:
+					length = self.print_text(data[i..]);
+				case c == 0x1B:
+					length = self.whole_csi(data[i..]);
+				case c == '\n' || c == '\r':
+					self.control(c);
+					length = 1;
+			}
+			if (length)
+			{
+				i += length;
+				continue;
+			}
 		}
 		self.step(c);
 		i++;
 	}
 }
 
+<*
+ Handles a control sequence that is complete and has neither intermediate nor control characters in
+ it. Returns its length, or 0 without having changed anything but the parameters.
+*>
+fn sz Terminal.whole_csi(&self, char[] data)
+{
+	Parser* parser = &self.parser;
+	if (data.len < 3 || data[1] != '[') return 0;
+	sz position = 2;
+	char prefix;
+	if (data[2] >= '<' && data[2] <= '?')
+	{
+		prefix = data[2];
+		position++;
+	}
+	int count;
+	uint present;
+	uint joined;
+	int value;
+	while (position < data.len)
+	{
+		char c = data[position++];
+		uint digit = (uint)c - '0';
+		if (digit < 10)
+		{
+			value = math::min(value * 10 + (int)digit, MAX_PARAMETER);
+			present |= 1u << count;
+			continue;
+		}
+		parser.parameters[count] = value;
+		if (c == ';' || c == ':')
+		{
+			if (++count == MAX_PARAMETERS) return 0;
+			if (c == ':') joined |= 1u << count;
+			value = 0;
+			continue;
+		}
+		if (c < 0x40 || c >= 0x7F) return 0;
+		parser.count = count;
+		parser.present = present;
+		parser.joined = joined;
+		parser.prefix = prefix;
+		parser.intermediate = 0;
+		self.finish_csi(c);
+		return position;
+	}
+	return 0;
+}
+
 <* Number of bytes from ' ' to '~' at the start of `data`. *>
 fn sz printable_length(char[] data) @private
 {
-	foreach (i, c : data)
+	const ulong ONES = 0x0101010101010101;
+	const ulong HIGH = 0x80 * ONES;
+	sz length;
+	while (length + 8 <= data.len)
 	{
-		if (c < 0x20 || c >= 0x7F) return i;
+		ulong chunk = mem::load((ulong*)&data[length], $align: 1);
+		// The high bits of bytes below ' ', of DEL and of those above. Borrows and carries can only
+		// falsify the bytes after the first one found.
+		ulong other = ((chunk - ' ' * ONES) | (chunk + ONES) | chunk) & HIGH;
+		if (other) return length + (sz)other.ctz() / 8;
+		length += 8;
 	}
-	return data.len;
+	while (length < data.len && data[length] >= ' ' && data[length] <= '~') length++;
+	return length;
+}
+
+<*
+ Decodes a character of more than one byte. Returns its size, or 0 if it is malformed, cut off or
+ one of the control characters U+0080 to U+009F.
+*>
+fn int decode(char[] data, uint* codepoint) @private @inline
+{
+	if (data.len < 2) return 0;
+	uint first = data[0];
+	uint second = data[1];
+	if (second & 0xC0 != 0x80) return 0;
+	uint value;
+	switch
+	{
+		case first < 0xC2:
+			return 0;
+		case first < 0xE0:
+			value = (first & 0x1F) << 6 | (second & 0x3F);
+			if (value < 0xA0) return 0;
+			*codepoint = value;
+			return 2;
+		case first < 0xF0:
+			if (data.len < 3 || data[2] & 0xC0 != 0x80) return 0;
+			value = (first & 0x0F) << 12 | (second & 0x3F) << 6 | (data[2] & 0x3F);
+			if (value < 0x800 || (value >= 0xD800 && value < 0xE000)) return 0;
+			*codepoint = value;
+			return 3;
+		default:
+			if (first > 0xF4 || data.len < 4 || data[2] & 0xC0 != 0x80 || data[3] & 0xC0 != 0x80) return 0;
+			value = (first & 0x07) << 18 | (second & 0x3F) << 12 | ((uint)data[2] & 0x3F) << 6 | (data[3] & 0x3F);
+			if (value < 0x10000 || value > 0x10FFFF) return 0;
+			*codepoint = value;
+			return 4;
+	}
 }
 
 fn void Terminal.step(&self, char c)

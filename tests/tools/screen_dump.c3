@@ -21,8 +21,9 @@ fn int main(String[] args)
 	}
 	for (int y = 0; y < terminal.rows; y++)
 	{
-		foreach (&cell : terminal.grid.line(y).cells)
+		for (int x = 0; x < terminal.columns; x++)
 		{
+			Cell cell = terminal.grid.line(y).at(x);
 			if (cell.flags & (term::WIDE_TAIL | term::FILLER)) continue;
 			io::printf("%c", cell.codepoint ?: (uint)' ');
 		}
