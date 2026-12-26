@@ -80,7 +80,7 @@ def run(command, flags, directory):
     runtime = directory / "runtime"
     runtime.mkdir(mode=0o700, parents=True)
     environment = {k: os.environ[k] for k in ("PATH", "LANG") if k in os.environ}
-    environment |= {"HOME": str(directory), "XDG_RUNTIME_DIR": str(runtime), "WLR_BACKENDS": "headless", "WLR_LIBINPUT_NO_DEVICES": "1",
+    environment |= {"HOME": str(directory), "XDG_RUNTIME_DIR": str(runtime), "XDG_CONFIG_HOME": str(directory / "config"), "WLR_BACKENDS": "headless", "WLR_LIBINPUT_NO_DEVICES": "1",
                     "WLR_RENDERER": "pixman", "DBUS_SESSION_BUS_ADDRESS": "disabled:", "LIBGL_ALWAYS_SOFTWARE": "1", "GSK_RENDERER": "cairo"}
     sway = subprocess.Popen(["sway", "-c", str(here / "sway.conf")], env=environment, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     terminal = keyboard = None

@@ -20,11 +20,11 @@ endif
 
 WAYLAND_XML   := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-client)/wayland.xml
 PROTOCOLS     := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)
-XDG_SHELL_XML := $(PROTOCOLS)/stable/xdg-shell/xdg-shell.xml
-DECORATION_XML := $(PROTOCOLS)/unstable/xdg-decoration/xdg-decoration-unstable-v1.xml
 
-BINDINGS := $(GENERATED)/wayland.c3 $(GENERATED)/xdg_shell.c3 $(GENERATED)/xdg-shell-protocol.c \
-            $(GENERATED)/xdg_decoration.c3 $(GENERATED)/xdg-decoration-protocol.c
+# Extensions, by the names of their files. libwayland itself has the interfaces of the core.
+EXTENSIONS := xdg-shell xdg-decoration-unstable-v1 viewporter fractional-scale-v1 presentation-time \
+              primary-selection-unstable-v1
+BINDINGS := $(GENERATED)/wayland.c3 $(foreach name,$(EXTENSIONS),$(GENERATED)/$(name).c3 $(GENERATED)/$(name)-protocol.c)
 
 ASM_OBJECTS  := $(NATIVE)/cpu_features.o $(NATIVE)/fill_rect.o $(NATIVE)/blend_rect.o
 TEST_OBJECTS := $(NATIVE)/abi_probe.o $(NATIVE)/abi_layout.o
@@ -35,7 +35,7 @@ C3C_FLAGS := --threads 4
 
 vpath %.asm asm/x86_64 asm/x86_64/framebuffer tests/native
 
-.PHONY: all dev release test test-debug test-optimized test-wayland test-tmux test-terminfo install-terminfo bench bench-parser bench-build clean
+.PHONY: all dev release test test-debug test-optimized test-wayland test-tmux test-terminfo install uninstall install-terminfo bench bench-parser bench-build clean
 
 all: dev
 
@@ -67,7 +67,20 @@ test-terminfo: prepare
 	$(C3C) build screen-dump $(C3C_FLAGS)
 	tests/integration/terminfo.sh $(BUILD)/test/screen-dump
 
-# For the current user only, no privileges are needed.
+# For the current user by default, so no privileges are needed. The program is renamed into place:
+# windows that are open keep the old one.
+PREFIX  ?= $(HOME)/.local
+DESTDIR ?=
+install: release
+	install -Dm755 $(BUILD)/release/baremtty $(DESTDIR)$(PREFIX)/bin/.baremtty.new
+	mv -f $(DESTDIR)$(PREFIX)/bin/.baremtty.new $(DESTDIR)$(PREFIX)/bin/baremtty
+	install -Dm644 data/baremtty.desktop $(DESTDIR)$(PREFIX)/share/applications/baremtty.desktop
+	install -Dm644 data/baremtty.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/baremtty.svg
+
+uninstall:
+	rm -f $(DESTDIR)$(PREFIX)/bin/baremtty $(DESTDIR)$(PREFIX)/share/applications/baremtty.desktop \
+		$(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/baremtty.svg
+
 install-terminfo:
 	tic -x -o $(HOME)/.terminfo terminfo/baremtty.terminfo
 
@@ -111,18 +124,13 @@ $(GENERATED)/wayland.c3: $(WAYLAND_XML) $(TOOLS)/wayland_bindings
 	@mkdir -p $(GENERATED)
 	$(TOOLS)/wayland_bindings $< $@
 
-$(GENERATED)/xdg_shell.c3: $(XDG_SHELL_XML) $(TOOLS)/wayland_bindings
+vpath %.xml $(addprefix $(PROTOCOLS)/,stable/xdg-shell stable/viewporter stable/presentation-time \
+	staging/fractional-scale unstable/xdg-decoration unstable/primary-selection)
+
+$(GENERATED)/%.c3: %.xml $(TOOLS)/wayland_bindings
 	@mkdir -p $(GENERATED)
 	$(TOOLS)/wayland_bindings $< $@
 
-$(GENERATED)/xdg-shell-protocol.c: $(XDG_SHELL_XML)
-	@mkdir -p $(GENERATED)
-	$(WAYLAND_SCANNER) private-code $< $@
-
-$(GENERATED)/xdg_decoration.c3: $(DECORATION_XML) $(TOOLS)/wayland_bindings
-	@mkdir -p $(GENERATED)
-	$(TOOLS)/wayland_bindings $< $@
-
-$(GENERATED)/xdg-decoration-protocol.c: $(DECORATION_XML)
+$(GENERATED)/%-protocol.c: %.xml
 	@mkdir -p $(GENERATED)
 	$(WAYLAND_SCANNER) private-code $< $@

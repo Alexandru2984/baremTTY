@@ -1,0 +1,53 @@
+# Settings of baremTTY with their default values. Copy what you want to change to
+# ~/.config/baremtty/config.toml. docs/configuration.md explains them.
+
+[font]
+family = "monospace"      # a family known to Fontconfig; "monospace" is the one chosen by the system
+size = 15                 # in logical pixels, 6 to 72
+fallback = []             # families to try first for characters that the font lacks
+ligatures = false         # join operators like -> and !=, if the font can do that
+color_emoji = true
+
+[colors]
+foreground = "#d7dee8"
+background = "#10141a"
+cursor = "#4fc3f7"
+selection = "#2f4c6e"
+# black, red, green, yellow, blue, magenta, cyan, white, and then the bright ones
+palette = [
+    "#262d38", "#e5626b", "#81c784", "#ffd54f", "#5ca8f5", "#c583db", "#4dc4cf", "#c9d1dc",
+    "#5c6a7e", "#ff8a8f", "#a5e0a8", "#ffe57f", "#8cc6ff", "#dfa6ee", "#84dfe8", "#f4f7fb",
+]
+
+[cursor]
+style = "block"           # block, underline or bar
+blink = false
+
+[scrollback]
+lines = 10_000            # 0 to 1000000
+
+[window]
+padding = 8               # around the text, in logical pixels, 0 to 100
+columns = 100
+rows = 30
+
+[shell]
+# program = "/bin/bash"   # the shell of the user if it is missing
+arguments = []
+term = "xterm-256color"
+
+[unicode]
+ambiguous_width = "narrow"   # or wide, for East Asian characters like these: ○ ※ α
+
+[security]
+clipboard_write = false   # let programs put text into the clipboard (OSC 52)
+open_links = true         # Ctrl and a click open a link
+
+[renderer]
+backend = "software"
+cpu_path = "auto"         # auto, c3, sse2 or avx2
+frame_limit = 0           # frames per second; 0 for as many as the screen shows
+
+[diagnostics]
+enabled = false           # log debug messages and print a summary at the end
+# frame_log = "/path/to/frames.csv"

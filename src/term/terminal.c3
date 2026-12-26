@@ -50,6 +50,8 @@ struct Modes
 	bool reverse_screen;
 	bool no_autowrap;
 	bool hide_cursor;
+	<* The cursor blinks, whatever DECSCUSR says. *>
+	bool blink_cursor;
 	bool insert;
 	bool newline;
 	bool bracketed_paste;
@@ -76,8 +78,18 @@ struct LastCell
 	Segmenter segmenter;
 }
 
+<* What the user has chosen, for the start and for resets. *>
+struct Defaults
+{
+	Palette palette;
+	CursorShape cursor_shape;
+	bool cursor_blink;
+}
+
 struct Terminal
 {
+	<* Changes take effect with the next reset, or with use_defaults(). *>
+	Defaults defaults;
 	int columns;
 	int rows;
 	Grid primary;
@@ -89,6 +101,7 @@ struct Terminal
 	<* Saved by DECSC, separately for both screens. *>
 	Cursor[2] saved;
 	CursorShape cursor_shape;
+	bool cursor_blink;
 	<* Scrolling region, both included. *>
 	int top;
 	int bottom;
@@ -147,9 +160,23 @@ fn void Terminal.init(&self, int columns, int rows, sz history)
 	self.tabs = mem::new_array(bool, columns);
 	self.reset_tabs();
 	self.row_changed = mem::new_array(ulong, rows);
-	self.palette.reset();
+	self.use_defaults({ .palette = initial_palette() });
 	self.reply.init(mem);
 	self.clipboard.init(mem);
+}
+
+fn void Terminal.use_defaults(&self, Defaults defaults)
+{
+	self.defaults = defaults;
+	self.palette = defaults.palette;
+	self.reset_cursor();
+	self.touch_all();
+}
+
+fn void Terminal.reset_cursor(&self)
+{
+	self.cursor_shape = self.defaults.cursor_shape;
+	self.cursor_blink = self.defaults.cursor_blink;
 }
 
 fn void Terminal.free(&self)
@@ -220,11 +247,11 @@ fn void Terminal.reset(&self)
 	self.keys = {};
 	self.last = {};
 	self.last_printed = 0;
-	self.cursor_shape = BLOCK;
+	self.reset_cursor();
 	self.top = 0;
 	self.bottom = self.rows - 1;
 	self.reset_tabs();
-	self.palette.reset();
+	self.palette = self.defaults.palette;
 	self.erase_rows(0, self.rows - 1);
 }
 

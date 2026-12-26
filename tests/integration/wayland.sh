@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell sets_size draws_cells sends_keys sends_modern_keys opens_links guards_clipboard copies pastes_text scrolls_back moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell sets_size draws_cells sends_keys sends_modern_keys opens_links guards_clipboard reads_settings selects_primary scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text scrolls_back moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -42,6 +42,7 @@ wait_for() {
 start_sway() {
     export XDG_RUNTIME_DIR=$PWD/runtime
     mkdir -m 700 "$XDG_RUNTIME_DIR"
+    export XDG_CONFIG_HOME=$PWD/config # never the settings of the user
     unset DISPLAY WAYLAND_DISPLAY SWAYSOCK
     WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
         sway -c "$here/sway.conf" >sway.log 2>&1 &
@@ -194,7 +195,7 @@ opens_links() {
     [ ! -e opened ] || fail 'a plain click has opened a link'
     sleep 0.6
     cursor 13 18
-    expect_pixel 20 $((8 + 18 * 30 + 1)) 3b4656 # the address is shown in the last row
+    expect_pixel 20 $((8 + 18 * 29 + 1)) 3b4656 # the address is shown in the last row
     click
     wait_for test -s opened
     point_at 6 0
@@ -213,6 +214,161 @@ guards_clipboard() {
     finish
     expect_file answer "$(printf '\033[1;1R')"
     [ "$(wl-paste -n)" = secret ] || fail "the clipboard contains '$(wl-paste -n)'"
+}
+
+# Settings are used, and a mistake is shown in the window instead of keeping it from opening.
+reads_settings() {
+    mkdir -p "$XDG_CONFIG_HOME/baremtty"
+    cat >"$XDG_CONFIG_HOME/baremtty/config.toml" <<'END'
+[window]
+columns = 60
+rows = 12
+padding = 20
+[colors]
+background = "#102030"
+[shell]
+program = "/bin/sh"
+arguments = ["-c", "echo $TERM >term; stty size >size; printf '\\033[41m \\033[m'; read _"]
+term = "xterm-baremtty"
+[font]
+size = "big"
+END
+    start_app
+    expect_pixel 5 5 102030
+    # Below the message, whose length depends on the path.
+    local row found=''
+    for row in 2 3 4 5 6 7; do
+        [ "$(grim -t ppm -s 1 -g "121,$((101 + 18 * row)) 1x1" - | tail -c 3 | od -An -tx1 | tr -d ' \n')" = e5626b ] && found=$row
+    done
+    [ -n "$found" ] || fail 'the output of the shell is missing'
+    window kill
+    finish
+    expect_file term xterm-baremtty
+    expect_file size '12 60'
+    grep -q 'config.toml:12: font.size: expected a number' app.log || fail 'the mistake was not reported'
+
+    "$app" --check-config >checked && fail '--check-config has not noticed the mistake'
+    grep -q ':12: font.size' checked || fail "--check-config says '$(cat checked)'"
+    start_app --no-config --set=window.columns=70 -e sh -c 'stty size >size2; read _'
+    window kill
+    finish
+    expect_file size2 '30 70'
+}
+
+# Selecting is enough to copy, the middle button pastes. The clipboard is not involved.
+selects_primary() {
+    printf 'clipboard' | wl-copy
+    start_app -e sh -c 'echo "one two"; stty -echo; read line; echo "$line" >pasted; read _'
+    attach_pointer
+    wtype -s 2500 -k Shift_L -s 100 & # keeps the keyboard and with it the focus
+    local keyboard=$!
+    sleep 0.6
+    point_at 4 0
+    button press
+    point_at 8 0
+    button release
+    sleep 0.2
+    [ "$(wl-paste -n --primary)" = two ] || fail "selected '$(wl-paste -n --primary)'"
+    [ "$(wl-paste -n)" = clipboard ] || fail 'the clipboard was changed'
+    button 'press middle'
+    button 'release middle'
+    wait "$keyboard"
+    type_keys -k Return
+    expect_file pasted two
+    window kill
+    finish
+}
+
+# At 125% and 150% the picture has the pixels of the screen, and the pointer hits the right cell.
+scales_fractionally() {
+    swaymsg -q 'output HEADLESS-1 scale 1.25'
+    start_app -e sh -c 'printf "\033]52;c;aA==\007\033[14t\033[16t"; stty size >size; printf "\r\033[2J\033[H\033[41m \033[m\r\nab"; read _'
+    attach_pointer
+    grim -t ppm -o HEADLESS-1 full.ppm
+    # Cells of 11 x 23 pixels, 10 from the edge of the window at 125,100.
+    python3 - <<'END' || fail 'the first cell is not where it should be'
+import re
+data = open("full.ppm", "rb").read()
+header = re.match(rb"P6\s(\d+) (\d+)\s255\s", data)
+width = int(header[1])
+def pixel(x, y): return data[header.end() + 3 * (y * width + x):][:3].hex()
+edge = [pixel(134, 115), pixel(135, 115), pixel(145, 115), pixel(146, 115), pixel(140, 109), pixel(140, 110), pixel(140, 132), pixel(140, 133)]
+assert edge == ["10141a", "e5626b", "e5626b", "10141a"] * 2, edge
+END
+    # The second cell of the second row is at 121,114 in logical coordinates. The pointer counts pixels.
+    cursor 51 62
+    click
+    click
+    type_keys -M ctrl -M shift c -m shift -m ctrl
+    [ "$(wl-paste -n)" = ab ] || fail "copied '$(wl-paste -n)'"
+    swaymsg -q 'output HEADLESS-1 scale 1.5'
+    sleep 0.3
+    window kill
+    finish
+    expect scale 1.5
+    expect_file size '30 100'
+}
+
+fills_screen() {
+    start_app --title-bar -e sh -c 'read _'
+    expect_pixel 5 5 1a2029
+    type_keys -M ctrl -M shift -k F11 -m shift -m ctrl
+    sleep 0.2
+    window 'fullscreen enable' # sway only grants the request to a focused window
+    sleep 0.2
+    expect_pixel -100 -80 10141a # no title bar in the corner of the screen
+    type_keys -M ctrl -M shift -k F11 -m shift -m ctrl
+    sleep 0.2
+    window kill
+    finish
+    [ "$(reported resizes)" -ge 2 ] || fail 'the size of the window has not changed'
+}
+
+# The cursor blinks while the window has the focus, and rests after a while.
+blinks() {
+    start_app --set=cursor.blink=true -e sh -c 'read _'
+    wtype -s 4000 -k Shift_L &
+    sleep 0.4
+    local seen=''
+    for _ in $(seq 24); do
+        seen+=$(grim -t ppm -s 1 -g "110,90 1x1" - | tail -c 3 | od -An -tx1 | tr -d ' \n')' '
+        sleep 0.08
+    done
+    [[ $seen == *4fc3f7*10141a*4fc3f7* ]] || fail "the cursor was: $seen"
+    window kill
+    finish
+}
+
+limits_frames() {
+    start_app --set=renderer.frame_limit=20 --frame-log=frames.csv -e sh -c 'while :; do echo; sleep 0.002; done'
+    sleep 1.5
+    window kill
+    finish
+    python3 - <<'END' || fail 'the frames do not respect the limit'
+import csv
+drawn = [int(row["drawing"]) for row in csv.DictReader(open("frames.csv"))][4:]
+rate = (len(drawn) - 1) / (drawn[-1] - drawn[0]) * 1e9
+assert 15 <= rate <= 20.5, rate
+END
+}
+
+# The log connects a key with the frame that shows its effect and the time it was presented.
+logs_frames() {
+    start_app --frame-log=frames.csv -e cat
+    type_keys -d 60 abcdefgh
+    window kill
+    finish
+    python3 - <<'END' || fail "the log is wrong: $(head -n 5 frames.csv)"
+import csv
+frames = [{k: int(v) for k, v in row.items()} for row in csv.DictReader(open("frames.csv"))]
+answers = [f for f in frames if f["input"]]
+assert 6 <= len(answers) <= 8, len(answers)
+for f in answers:
+    assert f["input"] < f["drawing"] < f["drawn"], f
+    assert f["callback"] > f["drawn"] or not f["callback"], f
+    assert f["presented"] > f["drawn"] or not f["presented"], f
+assert sum(f["presented"] > 0 for f in frames) >= len(frames) - 2
+END
 }
 
 copies() {
@@ -256,7 +412,7 @@ scrolls_back() {
     start_app -e sh -c 'printf "\033[42m \033[m\r\n"; seq 198; printf "\033[41m \033[m"; read _'
     attach_pointer
     expect_cell 0 0 10141a
-    expect_cell 0 30 e5626b
+    expect_cell 0 29 e5626b
     type_keys -M shift -k Home -m shift
     expect_cell 0 0 81c784
     cursor 300 300
@@ -268,14 +424,14 @@ scrolls_back() {
     button press
     cursor 917 580
     button release
-    expect_cell 0 30 e5626b
+    expect_cell 0 29 e5626b
     type_keys -M shift -k Home -m shift
     expect_cell 0 0 81c784
     type_keys x # input goes to the end
-    expect_cell 0 30 e5626b
+    expect_cell 0 29 e5626b
     window kill
     finish
-    expect history 169
+    expect history 170
 }
 
 # A click moves the cursor of the shell, a word is deleted with the usual key.
@@ -695,6 +851,10 @@ for scenario in "${scenarios[@]}"; do
     pids+=($!)
 done
 
+# Nothing takes that long unless it hangs.
+{ sleep 90; kill "${pids[@]}"; } 2>/dev/null &
+watchdog=$!
+
 failed=0
 for i in "${!scenarios[@]}"; do
     wait "${pids[$i]}"
@@ -706,4 +866,5 @@ for i in "${!scenarios[@]}"; do
     echo "$result ${scenarios[$i]}"
     [ $result = PASS ] || cat "$work/${scenarios[$i]}.err"
 done
+kill $watchdog
 exit $failed

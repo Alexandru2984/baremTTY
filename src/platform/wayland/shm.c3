@@ -36,6 +36,7 @@ struct ShmBuffer @private
 	<* See FrameInfo.contents. *>
 	ulong contents;
 	bool busy;
+	BufferPool* owner;
 }
 
 struct BufferPool @private
@@ -43,13 +44,17 @@ struct BufferPool @private
 	WlShm* shm;
 	Metrics* metrics;
 	ShmBuffer[BUFFER_SLOTS] slots;
+	<* A frame could not be drawn, because all slots were in use. *>
+	bool exhausted;
 }
 
 WlBufferListener buffer_listener @private = { .release = &on_buffer_release };
 
 fn void on_buffer_release(void* data, WlBuffer* handle) @private
 {
-	((ShmBuffer*)data).busy = false;
+	ShmBuffer* buffer = data;
+	buffer.busy = false;
+	buffer.owner.exhausted = false;
 }
 
 <*
@@ -71,7 +76,11 @@ fn ShmBuffer*? BufferPool.acquire(&self, int width, int height)
 		// Prefer recycling memory over allocating another slot.
 		if (!chosen || (!chosen.memory.len && slot.memory.len)) chosen = slot;
 	}
-	if (!chosen) return NO_FREE_BUFFER~;
+	if (!chosen)
+	{
+		self.exhausted = true;
+		return NO_FREE_BUFFER~;
+	}
 	if (!chosen.matches(width, height)) self.reshape(chosen, width, height)!;
 
 	// Do not keep memory for sizes that are no longer shown.
@@ -107,6 +116,7 @@ fn void? BufferPool.reshape(&self, ShmBuffer* slot, int width, int height)
 	}
 
 	slot.contents = 0;
+	slot.owner = self;
 	slot.view = gfx::wrap(slot.memory, width, height, layout.stride)!;
 	slot.handle = slot.pool.create_buffer(0, width, height, layout.stride, wl::WL_SHM_FORMAT_XRGB8888);
 	if (!slot.handle) return SHM_ALLOCATION_FAILED~;

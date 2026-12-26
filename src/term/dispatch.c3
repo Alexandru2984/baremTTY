@@ -248,10 +248,11 @@ fn void Terminal.csi_intermediate(&self, char c)
 	}
 	if (parser.intermediate == ' ' && c == 'q')
 	{
-		// Odd numbers blink, which is not supported.
+		self.cursor_blink = parser.get(0) % 2 == 1;
 		switch (parser.get(0))
 		{
-			case 0..2: self.cursor_shape = BLOCK;
+			case 0:    self.reset_cursor();
+			case 1..2: self.cursor_shape = BLOCK;
 			case 3..4: self.cursor_shape = UNDERLINE;
 			case 5..6: self.cursor_shape = BAR;
 		}
@@ -339,6 +340,7 @@ fn bool? Terminal.private_mode(&self, int mode)
 		case 5:    return modes.reverse_screen;
 		case 6:    return self.cursor.origin;
 		case 7:    return !modes.no_autowrap;
+		case 12:   return modes.blink_cursor;
 		case 25:   return !modes.hide_cursor;
 		case 47:
 		case 1047:
@@ -383,6 +385,8 @@ fn void Terminal.set_private_mode(&self, int mode, bool on)
 		case 7:
 			modes.no_autowrap = !on;
 			if (!on) self.cursor.wrap_pending = false;
+		case 12:
+			modes.blink_cursor = on;
 		case 25:
 			modes.hide_cursor = !on;
 		case 47:
@@ -438,8 +442,9 @@ fn void Terminal.soft_reset(&self)
 	self.modes.application_keypad = false;
 	self.modes.no_autowrap = false;
 	self.modes.hide_cursor = false;
+	self.modes.blink_cursor = false;
 	self.modes.insert = false;
-	self.cursor_shape = BLOCK;
+	self.reset_cursor();
 	self.top = 0;
 	self.bottom = self.rows - 1;
 	self.cursor.pen = {};

@@ -64,6 +64,7 @@ const uint KEY_DELETE    = 0xffff;
 const uint KEY_F1        = 0xffbe;
 const uint KEY_F4        = 0xffc1;
 const uint KEY_F5        = 0xffc2;
+const uint KEY_F11       = 0xffc8;
 const uint KEY_F12       = 0xffc9;
 const uint KEY_F35       = 0xffe0;
 const uint KEY_NUM_LOCK    = 0xff7f;

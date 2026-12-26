@@ -18,12 +18,12 @@ struct Palette
 	uint cursor;
 }
 
-fn void Palette.reset(&self)
+<* The colors without any configuration. *>
+fn Palette initial_palette()
 {
-	self.foreground = DEFAULT_FOREGROUND;
-	self.background = DEFAULT_BACKGROUND;
-	self.cursor = DEFAULT_CURSOR;
-	for (int i = 0; i < 256; i++) self.colors[i] = initial_color(i);
+	Palette palette = { .foreground = DEFAULT_FOREGROUND, .background = DEFAULT_BACKGROUND, .cursor = DEFAULT_CURSOR };
+	for (int i = 0; i < 256; i++) palette.colors[i] = initial_color(i);
+	return palette;
 }
 
 <* 16 base colors, a cube of 6x6x6 and 24 shades of gray, as in xterm. *>

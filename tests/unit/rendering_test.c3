@@ -3,7 +3,7 @@
  tools/test_fonts.py: at 16 pixels a cell is 8 x 16 and every shape lies on whole pixels.
 *>
 module bt::tests::rendering @private;
-import bt::app @public, bt::gfx, bt::term, bt::text @public, bt::platform;
+import bt::config, bt::app @public, bt::gfx, bt::term, bt::text @public, bt::platform;
 
 const String GRID = "tests/data/fonts/grid.ttf";
 const String LAYERS = "tests/data/fonts/layers.ttf";
@@ -21,8 +21,12 @@ struct Picture
 fn void Picture.init(&self, String emoji = "")
 {
 	self.view.kernels = gfx::kernels_for(C3, 0)!!;
-	self.view.load_fonts(GRID, 16)!!;
-	FrameInfo info = { .width = self.view.width_for(COLUMNS), .height = self.view.height_for(2), .scale = 1, .decorated = true };
+	Config config = config::defaults();
+	config.font_size = 16;
+	Problems problems;
+	self.view.load_fonts(GRID, &config, &problems)!!;
+	FrameInfo info = { .scale = platform::whole_scale(1), .decorated = true };
+	self.view.size_for(info.scale, true, COLUMNS, 2, &info.width, &info.height)!!;
 	self.view.layout(&info)!!;
 	self.terminal.init(COLUMNS, 2, 0);
 	// Never ask the system for fonts.

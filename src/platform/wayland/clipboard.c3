@@ -72,19 +72,27 @@ fn void Window.request_paste(&self)
 		log::debug("the clipboard contains no text");
 		return;
 	}
-	clipboard.cancel_transfer();
+	CInt writer = clipboard.start_transfer();
+	if (writer < 0) return;
+	clipboard.selection.receive(TEXT_TYPES[clipboard.selection_type], writer);
+	// libwayland sends a duplicate. The pipe only ends once no writer is left.
+	libc::close(writer);
+}
+
+<* Gets ready to receive text, instead of any that is still on its way. Returns the end to write to, or -1. *>
+fn CInt Clipboard.start_transfer(&self)
+{
+	self.cancel_transfer();
 	CInt[2] ends;
 	if (pipe2(&ends, O_CLOEXEC) != 0)
 	{
 		log::warn("cannot paste: %s", (ZString)libc::strerror(libc::errno()));
-		return;
+		return -1;
 	}
-	clipboard.selection.receive(TEXT_TYPES[clipboard.selection_type], ends[1]);
-	// libwayland sends a duplicate. The pipe only ends once no writer is left.
-	libc::close(ends[1]);
-	clipboard.pipe = ends[0];
-	clipboard.receiving = true;
-	clipboard.received.init(mem);
+	self.pipe = ends[0];
+	self.receiving = true;
+	self.received.init(mem);
+	return ends[1];
 }
 
 <* Called when the pipe is readable or closed. Reads once, so it never blocks. *>
@@ -223,13 +231,19 @@ WlDataSourceListener data_source_listener @private = {
 fn void on_source_send(void* data, WlDataSource* source, ZString mime_type, CInt pipe) @private
 {
 	Clipboard* clipboard = data;
-	foreach (&transfer : clipboard.transfers)
+	clipboard.send_text(clipboard.copied.str_view(), pipe);
+}
+
+<* Starts to write text to a pipe, which is closed at the end. *>
+fn void Clipboard.send_text(&self, String text, CInt pipe)
+{
+	foreach (&transfer : self.transfers)
 	{
 		if (transfer.active) continue;
 		libc::fcntl((Fd)pipe, F_SETFL, O_NONBLOCK);
 		*transfer = { .active = true, .pipe = pipe };
 		transfer.text.init(mem);
-		transfer.text.append_string(clipboard.copied.str_view());
+		transfer.text.append_string(text);
 		transfer.continue_sending();
 		return;
 	}
@@ -274,11 +288,13 @@ fn void on_data_offer(void* data, WlDataDevice* self, WlDataOffer* offer) @priva
 fn void on_offer_type(void* data, WlDataOffer* offer, ZString mime_type) @private
 {
 	Clipboard* clipboard = data;
-	if (offer != clipboard.announced) return;
-	foreach (int i, type : TEXT_TYPES)
-	{
-		if (i < clipboard.announced_type && type.str_view() == mime_type.str_view()) clipboard.announced_type = i;
-	}
+	if (offer == clipboard.announced) clipboard.announced_type = better_type(clipboard.announced_type, mime_type);
+}
+
+fn int better_type(int known, ZString offered) @private
+{
+	foreach (int i, type : TEXT_TYPES) if (i < known && type.str_view() == offered.str_view()) return i;
+	return known;
 }
 
 fn void on_selection(void* data, WlDataDevice* self, WlDataOffer* offer) @private

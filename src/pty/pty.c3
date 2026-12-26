@@ -87,7 +87,7 @@ fn ZString default_shell()
  @param [in] arguments : "The program, looked up in $PATH, and its arguments; empty for the shell"
  @return? SPAWN_FAILED : "The reason was logged"
 *>
-fn Pty? spawn(String[] arguments, int columns, int rows, String version) => @pool()
+fn Pty? spawn(String[] arguments, int columns, int rows, String term, String version) => @pool()
 {
 	// Everything is prepared before the fork. The child only makes system calls.
 	ZString[] list = mem::temp_array(ZString, math::max(arguments.len, (sz)1) + 1);
@@ -100,6 +100,7 @@ fn Pty? spawn(String[] arguments, int columns, int rows, String version) => @poo
 		list[0] = default_shell();
 	}
 	ZString terminal_version = version.zstr_tcopy();
+	ZString terminal_name = term.zstr_tcopy();
 	// Reports a failed exec. A successful one closes it.
 	CInt[2] status;
 	if (pipe2(&status, O_CLOEXEC) != 0) return spawn_error("pipe2", libc::errno())~;
@@ -114,7 +115,7 @@ fn Pty? spawn(String[] arguments, int columns, int rows, String version) => @poo
 		libc::close(status[1]);
 		return spawn_error("forkpty", error)~;
 	}
-	if (!pid) run_child(list.ptr, terminal_version, status[1]);
+	if (!pid) run_child(list.ptr, terminal_name, terminal_version, status[1]);
 
 	libc::close(status[1]);
 	defer libc::close(status[0]);
@@ -139,9 +140,9 @@ fn Pty? spawn(String[] arguments, int columns, int rows, String version) => @poo
 	return pty;
 }
 
-fn void run_child(ZString* arguments, ZString version, CInt status) @private
+fn void run_child(ZString* arguments, ZString term, ZString version, CInt status) @private
 {
-	setenv("TERM", "xterm-256color", 1);
+	setenv("TERM", term, 1);
 	setenv("COLORTERM", "truecolor", 1);
 	setenv("TERM_PROGRAM", "baremTTY", 1);
 	setenv("TERM_PROGRAM_VERSION", version, 1);

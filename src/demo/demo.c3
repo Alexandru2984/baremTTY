@@ -22,7 +22,7 @@ struct Demo (WindowHandler)
 	<* Logical size of the latest frame, for hit testing. *>
 	int width;
 	int height;
-	int scale;
+	Scale scale;
 	int accent;
 	bool focused;
 	bool pointer_inside;
@@ -41,7 +41,7 @@ struct Demo (WindowHandler)
 	fault failure;
 }
 
-fn void? run(Options options, KernelSet kernels)
+fn void? run(Options* options, KernelSet kernels)
 {
 	Demo demo = {
 		.kernels = kernels,
@@ -53,11 +53,12 @@ fn void? run(Options options, KernelSet kernels)
 	demo.window = wayland::open({
 		.title = "baremTTY",
 		.app_id = "baremtty",
-		.width = DEFAULT_WIDTH,
-		.height = DEFAULT_HEIGHT,
+		.log_frames = options.config.frame_log.len != 0,
 	}, &demo)!;
 	// Also after a lost connection the numbers are worth seeing.
-	defer if (options.diagnostics || options.frame_test) report(&demo);
+	defer if (options.config.diagnostics || options.frame_test) report(&demo);
+	String times = options.config.frame_log;
+	defer if (times.len && @catch(demo.window.frames.write(times))) log::error("cannot write the times of the frames to %s", times);
 	demo.window.run()!;
 	if (demo.failure) return demo.failure~;
 }
@@ -79,6 +80,12 @@ fn void Demo.free(&self)
 }
 
 // ---- WindowHandler ----
+
+fn void Demo.preferred_size(&self, Scale scale, bool decorated, int* width, int* height) @dynamic
+{
+	*width = DEFAULT_WIDTH;
+	*height = DEFAULT_HEIGHT;
+}
 
 fn void Demo.draw(&self, Framebuffer* target, FrameInfo* info) @dynamic
 {
@@ -110,10 +117,10 @@ fn void Demo.draw(&self, Framebuffer* target, FrameInfo* info) @dynamic
 	}
 }
 
-fn void? Demo.set_text_scale(&self, int scale)
+fn void? Demo.set_text_scale(&self, Scale scale)
 {
-	self.body.set_pixel_size(BODY_SIZE * scale)!;
-	self.title.set_pixel_size(TITLE_SIZE * scale)!;
+	self.body.set_pixel_size(scale.pixels(BODY_SIZE))!;
+	self.title.set_pixel_size(scale.pixels(TITLE_SIZE))!;
 }
 
 fn void Demo.focus_changed(&self, bool focused) @dynamic
@@ -248,8 +255,8 @@ fn void Demo.press(&self)
 	if (contains(panel, self.pointer_x, self.pointer_y))
 	{
 		Rect cells = text_cells(panel);
-		double column = (self.pointer_x - cells.x) * self.scale / self.body.advance;
-		double row = (self.pointer_y - cells.y) * self.scale / self.body.line_height;
+		double column = (self.pointer_x - cells.x) * self.scale.factor() / self.body.advance;
+		double row = (self.pointer_y - cells.y) * self.scale.factor() / self.body.line_height;
 		self.area.click((sz)row, (sz)column);
 		return;
 	}

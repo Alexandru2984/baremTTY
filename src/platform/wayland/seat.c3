@@ -285,7 +285,8 @@ fn void Window.update_cursor(&self)
 	Seat* seat = &self.seat;
 	if (!seat.pointer || !seat.enter_serial) return;
 
-	if (seat.cursor_theme && seat.cursor_scale != self.scale)
+	int factor = self.scale.ceiling();
+	if (seat.cursor_theme && seat.cursor_scale != factor)
 	{
 		wl::wl_cursor_theme_destroy(seat.cursor_theme);
 		seat.cursor_theme = null;
@@ -294,8 +295,8 @@ fn void Window.update_cursor(&self)
 	{
 		int size = env::tget_var("XCURSOR_SIZE").to_int() ?? DEFAULT_CURSOR_SIZE;
 		if (size < 1 || size > 512) size = DEFAULT_CURSOR_SIZE;
-		seat.cursor_theme = wl::wl_cursor_theme_load(libc::getenv("XCURSOR_THEME"), size * self.scale, self.shm);
-		seat.cursor_scale = self.scale;
+		seat.cursor_theme = wl::wl_cursor_theme_load(libc::getenv("XCURSOR_THEME"), size * factor, self.shm);
+		seat.cursor_scale = factor;
 	}
 	if (!seat.cursor_theme) return;
 
@@ -313,8 +314,8 @@ fn void Window.update_cursor(&self)
 
 	// A theme without this size returns the nearest one; a buffer whose size is not a multiple
 	// of its scale is a protocol error.
-	uint wanted = (uint)self.scale;
-	int scale = image.width % wanted || image.height % wanted ? 1 : self.scale;
+	uint wanted = (uint)factor;
+	int scale = image.width % wanted || image.height % wanted ? 1 : factor;
 	seat.cursor_surface.set_buffer_scale(scale);
 	seat.cursor_surface.attach(buffer, 0, 0);
 	seat.cursor_surface.damage_buffer(0, 0, int::max, int::max);

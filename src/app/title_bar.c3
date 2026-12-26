@@ -29,7 +29,7 @@ struct TitleBar
 <* The area of a button in physical pixels. *>
 fn Rect button_area(View* view, TitleButton button) @private
 {
-	int width = TITLE_BUTTON_WIDTH * view.scale;
+	int width = view.scale.pixels(TITLE_BUTTON_WIDTH);
 	int from_right = BUTTON_COUNT + 1 - button.ordinal;
 	return { view.width - from_right * width, 0, width, view.title_height };
 }
@@ -54,17 +54,17 @@ fn TitleButton button_at(View* view, double x, double y)
 
 fn void TitleBar.draw(&self, View* view, Framebuffer* target, String title)
 {
-	int scale = view.scale;
+	int line = math::max(view.scale.pixels(1), 1);
 	Framebuffer strip = *target;
 	strip.height = math::min(view.title_height, target.height);
 	Canvas canvas = { &strip, view.kernels };
 	canvas.fill_rect({ 0, 0, view.width, view.title_height }, TITLE_BACKGROUND);
-	canvas.horizontal_line(0, view.title_height - scale, view.width, TITLE_HOVER, scale);
+	canvas.horizontal_line(0, view.title_height - line, view.width, TITLE_HOVER, line);
 
 	uint color = self.focused ? TITLE_TEXT : TITLE_TEXT_INACTIVE;
 	Font* font = &view.font;
 	FontStyle style = self.focused ? BOLD : REGULAR;
-	int margin = (BUTTON_COUNT * TITLE_BUTTON_WIDTH + 12) * scale;
+	int margin = view.scale.pixels(BUTTON_COUNT * TITLE_BUTTON_WIDTH + 12);
 	int available = math::max(view.width - 2 * margin, 0) / font.advance;
 	int width = title_cells(title);
 	int column = math::max(available - width, 0) / 2;
@@ -87,8 +87,8 @@ fn void TitleBar.draw(&self, View* view, Framebuffer* target, String title)
 		Rect area = button_area(view, button);
 		bool hovered = self.hovered == button;
 		uint background = hovered ? (button == CLOSE ? CLOSE_HOVER : TITLE_HOVER) : TITLE_BACKGROUND;
-		canvas.fill_rect({ area.x, 0, area.width, area.height - scale }, background);
-		draw_symbol(&canvas, area, button, scale, hovered ? 0xFFFFFF : color, background, self.maximized);
+		canvas.fill_rect({ area.x, 0, area.width, area.height - line }, background);
+		draw_symbol(&canvas, area, button, view.scale.pixels(10), line, hovered ? 0xFFFFFF : color, background, self.maximized);
 	}
 }
 
@@ -99,31 +99,30 @@ fn int title_cells(String title) @private
 	return cells;
 }
 
-fn void draw_symbol(Canvas* canvas, Rect area, TitleButton button, int scale, uint color, uint background, bool maximized) @private
+fn void draw_symbol(Canvas* canvas, Rect area, TitleButton button, int size, int line, uint color, uint background, bool maximized) @private
 {
-	int size = 10 * scale;
 	int x = area.x + (area.width - size) / 2;
 	int y = area.y + (area.height - size) / 2;
 	switch (button)
 	{
 		case MINIMIZE:
-			canvas.fill_rect({ x, y + size - 2 * scale, size, scale }, color);
+			canvas.fill_rect({ x, y + size - 2 * line, size, line }, color);
 		case MAXIMIZE:
 			if (!maximized)
 			{
-				canvas.outline({ x, y, size, size }, color, scale);
+				canvas.outline({ x, y, size, size }, color, line);
 				break;
 			}
 			// Two overlapping windows.
-			int shift = 2 * scale;
-			canvas.outline({ x + shift, y, size - shift, size - shift }, color, scale);
+			int shift = 2 * line;
+			canvas.outline({ x + shift, y, size - shift, size - shift }, color, line);
 			canvas.fill_rect({ x, y + shift, size - shift, size - shift }, background);
-			canvas.outline({ x, y + shift, size - shift, size - shift }, color, scale);
+			canvas.outline({ x, y + shift, size - shift, size - shift }, color, line);
 		case CLOSE:
 			for (int i = 0; i < size; i++)
 			{
-				canvas.fill_rect({ x + i, y + i, scale, scale }, color);
-				canvas.fill_rect({ x + size - 1 - i, y + i, scale, scale }, color);
+				canvas.fill_rect({ x + i, y + i, line, line }, color);
+				canvas.fill_rect({ x + size - 1 - i, y + i, line, line }, color);
 			}
 		default:
 			break;

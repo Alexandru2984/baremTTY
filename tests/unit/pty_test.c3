@@ -28,7 +28,7 @@ import bt::pty;
 
 fn void a_program_runs_in_a_terminal_of_the_right_size()
 {
-	Pty pty = pty::spawn({ "sh", "-c", "tty -s && stty size && echo $TERM $COLORTERM; trap 'stty size; exit' WINCH; echo ready; while :; do sleep 0.02; done" }, 91, 17, "1.2")!!;
+	Pty pty = pty::spawn({ "sh", "-c", "tty -s && stty size && echo $TERM $COLORTERM; trap 'stty size; exit' WINCH; echo ready; while :; do sleep 0.02; done" }, 91, 17, "xterm-256color", "1.2")!!;
 	defer pty.close();
 	DString out;
 	out.init(mem);
@@ -44,7 +44,7 @@ fn void a_program_runs_in_a_terminal_of_the_right_size()
 fn void input_reaches_the_program()
 {
 	// The pause makes sure that nothing is read before everything was offered.
-	Pty pty = pty::spawn({ "sh", "-c", "stty raw -echo; echo go; sleep 0.3; head -c 300000 | cksum" }, 80, 24, "1")!!;
+	Pty pty = pty::spawn({ "sh", "-c", "stty raw -echo; echo go; sleep 0.3; head -c 300000 | cksum" }, 80, 24, "xterm-256color", "1")!!;
 	defer pty.close();
 	DString out;
 	out.init(mem);
@@ -65,7 +65,7 @@ fn void input_reaches_the_program()
 
 fn void the_end_of_the_program_is_noticed()
 {
-	Pty pty = pty::spawn({ "true" }, 80, 24, "1")!!;
+	Pty pty = pty::spawn({ "true" }, 80, 24, "xterm-256color", "1")!!;
 	defer pty.close();
 	Posix_pollfd[1] wait = {{ .fd = pty.process, .events = os::POLLIN }};
 	test::eq(os::poll(&wait, 1, 2000), 1);
@@ -77,7 +77,7 @@ fn void the_end_of_the_program_is_noticed()
 
 fn void closing_hangs_up()
 {
-	Pty pty = pty::spawn({ "sleep", "100" }, 80, 24, "1")!!;
+	Pty pty = pty::spawn({ "sleep", "100" }, 80, 24, "xterm-256color", "1")!!;
 	CInt process = pty.process;
 	pty.process = -1;
 	pty.close();
@@ -88,6 +88,6 @@ fn void closing_hangs_up()
 
 fn void a_missing_program_is_reported()
 {
-	Pty? pty = pty::spawn({ "/does/not/exist" }, 80, 24, "1");
+	Pty? pty = pty::spawn({ "/does/not/exist" }, 80, 24, "xterm-256color", "1");
 	test::@error(pty, pty::SPAWN_FAILED);
 }

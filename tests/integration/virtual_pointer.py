@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Virtual pointer device controlled by lines on stdin: `move X Y`, `press`, `release`
-and `scroll STEPS`.
+(the left button, or `press middle`) and `scroll STEPS`.
 
 usage: virtual_pointer.py OUTPUT_WIDTH OUTPUT_HEIGHT
 
@@ -16,7 +16,7 @@ import time
 
 DISPLAY, REGISTRY, CALLBACK, MANAGER, POINTER = range(1, 6)
 INTERFACE = b"zwlr_virtual_pointer_manager_v1\0"
-BTN_LEFT = 0x110
+BUTTONS = {"left": 0x110, "right": 0x111, "middle": 0x112}
 
 extent = tuple(int(argument) for argument in sys.argv[1:3])
 connection = socket.socket(socket.AF_UNIX)
@@ -67,5 +67,6 @@ for line in sys.stdin:
         request(POINTER, 5, struct.pack("=I", 0))  # axis_source wheel
         request(POINTER, 7, struct.pack("=2I2i", now, 0, steps * 15 * 256, steps))  # axis_discrete
     else:
-        request(POINTER, 2, struct.pack("=3I", now, BTN_LEFT, command == "press"))  # button
+        button = BUTTONS[arguments[0] if arguments else "left"]
+        request(POINTER, 2, struct.pack("=3I", now, button, command == "press"))
     request(POINTER, 4)  # frame

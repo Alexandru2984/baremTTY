@@ -1,31 +1,33 @@
 module bt::tests::options @test;
 import std::core::test;
-import bt::app, bt::gfx;
+import bt::app, bt::config, bt::gfx;
 
 fn void defaults_and_all_options()
 {
 	String message;
 	Options none = app::parse_options({}, &message)!!;
-	test::eq(none.diagnostics, false);
 	test::eq(none.frame_test, 0);
 
 	Options all = app::parse_options({ "--renderer=software", "--font=/a=b.ttf", "--diagnostics", "--frame-test=12" }, &message)!!;
-	test::eq(all.diagnostics, true);
+	Problems problems;
+	problems.text.init(tmem);
+	all.no_config = true;
+	all.load_config(&problems);
+	test::eq(all.config.diagnostics, true);
+	test::eq(all.config.force_cpu_path, false);
 	test::eq(all.font_path, "/a=b.ttf");
 	test::eq(all.frame_test, 12);
 
-	test::eq(app::parse_options({ "--cpu-path=auto" }, &message)!!.force_cpu_path, false);
-	Options terminal = app::parse_options({ "--font-size=20", "--demo", "-e", "less", "--help" }, &message)!!;
-	test::eq(terminal.font_size, 20);
+	Options terminal = app::parse_options({ "--demo", "-e", "less", "--help" }, &message)!!;
 	test::eq(terminal.demo, true);
 	test::eq(terminal.help, false); // belongs to the command
 	test::eq(terminal.command.len, 2L);
 	test::eq(terminal.command[1], "--help");
-	test::eq(none.font_size, app::DEFAULT_FONT_SIZE);
 
-	Options forced = app::parse_options({ "--cpu-path=sse2" }, &message)!!;
-	test::eq(forced.force_cpu_path, true);
-	test::eq(forced.cpu_path, CpuPath.SSE2);
+	Options forced = app::parse_options({ "--cpu-path=sse2", "--no-config" }, &message)!!;
+	forced.load_config(&problems);
+	test::eq(forced.config.force_cpu_path, true);
+	test::eq(forced.config.cpu_path, CpuPath.SSE2);
 }
 
 fn void invalid_arguments_are_explained()

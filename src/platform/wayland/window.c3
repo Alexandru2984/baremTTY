@@ -32,10 +32,12 @@ struct Window
 {
 	WindowHandler handler;
 	Metrics metrics;
-	<* Current logical size and buffer scale. *>
+	<* Current logical size. *>
 	int width;
 	int height;
-	int scale;
+	Scale scale;
+	<* Empty unless requested by the options. *>
+	FrameLog frames;
 
 	// Everything below belongs to the backend. Applications only use the methods of Window.
 	WlDisplay* display;
@@ -50,19 +52,38 @@ struct Window
 	BufferPool buffers;
 	Seat seat;
 	Clipboard clipboard;
+	PrimarySelection primary;
+	Output[MAX_OUTPUTS] outputs;
 
 	ZxdgDecorationManagerV1* decoration_manager;
 	ZxdgToplevelDecorationV1* decoration;
+	<* Both are needed for scales that are not whole numbers. *>
+	WpFractionalScaleManagerV1* scale_manager;
+	WpViewporter* viewporter;
+	WpFractionalScaleV1* fractional_scale;
+	WpViewport* viewport;
+
+	WpPresentation* presentation;
+	<* Its timestamps are of the same clock as ours. *>
+	bool presentation_usable;
+	PendingFeedback[MAX_FEEDBACK] feedback;
 
 	uint compositor_version;
 	bool has_xrgb8888;
 
+	<* The usable area of the screen, 0 if unknown. *>
+	int bounds_width;
+	int bounds_height;
 	<* Size from the latest xdg_toplevel.configure, applied by xdg_surface.configure. *>
 	int pending_width;
 	int pending_height;
 	bool pending_maximized;
 	bool pending_fixed;
+	bool pending_fullscreen;
 	bool maximized;
+	bool fullscreen;
+	<* The compositor has never demanded a size. *>
+	bool free_size;
 	<* See FrameInfo. *>
 	bool fixed_edges;
 	bool decorated;
@@ -76,6 +97,10 @@ struct Window
 	bool configured;
 	bool dirty;
 	bool closing;
+
+	<* Shortest time between frames, 0 for no limit, and when the next one may be drawn. *>
+	NanoDuration frame_interval;
+	Clock next_frame;
 
 	Clock last_callback;
 	<* A frame callback arrived in the current loop iteration. *>
@@ -96,11 +121,13 @@ fn Window*? open(WindowOptions options, WindowHandler handler)
 {
 	Window* self = mem::new(Window, {
 		.handler = handler,
-		.width = options.width,
-		.height = options.height,
-		.scale = 1,
+		.scale = platform::whole_scale(1),
+		.free_size = true,
+		.frames.enabled = options.log_frames,
+		.frame_interval = (NanoDuration)(options.frame_limit ? 1_000_000_000L / options.frame_limit : 0L),
 	});
 	defer catch self.close();
+	handler.preferred_size(self.scale, false, &self.width, &self.height);
 
 	self.display = wl::wl_display_connect(null);
 	if (!self.display)
@@ -163,6 +190,13 @@ fn void? Window.create_toplevel(&self, WindowOptions options)
 	self.toplevel.add_listener(&toplevel_listener, self);
 	self.toplevel.set_title(options.title);
 	self.toplevel.set_app_id(options.app_id);
+	if (self.scale_manager && self.viewporter)
+	{
+		self.viewport = self.viewporter.get_viewport(self.surface);
+		self.fractional_scale = self.scale_manager.get_fractional_scale(self.surface);
+		if (!self.viewport || !self.fractional_scale) return OBJECT_CREATION_FAILED~;
+		self.fractional_scale.add_listener(&fractional_scale_listener, self);
+	}
 	if (self.decoration_manager && !options.undecorated)
 	{
 		self.decoration = self.decoration_manager.get_toplevel_decoration(self.toplevel);
@@ -179,13 +213,21 @@ fn void? Window.create_toplevel(&self, WindowOptions options)
 fn void Window.close(&self)
 {
 	if (self.frame_callback) self.frame_callback.destroy();
+	foreach (&entry : self.feedback) if (entry.handle) wl::wl_proxy_destroy(entry.handle);
+	if (self.fractional_scale) self.fractional_scale.destroy();
+	if (self.viewport) self.viewport.destroy();
 	if (self.decoration) self.decoration.destroy();
 	if (self.toplevel) self.toplevel.destroy();
 	if (self.xdg_surface) self.xdg_surface.destroy();
 	if (self.surface) self.surface.destroy();
 	self.buffers.free();
 	self.clipboard.free();
+	self.primary.free();
 	self.seat.free();
+	foreach (&output : self.outputs) output.free();
+	if (self.presentation) self.presentation.destroy();
+	if (self.scale_manager) self.scale_manager.destroy();
+	if (self.viewporter) self.viewporter.destroy();
 	if (self.decoration_manager) self.decoration_manager.destroy();
 	if (self.wm_base) self.wm_base.destroy();
 	if (self.shm) self.shm.destroy();
@@ -196,6 +238,7 @@ fn void Window.close(&self)
 		wl::wl_display_flush(self.display);
 		wl::wl_display_disconnect(self.display);
 	}
+	self.frames.free();
 	mem::free(self);
 }
 
@@ -225,6 +268,18 @@ fn void Window.toggle_maximized(&self)
 	else
 	{
 		self.toplevel.set_maximized();
+	}
+}
+
+fn void Window.toggle_fullscreen(&self)
+{
+	if (self.fullscreen)
+	{
+		self.toplevel.unset_fullscreen();
+	}
+	else
+	{
+		self.toplevel.set_fullscreen(null);
 	}
 }
 
@@ -315,7 +370,7 @@ fn void? Window.run(&self)
 			self.handler.timer_expired();
 		}
 		if (self.closing) return;
-		if (self.dirty && self.configured && !self.frame_callback) self.draw_frame()!;
+		if (self.can_draw() && clock::now() >= self.next_frame) self.draw_frame()!;
 		self.callback_fresh = false;
 		self.wait_for_events()!;
 	}
@@ -382,20 +437,31 @@ fn void? Window.wait_for_events(&self)
 fn CInt Window.timeout(&self)
 {
 	Clock now = clock::now();
-	CInt repeat = self.seat.repeat.timeout(now);
-	if (self.timer == (Clock)0) return repeat;
-	// Rounded up, or the loop would spin during the last millisecond.
-	long rest = math::max((long)(self.timer - now) + 999_999, 0L) / 1_000_000;
-	CInt timer = (CInt)math::min(rest, 60_000L);
-	return repeat < 0 ? timer : math::min(repeat, timer);
+	CInt timeout = self.seat.repeat.timeout(now);
+	Clock[*] deadlines = { self.timer, self.can_draw() ? self.next_frame : (Clock)0 };
+	foreach (deadline : deadlines)
+	{
+		if (deadline == (Clock)0) continue;
+		// Rounded up, or the loop would spin during the last millisecond.
+		long rest = math::max((long)(deadline - now) + 999_999, 0L) / 1_000_000;
+		CInt milliseconds = (CInt)math::min(rest, 60_000L);
+		timeout = timeout < 0 ? milliseconds : math::min(timeout, milliseconds);
+	}
+	return timeout;
+}
+
+<* There is something new, and the compositor is ready for it. *>
+fn bool Window.can_draw(&self)
+{
+	return self.dirty && self.configured && !self.frame_callback && !self.buffers.exhausted;
 }
 
 fn void? Window.draw_frame(&self)
 {
-	ShmBuffer*? acquired = self.buffers.acquire(self.width * self.scale, self.height * self.scale);
+	ShmBuffer*? acquired = self.buffers.acquire(self.scale.pixels(self.width), self.scale.pixels(self.height));
 	if (catch err = acquired)
 	{
-		// `dirty` stays set: the release event wakes the loop and the frame is retried.
+		// `dirty` stays set, and the release event wakes the loop.
 		if (err == NO_FREE_BUFFER) return;
 		return err~;
 	}
@@ -403,28 +469,48 @@ fn void? Window.draw_frame(&self)
 
 	self.dirty = false;
 	Clock start = clock::now();
+	if (self.frame_interval)
+	{
+		// Counted from when it was due, so that the average is right. After a pause it starts anew.
+		self.next_frame = self.next_frame + self.frame_interval;
+		if (self.next_frame < start) self.next_frame = start + self.frame_interval;
+	}
 	FrameInfo info = {
 		.width = self.width,
 		.height = self.height,
 		.scale = self.scale,
 		.decorated = self.decorated,
+		.fullscreen = self.fullscreen,
 		.fixed_edges = self.fixed_edges,
 		.contents = buffer.contents,
 	};
 	self.handler.draw(&buffer.view, &info);
 	buffer.contents = info.contents;
-	self.metrics.render_time.add((long)start.to_now());
+	Clock end = clock::now();
+	self.metrics.render_time.add((long)(end - start));
 
 	self.frame_callback = self.surface.frame();
 	if (!self.frame_callback) return OBJECT_CREATION_FAILED~;
 	self.frame_callback.add_listener(&frame_listener, self);
 
-	self.surface.set_buffer_scale(self.scale);
+	if (self.viewport)
+	{
+		self.viewport.set_destination(self.width, self.height);
+	}
+	else
+	{
+		self.surface.set_buffer_scale(self.scale.ceiling());
+	}
 	self.surface.attach(buffer.handle, 0, 0);
 	if (!info.damage.count) info.damage.add({ 0, 0, buffer.view.width, buffer.view.height });
 	foreach (&rect : info.damage.rects[:info.damage.count])
 	{
 		self.surface.damage_buffer(rect.x, rect.y, rect.width, rect.height);
+	}
+	if (self.frames.enabled)
+	{
+		self.frames.start({ .input = (long)info.input, .drawing = (long)start, .drawn = (long)end, .chained = self.callback_fresh });
+		self.request_feedback();
 	}
 	self.surface.commit();
 
@@ -481,6 +567,23 @@ fn void on_global(void* data, WlRegistry* registry, uint name, ZString iface, ui
 			self.seat.handle = registry.bind(name, &wl::wl_seat_interface, math::min(version, SEAT_MAX_VERSION));
 			self.seat.handle.add_listener(&seat_listener, self);
 			self.watch_clipboard();
+			self.watch_primary();
+		case "zwp_primary_selection_device_manager_v1":
+			if (self.primary.manager) return;
+			self.primary.manager = registry.bind(name, &wl::zwp_primary_selection_device_manager_v1_interface, 1);
+			self.watch_primary();
+		case "wp_fractional_scale_manager_v1":
+			if (self.scale_manager) return;
+			self.scale_manager = registry.bind(name, &wl::wp_fractional_scale_manager_v1_interface, 1);
+		case "wp_viewporter":
+			if (self.viewporter) return;
+			self.viewporter = registry.bind(name, &wl::wp_viewporter_interface, 1);
+		case "wp_presentation":
+			if (self.presentation || !self.frames.enabled) return;
+			self.presentation = registry.bind(name, &wl::wp_presentation_interface, 1);
+			self.presentation.add_listener(&presentation_listener, self);
+		case "wl_output":
+			if (!self.add_output(registry, name, version)) return;
 		case "wl_data_device_manager":
 			if (self.clipboard.manager || version < DATA_DEVICE_VERSION) return;
 			self.clipboard.manager = registry.bind(name, &wl::wl_data_device_manager_interface, DATA_DEVICE_VERSION);
@@ -494,8 +597,15 @@ fn void on_global(void* data, WlRegistry* registry, uint name, ZString iface, ui
 fn void on_global_remove(void* data, WlRegistry* registry, uint name) @private
 {
 	Window* self = data;
+	foreach (&output : self.outputs)
+	{
+		if (!output.handle || output.global_name != name) continue;
+		output.free();
+		self.follow_outputs();
+	}
 	if (!self.seat.handle || self.seat.global_name != name) return;
 	self.clipboard.forget_seat();
+	self.primary.forget_seat();
 	self.seat.free();
 }
 
@@ -519,21 +629,35 @@ WlSurfaceListener surface_listener @private = {
 	.preferred_buffer_transform = &on_preferred_transform,
 };
 
-fn void on_surface_enter(void* data, WlSurface* surface, WlOutput* output) @private {}
-fn void on_surface_leave(void* data, WlSurface* surface, WlOutput* output) @private {}
 fn void on_preferred_transform(void* data, WlSurface* surface, uint transform) @private {}
 
 <*
- Sent since wl_surface v6. Older compositors never report a scale here; the window then stays
- at scale 1, which the compositor upsamples.
+ Sent since wl_surface v6. With older compositors the outputs tell the scale, see follow_outputs().
 *>
 fn void on_preferred_scale(void* data, WlSurface* surface, int factor) @private
 {
 	Window* self = data;
-	if (factor < 1 || factor == self.scale) return;
-	log::debug("buffer scale %d -> %d", self.scale, factor);
-	self.scale = factor;
-	self.apply_size(self.width, self.height);
+	if (!self.fractional_scale) self.set_scale(platform::whole_scale(factor));
+}
+
+WpFractionalScaleV1Listener fractional_scale_listener @private = { .preferred_scale = &on_fractional_scale };
+
+fn void on_fractional_scale(void* data, WpFractionalScaleV1* object, uint parts) @private
+{
+	if (parts <= MAX_SCALE * platform::SCALE_UNIT) ((Window*)data).set_scale({ (int)parts });
+}
+
+const int MAX_SCALE @private = 16;
+
+fn void Window.set_scale(&self, Scale scale)
+{
+	if (scale.parts < 1 || scale == self.scale) return;
+	log::debug("scale %.3f -> %.3f", self.scale.factor(), scale.factor());
+	self.scale = scale;
+	int width = self.width;
+	int height = self.height;
+	if (self.free_size) self.handler.preferred_size(scale, self.decorated, &width, &height);
+	self.apply_size(width, height);
 	self.dirty = true;
 	self.update_cursor();
 }
@@ -545,12 +669,21 @@ fn void on_surface_configure(void* data, XdgSurface* xdg_surface, uint serial) @
 	Window* self = data;
 	xdg_surface.ack_configure(serial);
 
+	// Now it is known who draws the title bar.
+	if (!self.configured)
+	{
+		self.handler.preferred_size(self.scale, self.decorated, &self.width, &self.height);
+		if (self.bounds_width > 0) self.width = math::min(self.width, self.bounds_width);
+		if (self.bounds_height > 0) self.height = math::min(self.height, self.bounds_height);
+	}
 	// Zero means that the client decides: keep the current size.
 	int width = self.pending_width > 0 ? self.pending_width : self.width;
 	int height = self.pending_height > 0 ? self.pending_height : self.height;
 	if (self.apply_size(width, height) && self.configured) self.metrics.resizes++;
 	self.maximized = self.pending_maximized;
 	self.fixed_edges = self.pending_fixed;
+	self.fullscreen = self.pending_fullscreen;
+	if (self.pending_width > 0) self.free_size = false;
 	self.configured = true;
 	// The acknowledged state only takes effect with the next commit, so draw even if the size
 	// did not change.
@@ -560,7 +693,7 @@ fn void on_surface_configure(void* data, XdgSurface* xdg_surface, uint serial) @
 <* Sets the logical size, limited to what a framebuffer can hold. Returns whether it changed. *>
 fn bool Window.apply_size(&self, int width, int height)
 {
-	int limit = math::max(gfx::MAX_DIMENSION / self.scale, 1);
+	int limit = math::max(gfx::MAX_DIMENSION * platform::SCALE_UNIT / self.scale.parts, 1);
 	width = math::clamp(width, 1, limit);
 	height = math::clamp(height, 1, limit);
 	if (width == self.width && height == self.height) return false;
@@ -583,6 +716,7 @@ fn void on_toplevel_configure(void* data, XdgToplevel* toplevel, int width, int 
 	self.pending_height = height;
 	self.pending_maximized = false;
 	self.pending_fixed = false;
+	self.pending_fullscreen = false;
 	uint[] list = ((uint*)states.data)[:(sz)states.size / (sz)uint::size];
 	foreach (state : list)
 	{
@@ -592,6 +726,8 @@ fn void on_toplevel_configure(void* data, XdgToplevel* toplevel, int width, int 
 				self.pending_maximized = true;
 				self.pending_fixed = true;
 			case wl::XDG_TOPLEVEL_STATE_FULLSCREEN:
+				self.pending_fullscreen = true;
+				self.pending_fixed = true;
 			case wl::XDG_TOPLEVEL_STATE_TILED_LEFT..wl::XDG_TOPLEVEL_STATE_TILED_BOTTOM:
 				self.pending_fixed = true;
 		}
@@ -603,13 +739,12 @@ fn void on_toplevel_close(void* data, XdgToplevel* toplevel) @private
 	((Window*)data).request_close();
 }
 
-<* Announces the usable area before the first configure: do not open larger than the screen. *>
+<* Announces the usable area before the first configure, so that the window does not open larger. *>
 fn void on_configure_bounds(void* data, XdgToplevel* toplevel, int width, int height) @private
 {
 	Window* self = data;
-	if (self.configured || width <= 0 || height <= 0) return;
-	self.width = math::min(self.width, width);
-	self.height = math::min(self.height, height);
+	self.bounds_width = width;
+	self.bounds_height = height;
 }
 
 fn void on_wm_capabilities(void* data, XdgToplevel* toplevel, WlArray* capabilities) @private {}
@@ -637,4 +772,5 @@ fn void on_frame_done(void* data, WlCallback* callback, uint time) @private
 	self.last_callback = now;
 	self.callback_fresh = true;
 	self.metrics.frame_callbacks++;
+	self.frames.callback((long)now);
 }

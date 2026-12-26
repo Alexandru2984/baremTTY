@@ -1,18 +1,26 @@
 <* Command line parsing. *>
 module bt::app;
-import bt::gfx;
+import bt::config;
 
 const String USAGE = `usage: baremtty [options] [-e COMMAND [ARGUMENTS...]]
 
   -e COMMAND...       run a program instead of the shell; must come last
   --help              show this help and exit
   --version           show the version and exit
+
+  --config=PATH       settings to use instead of ~/.config/baremtty/config.toml
+  --no-config         do not read any settings
+  --check-config      report mistakes in the settings and exit
+  --set=KEY=VALUE     change one setting, for example --set=cursor.style=bar
+
+  --font=PATH         font file to use instead of a font of the system
+  --font-size=N       size of the text in pixels, 15 by default
+  --title-bar         draw the own title bar even if the compositor offers one
   --renderer=NAME     rendering backend; only 'software' exists
   --cpu-path=NAME     pixel kernels: auto (default), c3, sse2 or avx2
-  --font=PATH         font file to use instead of the system monospace font
-  --font-size=N       size of the text in pixels, 15 by default
+
   --diagnostics       log debug messages and print a summary on exit
-  --title-bar         draw the own title bar even if the compositor offers one
+  --frame-log=PATH    write the times of every frame to a file
   --demo              show the demonstration of the renderer instead of a terminal
   --frame-test=N      draw N animated frames paced by the compositor, then exit
 `;
@@ -23,20 +31,25 @@ struct Options
 {
 	bool help;
 	bool version;
-	bool diagnostics;
+	bool check_config;
+	bool no_config;
+	String config_path;
+	<* `key=value`, in this order after the configuration file. *>
+	String[MAX_CHANGES] changes;
+	int change_count;
+	<* Filled by load_config(). *>
+	Config config;
+
 	String font_path;
-	<* Kernel selection; only meaningful when forced, otherwise the best supported path is used. *>
-	bool force_cpu_path;
-	CpuPath cpu_path;
 	<* Number of frames to draw in the frame pacing test, 0 for normal operation. *>
 	int frame_test;
 	bool demo;
 	bool title_bar;
-	int font_size;
 	<* The program to run and its arguments. Empty for the shell. *>
 	String[] command;
 }
 
+const int MAX_CHANGES @private = 64;
 const int MAX_TEST_FRAMES @private = 1_000_000;
 
 <*
@@ -46,7 +59,7 @@ const int MAX_TEST_FRAMES @private = 1_000_000;
 fn Options? parse_options(String[] args, String* message)
 {
 	*message = "";
-	Options options = { .font_size = DEFAULT_FONT_SIZE };
+	Options options;
 	foreach (index, arg : args)
 	{
 		if (arg == "-e")
@@ -70,7 +83,18 @@ fn Options? parse_options(String[] args, String* message)
 		{
 			case "--help":        options.help = true;
 			case "--version":     options.version = true;
-			case "--diagnostics": options.diagnostics = true;
+			case "--diagnostics": options.change("diagnostics.enabled", "true", message)!;
+			case "--no-config":   options.no_config = true;
+			case "--check-config": options.check_config = true;
+			case "--config":
+				needs_value = true;
+				options.config_path = value;
+			case "--set":
+				needs_value = true;
+				if (value.len) options.change("", value, message)!;
+			case "--frame-log":
+				needs_value = true;
+				if (value.len) options.change("diagnostics.frame_log", value, message)!;
 			case "--demo":        options.demo = true;
 			case "--title-bar":   options.title_bar = true;
 			case "--renderer":
@@ -82,26 +106,13 @@ fn Options? parse_options(String[] args, String* message)
 				}
 			case "--cpu-path":
 				needs_value = true;
-				options.force_cpu_path = value != "auto";
-				if (!has_value || !options.force_cpu_path) break;
-				CpuPath? path = CpuPath::lookup_field(label, value);
-				if (catch path)
-				{
-					*message = string::tformat("unknown CPU path '%s', expected auto, c3, sse2 or avx2", value);
-					return INVALID_ARGUMENTS~;
-				}
-				options.cpu_path = path;
+				if (value.len) options.change("renderer.cpu_path", value, message)!;
 			case "--font":
 				needs_value = true;
 				options.font_path = value;
 			case "--font-size":
 				needs_value = true;
-				options.font_size = value.to_int() ?? 0;
-				if (has_value && (options.font_size < MIN_FONT_SIZE || options.font_size > MAX_FONT_SIZE))
-				{
-					*message = string::tformat("--font-size needs a number from %d to %d", MIN_FONT_SIZE, MAX_FONT_SIZE);
-					return INVALID_ARGUMENTS~;
-				}
+				if (value.len) options.change("font.size", value, message)!;
 			case "--frame-test":
 				needs_value = true;
 				options.frame_test = value.to_int() ?? 0;
@@ -121,4 +132,33 @@ fn Options? parse_options(String[] args, String* message)
 		}
 	}
 	return options;
+}
+
+<* Remembers a setting from the command line. In contrast to the file, mistakes are errors there. *>
+fn void? Options.change(&self, String key, String value, String* message)
+{
+	String change = key.len ? string::tformat("%s=%s", key, value) : value;
+	Problems problems;
+	problems.text.init(tmem);
+	Config check = config::defaults();
+	check.override(change, &problems);
+	if (self.change_count == MAX_CHANGES) problems.add("--set", 0, "too many settings");
+	if (problems.count)
+	{
+		*message = problems.text.str_view().trim();
+		return INVALID_ARGUMENTS~;
+	}
+	self.changes[self.change_count++] = change;
+}
+
+<* Reads the configuration file and applies the settings of the command line on top of it. *>
+fn void Options.load_config(&self, Problems* problems)
+{
+	self.config = config::defaults();
+	if (!self.no_config)
+	{
+		bool named = self.config_path.len != 0;
+		self.config.load(named ? self.config_path : config::default_path(), named, problems);
+	}
+	foreach (change : self.changes[:self.change_count]) self.config.override(change, problems);
 }

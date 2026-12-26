@@ -1,6 +1,6 @@
 module bt;
 import std::io, std::core::log, libc;
-import bt::app;
+import bt::app, bt::config;
 
 fn int main(String[] args) => @pool()
 {
@@ -23,12 +23,23 @@ fn int main(String[] args) => @pool()
 		return 0;
 	}
 
+	Problems problems;
+	problems.text.init(tmem);
+	options.load_config(&problems);
+	if (options.check_config)
+	{
+		io::print(problems.text.str_view());
+		if (!problems.count) io::printfn("%s: no mistakes found", options.config_path.len ? options.config_path : config::default_path());
+		return problems.count ? 1 : 0;
+	}
+	if (problems.count) io::eprintf("%s", problems.text.str_view());
+
 	// Whoever a paste is sent to may stop reading at any time.
 	const CInt SIGPIPE = 13;
 	libc::signal(SIGPIPE, (SignalFunction)(void*)(uptr)1); // SIG_IGN
 
-	log::set_priority_all(options.diagnostics ? log::LogPriority.DEBUG : log::LogPriority.WARN);
-	if (catch err = app::run(options))
+	log::set_priority_all(options.config.diagnostics ? log::LogPriority.DEBUG : log::LogPriority.WARN);
+	if (catch err = app::run(&options, &problems))
 	{
 		log::error("exiting: %s", err);
 		return 1;

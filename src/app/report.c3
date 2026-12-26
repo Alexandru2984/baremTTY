@@ -8,7 +8,8 @@ fn void report_window(Window* window, KernelSet kernels)
 {
 	Metrics* metrics = &window.metrics;
 	io::eprintfn("window=%dx%d", window.width, window.height);
-	io::eprintfn("scale=%d", window.scale);
+	io::eprintfn("scale=%.4g", window.scale.factor());
+	io::eprintfn("refresh_mhz=%d", window.refresh_rate());
 	io::eprintfn("cpu_path=%s", kernels.name);
 	io::eprintfn("frames_submitted=%d", metrics.frames_submitted);
 	io::eprintfn("frame_callbacks=%d", metrics.frame_callbacks);

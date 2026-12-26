@@ -3,7 +3,7 @@
  specific display server; a backend translates its native events into these types.
 *>
 module bt::platform;
-import std::math @norecurse;
+import std::math @norecurse, std::time;
 import bt::gfx, bt::input;
 
 const int MAX_DAMAGE @private = 16;
@@ -32,15 +32,36 @@ fn void Damage.add(&self, Rect rect)
 	last.height = bottom - last.y;
 }
 
+<*
+ Physical pixels per logical unit, in steps of 1/120 like in the fractional scale protocol. A value
+ in logical units is always converted at once, so rounding errors do not add up.
+*>
+struct Scale
+{
+	int parts;
+}
+
+const int SCALE_UNIT = 120;
+
+fn Scale whole_scale(int factor) => { factor * SCALE_UNIT };
+fn double Scale.factor(self) => (double)self.parts / SCALE_UNIT;
+<* The nearest number of pixels, half of one is rounded up. *>
+fn int Scale.pixels(self, int logical) => (int)(((long)logical * self.parts + SCALE_UNIT / 2) / SCALE_UNIT);
+<* The next whole factor, for images that only exist in whole sizes. *>
+fn int Scale.ceiling(self) => (self.parts + SCALE_UNIT - 1) / SCALE_UNIT;
+fn bool Scale.equals(self, Scale other) @operator(==) => self.parts == other.parts;
+
 struct FrameInfo
 {
 	<* Window size in logical coordinates, the unit of pointer events. *>
 	int width;
 	int height;
-	<* Physical pixels per logical unit. The framebuffer is exactly this much larger. *>
-	int scale;
+	<* The framebuffer has scale.pixels(width) x scale.pixels(height) pixels. *>
+	Scale scale;
 	<* The compositor draws a title bar and borders. *>
 	bool decorated;
+	<* Nothing but the window is on the screen. *>
+	bool fullscreen;
 	<* The edges of the window cannot be dragged: it is maximized, tiled or covers the screen. *>
 	bool fixed_edges;
 	<*
@@ -50,6 +71,8 @@ struct FrameInfo
 	ulong contents;
 	<* To be filled by the handler. If it stays empty, everything counts as changed. *>
 	Damage damage;
+	<* When the input arrived whose effect this frame shows, 0 if there was none. Set by the handler. *>
+	Clock input;
 }
 
 <* Implemented by the application, called by the backend from inside its event loop. *>
@@ -57,6 +80,11 @@ interface WindowHandler
 {
 	<* Draws a frame. `target` is only valid during the call, see FrameInfo for what it contains. *>
 	fn void draw(Framebuffer* target, FrameInfo* info);
+	<*
+	 The logical size the window should have, as long as it may choose. Asked before the first
+	 frame and when the scale changes.
+	*>
+	fn void preferred_size(Scale scale, bool decorated, int* width, int* height);
 	fn void key_event(KeyEvent* event);
 	fn void pointer_event(PointerEvent* event);
 	fn void focus_changed(bool focused);
@@ -84,9 +112,10 @@ struct WindowOptions
 {
 	ZString title;
 	ZString app_id;
-	<* Used when the display server leaves the size to the client. *>
-	int width;
-	int height;
 	<* Do not ask the compositor for a title bar and borders. *>
 	bool undecorated;
+	<* Frames per second, 0 for as many as the display shows. *>
+	int frame_limit;
+	<* Keep the times of all frames, see Window.frames. *>
+	bool log_frames;
 }

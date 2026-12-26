@@ -1,14 +1,15 @@
 <* Setup shared by the terminal and the demonstration. *>
 module bt::app;
 import std::core::log;
-import bt::cpu, bt::gfx, bt::text, bt::demo;
+import bt::config, bt::cpu, bt::gfx, bt::text, bt::demo;
 
 const String VERSION = "0.2.0";
 
-fn void? run(Options options)
+fn void? run(Options* options, Problems* problems)
 {
+	Config* config = &options.config;
 	uint features = cpu::detect();
-	CpuPath path = options.force_cpu_path ? options.cpu_path : gfx::best_path(features);
+	CpuPath path = config.force_cpu_path ? config.cpu_path : gfx::best_path(features);
 	KernelSet? kernels = gfx::kernels_for(path, features);
 	if (catch err = kernels)
 	{
@@ -20,13 +21,17 @@ fn void? run(Options options)
 
 	defer text::shut_down();
 	if (options.demo || options.frame_test) return demo::run(options, kernels);
-	return run_terminal(options, kernels);
+	return run_terminal(options, kernels, problems);
 }
 
-<* The font named on the command line, or the monospace font of the system in this style. *>
-fn FontFile? choose_font(String path, FontStyle style = REGULAR)
+<*
+ The font file named on the command line, or an installed font.
+ @param family : "Fontconfig decides if this family is not installed"
+*>
+fn FontFile? choose_font(String path, String family = "monospace", FontStyle style = REGULAR)
 {
 	if (path.len) return { path.zstr_tcopy(), 0 };
+	if (try named = text::find_font(tmem, family, style)) return named;
 	FontFile? found = text::find_monospace(tmem, style);
 	if (catch err = found)
 	{

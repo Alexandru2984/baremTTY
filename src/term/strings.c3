@@ -92,21 +92,21 @@ fn void Terminal.operating_system_command(&self, String text, String terminator)
 		case "104":
 			if (!arguments.len)
 			{
-				for (int i = 0; i < 256; i++) self.palette.colors[i] = initial_color(i);
+				self.palette.colors = self.defaults.palette.colors;
 			}
 			else if (try index = arguments.to_int())
 			{
-				if (index >= 0 && index < 256) self.palette.colors[index] = initial_color(index);
+				if (index >= 0 && index < 256) self.palette.colors[index] = self.defaults.palette.colors[index];
 			}
 			self.touch_all();
 		case "110":
-			self.palette.foreground = DEFAULT_FOREGROUND;
+			self.palette.foreground = self.defaults.palette.foreground;
 			self.touch_all();
 		case "111":
-			self.palette.background = DEFAULT_BACKGROUND;
+			self.palette.background = self.defaults.palette.background;
 			self.touch_all();
 		case "112":
-			self.palette.cursor = DEFAULT_CURSOR;
+			self.palette.cursor = self.defaults.palette.cursor;
 			self.touch_all();
 	}
 }
@@ -247,7 +247,7 @@ fn void Terminal.report_setting(&self, String setting)
 		case "r":
 			reply.appendf("\x1bP1$r%d;%dr\x1b\\", self.top + 1, self.bottom + 1);
 		case " q":
-			reply.appendf("\x1bP1$r%d q\x1b\\", 2 * self.cursor_shape.ordinal + 2);
+			reply.appendf("\x1bP1$r%d q\x1b\\", 2 * self.cursor_shape.ordinal + (self.cursor_blink ? 1 : 2));
 		default:
 			reply.append_string("\x1bP0$r\x1b\\");
 	}

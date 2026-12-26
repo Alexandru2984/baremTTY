@@ -4,11 +4,8 @@
 *>
 module bt::app;
 import std::io, std::core::log, std::math @norecurse, std::time;
-import bt::gfx, bt::text, bt::term, bt::pty, bt::input, bt::platform, bt::platform::wayland, bt::diag;
+import bt::config, bt::gfx, bt::text, bt::term, bt::pty, bt::input, bt::platform, bt::platform::wayland, bt::diag;
 
-const int DEFAULT_COLUMNS @private = 100;
-const int DEFAULT_ROWS @private = 30;
-const sz HISTORY_LINES @private = 10_000;
 const int LINES_PER_WHEEL_STEP @private = 3;
 
 <* Output is processed for at most this long before other events get their turn. *>
@@ -16,6 +13,9 @@ const long READ_SLICE @private = 4_000_000;
 <* A program that announces a frame has to finish it within this time, in milliseconds. *>
 const long SYNCHRONIZED_LIMIT @private = 150;
 const long AUTOSCROLL_INTERVAL @private = 40;
+const long BLINK_INTERVAL @private = 530;
+<* Without anything new the cursor stops blinking after about ten seconds, so the CPU can sleep. *>
+const int MAX_BLINKS @private = 20;
 
 <* In nanoseconds. *>
 const long DOUBLE_CLICK_TIME @private = 400_000_000;
@@ -36,6 +36,7 @@ enum Drag @private
 
 struct TerminalApp (WindowHandler)
 {
+	Config* config;
 	Window* window;
 	View view;
 	Terminal terminal;
@@ -78,33 +79,81 @@ struct TerminalApp (WindowHandler)
 	<* Deadlines, 0 if there is none. *>
 	Clock show_anyway;
 	Clock autoscroll;
+	Clock blink;
+	<* The cursor is in the invisible phase. *>
+	bool blinked_off;
+	int blinks;
+
+	<* When the oldest input arrived that no output has followed yet, and the oldest one with output that is not shown yet. *>
+	Clock input;
+	Clock answered_input;
 
 	long bytes_read;
 	fault failure;
 }
 
-fn void? run_terminal(Options options, KernelSet kernels)
+fn void? run_terminal(Options* options, KernelSet kernels, Problems* problems)
 {
-	TerminalApp app = { .view.kernels = kernels, .layout_changed = 1, .title_changed = 1, .bar_changed = 1 };
+	Config* config = &options.config;
+	TerminalApp app = { .config = config, .view.kernels = kernels, .layout_changed = 1, .title_changed = 1, .bar_changed = 1 };
 	View* view = &app.view;
 	defer app.free();
-	view.load_fonts(options.font_path, options.font_size)!;
-	app.terminal.init(DEFAULT_COLUMNS, DEFAULT_ROWS, HISTORY_LINES);
-	app.terminal.version = VERSION;
-	app.pty = pty::spawn(options.command, DEFAULT_COLUMNS, DEFAULT_ROWS, VERSION)!;
+	view.load_fonts(options.font_path, config, problems)!;
+	app.start_terminal(problems);
+	app.pty = pty::spawn(choose_command(options), config.columns, config.rows, config.term, VERSION)!;
 
 	app.window = wayland::open({
 		.title = "baremTTY",
 		.app_id = "baremtty",
-		.width = view.width_for(DEFAULT_COLUMNS),
-		.height = view.height_for(DEFAULT_ROWS),
 		.undecorated = options.title_bar,
+		.frame_limit = config.frame_limit,
+		.log_frames = config.frame_log.len != 0,
 	}, &app)!;
 	app.window.watch(app.pty.master);
 	app.window.watch(app.pty.process);
-	defer if (options.diagnostics) app.report(kernels);
+	defer if (config.diagnostics) app.report(kernels);
+	defer if (config.frame_log.len) app.write_frames(config.frame_log);
 	app.window.run()!;
 	if (app.failure) return app.failure~;
+}
+
+<* The program from the command line, or the shell. *>
+fn String[] choose_command(Options* options) @private
+{
+	if (options.command.len) return options.command;
+	Config* config = &options.config;
+	if (!config.shell.len && !config.shell_arguments.len) return {};
+	String[] command = mem::temp_array(String, config.shell_arguments.len + 1);
+	command[0] = config.shell.len ? config.shell : pty::default_shell().str_view();
+	command[1..] = config.shell_arguments[..];
+	return command;
+}
+
+fn void TerminalApp.start_terminal(&self, Problems* problems)
+{
+	Config* config = self.config;
+	Terminal* terminal = &self.terminal;
+	terminal.init(config.columns, config.rows, config.scrollback);
+	terminal.version = VERSION;
+	terminal.ambiguous_width = config.wide_ambiguous ? 2 : 1;
+	terminal.allow_clipboard = config.clipboard_write;
+
+	Defaults defaults = { .palette = term::initial_palette(), .cursor_shape = config.cursor_shape, .cursor_blink = config.cursor_blink };
+	defaults.palette.foreground = config.foreground;
+	defaults.palette.background = config.background;
+	defaults.palette.cursor = config.cursor_color;
+	defaults.palette.colors[:16] = config.palette[..];
+	terminal.use_defaults(defaults);
+
+	// Started from a menu, nobody would see them on the standard error output.
+	String[] lines = problems.text.str_view().trim().tsplit("\n");
+	foreach (line : problems.count ? lines : {})
+	{
+		terminal.feed("\e[33mbaremtty: ");
+		foreach (i, &c : line) if (*c < ' ' || *c == 0x7F) *c = '?';
+		terminal.feed(line);
+		terminal.feed("\e[m\r\n");
+	}
 }
 
 fn void TerminalApp.free(&self)
@@ -113,6 +162,19 @@ fn void TerminalApp.free(&self)
 	if (self.pty.pid || self.pty.master) self.pty.close();
 	self.terminal.free();
 	self.view.free();
+}
+
+fn void TerminalApp.write_frames(&self, String path)
+{
+	if (catch err = self.window.frames.write(path)) log::error("cannot write the times of the frames to %s: %s", path, err);
+}
+
+fn void TerminalApp.preferred_size(&self, Scale scale, bool decorated, int* width, int* height) @dynamic
+{
+	if (catch err = self.view.size_for(scale, decorated, self.terminal.columns, self.terminal.rows, width, height))
+	{
+		log::warn("cannot scale the font: %s", err);
+	}
 }
 
 fn void TerminalApp.report(&self, KernelSet kernels)
@@ -177,6 +239,8 @@ fn void TerminalApp.draw(&self, Framebuffer* target, FrameInfo* info) @dynamic
 	// Not visible outside of the window, which an empty list would not say.
 	if (!damage.count) damage.add({ 0, 0, 1, 1 });
 	self.shown = terminal.drawn();
+	info.input = self.answered_input;
+	self.answered_input = (Clock)0;
 	info.contents = self.shown;
 }
 
@@ -217,7 +281,7 @@ fn void TerminalApp.find_changes(&self)
 {
 	Terminal* terminal = &self.terminal;
 	CursorLook cursor = {
-		.visible = !terminal.modes.hide_cursor && terminal.cursor.y + terminal.view < terminal.rows,
+		.visible = !terminal.modes.hide_cursor && !self.blinked_off && terminal.cursor.y + terminal.view < terminal.rows,
 		.focused = self.focused,
 		.x = terminal.cursor.x,
 		.y = terminal.cursor.y,
@@ -297,6 +361,11 @@ fn void TerminalApp.read_output(&self)
 		self.window.watch(self.pty.master, self.pty.wants_to_write());
 	}
 	if (!changed) return;
+	if (self.input != (Clock)0)
+	{
+		if (self.answered_input == (Clock)0) self.answered_input = self.input;
+		self.input = (Clock)0;
+	}
 	if (terminal.title_changed)
 	{
 		terminal.title_changed = false;
@@ -304,6 +373,7 @@ fn void TerminalApp.read_output(&self)
 		self.title_changed = terminal.frame;
 	}
 	self.hand_over_clipboard();
+	self.restart_blinking();
 	if (!terminal.modes.synchronized)
 	{
 		self.show_anyway = (Clock)0;
@@ -323,6 +393,7 @@ fn void TerminalApp.hand_over_clipboard(&self)
 	if (!terminal.wants_clipboard && !terminal.wants_primary) return;
 	log::debug("the program has set the clipboard (%d bytes)", terminal.clipboard.len());
 	if (terminal.wants_clipboard) self.window.copy_text(terminal.clipboard.str_view());
+	if (terminal.wants_primary) self.window.offer_primary(terminal.clipboard.str_view());
 	terminal.wants_clipboard = false;
 	terminal.wants_primary = false;
 	terminal.clipboard.clear();
@@ -334,11 +405,15 @@ fn void TerminalApp.send(&self, String data)
 	if (!self.pty.hung_up) self.window.watch(self.pty.master, self.pty.wants_to_write());
 }
 
-<* There is a single timer for both deadlines. *>
+<* There is a single timer for all deadlines. *>
 fn void TerminalApp.update_timer(&self)
 {
-	Clock next = self.show_anyway;
-	if (next == (Clock)0 || (self.autoscroll != (Clock)0 && self.autoscroll < next)) next = self.autoscroll;
+	Clock next;
+	Clock[*] deadlines = { self.show_anyway, self.autoscroll, self.blink };
+	foreach (deadline : deadlines)
+	{
+		if (deadline != (Clock)0 && (next == (Clock)0 || deadline < next)) next = deadline;
+	}
 	if (next == (Clock)0)
 	{
 		self.window.stop_timer();
@@ -361,7 +436,23 @@ fn void TerminalApp.timer_expired(&self) @dynamic
 		self.autoscroll = (Clock)0;
 		if (self.drag == SELECTION) self.drag_selection();
 	}
+	if (self.blink != (Clock)0 && now >= self.blink)
+	{
+		self.blinked_off = !self.blinked_off;
+		self.blink = ++self.blinks < MAX_BLINKS ? now + (NanoDuration)(BLINK_INTERVAL * 1_000_000) : (Clock)0;
+		self.window.request_redraw();
+	}
 	self.update_timer();
+}
+
+<* Shows the cursor and starts from there, if it blinks at all. The caller updates the timer. *>
+fn void TerminalApp.restart_blinking(&self)
+{
+	Terminal* terminal = &self.terminal;
+	self.blinked_off = false;
+	self.blinks = 0;
+	bool blinks = self.focused && !terminal.modes.hide_cursor && (terminal.cursor_blink || terminal.modes.blink_cursor);
+	self.blink = blinks ? clock::now() + (NanoDuration)(BLINK_INTERVAL * 1_000_000) : (Clock)0;
 }
 
 // ---- Keyboard ----
@@ -373,6 +464,8 @@ fn void TerminalApp.focus_changed(&self, bool focused) @dynamic
 	self.title_bar.focused = focused;
 	self.title_changed = self.terminal.frame;
 	if (self.terminal.modes.focus_events) self.send(focused ? "\e[I" : "\e[O");
+	self.restart_blinking();
+	self.update_timer();
 	self.window.request_redraw();
 }
 
@@ -398,7 +491,14 @@ fn void TerminalApp.key_event(&self, KeyEvent* event) @dynamic
 	defer bytes.free();
 	self.terminal.encode_key(event, &bytes);
 	if (!bytes.len()) return;
+	if (self.input == (Clock)0) self.input = clock::now();
 	if (event.pressed && !event.is_modifier()) self.scroll_view(-self.terminal.view);
+	if (self.blink != (Clock)0 || self.blinks)
+	{
+		self.restart_blinking();
+		self.update_timer();
+		self.window.request_redraw();
+	}
 	self.send(bytes.str_view());
 }
 
@@ -446,8 +546,11 @@ fn bool TerminalApp.shortcut(&self, KeyEvent* event)
 		case '-':
 		case input::KEY_KP_SUBTRACT:
 			self.set_font_size(self.view.font_size - 1);
+		case input::KEY_F11:
+			if (!held.shift) return false;
+			self.window.toggle_fullscreen();
 		case '0':
-			self.set_font_size(DEFAULT_FONT_SIZE);
+			self.set_font_size(self.config.font_size);
 		default:
 			return false;
 	}
@@ -456,17 +559,26 @@ fn bool TerminalApp.shortcut(&self, KeyEvent* event)
 
 fn void TerminalApp.set_font_size(&self, int size)
 {
-	self.view.font_size = math::clamp(size, MIN_FONT_SIZE, MAX_FONT_SIZE);
+	self.view.font_size = math::clamp(size, config::MIN_FONT_SIZE, config::MAX_FONT_SIZE);
 	self.window.request_redraw();
 }
 
-fn void TerminalApp.copy_selection(&self)
+<* Selected text goes to the clipboard on request, and to the primary selection at once. *>
+fn void TerminalApp.copy_selection(&self, bool primary = false)
 {
 	DString text;
 	text.init(mem);
 	defer text.free();
 	self.terminal.copy_selection(&text);
-	if (text.len()) self.window.copy_text(text.str_view());
+	if (!text.len()) return;
+	if (primary)
+	{
+		self.window.offer_primary(text.str_view());
+	}
+	else
+	{
+		self.window.copy_text(text.str_view());
+	}
 }
 
 fn void TerminalApp.text_pasted(&self, String text) @dynamic
@@ -490,8 +602,8 @@ fn void TerminalApp.scroll_view(&self, sz count)
 
 fn void TerminalApp.pointer_event(&self, PointerEvent* event) @dynamic
 {
-	self.pointer_x = event.x * self.view.scale;
-	self.pointer_y = event.y * self.view.scale;
+	self.pointer_x = event.x * self.view.scale.factor();
+	self.pointer_y = event.y * self.view.scale.factor();
 	switch (event.action)
 	{
 		case PRESS:
@@ -516,7 +628,7 @@ fn void TerminalApp.find_link(&self, Modifiers held)
 {
 	uint link;
 	Rect area = self.view.row_area(0, self.view.rows);
-	if (held.ctrl && contains(area, self.pointer_x, self.pointer_y) && !self.reports_mouse())
+	if (held.ctrl && self.config.open_links && contains(area, self.pointer_x, self.pointer_y) && !self.reports_mouse())
 	{
 		Position cell = self.view.cell_at(self.pointer_x, self.pointer_y);
 		if (cell.x < self.terminal.columns && cell.y < self.terminal.rows) link = self.terminal.link_at(cell.x, cell.y - self.terminal.view);
@@ -558,7 +670,7 @@ fn bool TerminalApp.over_bar_area(&self)
 {
 	Rect track = self.view.bar_track();
 	// Reaches to the edge of the window.
-	track.x -= 2 * self.view.scale;
+	track.x -= self.view.scale.pixels(2);
 	track.width = self.view.width - track.x;
 	return self.thumb.height && contains(track, self.pointer_x, self.pointer_y);
 }
@@ -632,6 +744,7 @@ fn void TerminalApp.press(&self, PointerEvent* event)
 		self.report_mouse(PRESS, button, cell);
 		return;
 	}
+	if (event.button == input::BUTTON_MIDDLE) self.window.request_primary_paste();
 	if (event.button != input::BUTTON_LEFT) return;
 	self.find_link(self.window.held_modifiers());
 	self.pressed_link = self.view.hovered_link;
@@ -709,7 +822,11 @@ fn void TerminalApp.release(&self, PointerEvent* event)
 		case SELECTION:
 			self.autoscroll = (Clock)0;
 			self.update_timer();
-			if (self.terminal.selection.active) break;
+			if (self.terminal.selection.active)
+			{
+				self.copy_selection(primary: true);
+				break;
+			}
 			if (self.pressed_link)
 			{
 				self.find_link(self.window.held_modifiers());
@@ -840,7 +957,7 @@ fn void TerminalApp.wheel(&self, PointerEvent* event)
 	if (!event.scroll_steps)
 	{
 		// Collect small movements until they make up a line.
-		self.scroll_rest += event.scroll_distance * self.view.scale / self.view.cell_height;
+		self.scroll_rest += event.scroll_distance * self.view.scale.factor() / self.view.cell_height;
 		lines = (int)self.scroll_rest;
 		self.scroll_rest -= lines;
 	}

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=baremTTY
+GenericName=Terminal
+Comment=Terminal emulator for Wayland
+Exec=baremtty
+TryExec=baremtty
+Icon=baremtty
+Terminal=false
+Categories=System;TerminalEmulator;
+Keywords=shell;prompt;command;commandline;
+StartupNotify=false
+StartupWMClass=baremtty

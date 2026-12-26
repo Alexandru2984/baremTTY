@@ -75,7 +75,7 @@ fn void settings_can_be_queried()
 	expect_reply(&t, "\e[1;3;4:3;31;48:2::1:2:3m\eP$qm\e\\", "\eP1$r0;1;3;4:3;38:5:1;48:2::1:2:3m\e\\");
 	expect_reply(&t, "\e[m\e[4;9;94m\eP$qm\e\\", "\eP1$r0;9;4;38:5:12m\e\\");
 	expect_reply(&t, "\e[5;10r\eP$qr\e\\", "\eP1$r5;10r\e\\");
-	expect_reply(&t, "\e[5 q\eP$q q\e\\", "\eP1$r6 q\e\\");
+	expect_reply(&t, "\e[5 q\eP$q q\e\\", "\eP1$r5 q\e\\");
 	expect_reply(&t, "\eP$q\"p\e\\", "\eP0$r\e\\");
 	// "Co", "TN", an unknown name and nonsense.
 	expect_reply(&t, "\eP+q436f;544E;5858;7;zz\e\\", "\eP1+r436f=323536\e\\\eP1+r544E=787465726d2d626172656d747479\e\\\eP0+r5858\e\\");

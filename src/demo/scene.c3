@@ -35,7 +35,7 @@ const int CURSOR_GAP @private = 12;
 struct Painter @private
 {
 	Canvas* canvas;
-	int scale;
+	Scale scale;
 }
 
 fn void Painter.fill(&self, int x, int y, int width, int height, uint rgb)
@@ -50,17 +50,20 @@ fn void Painter.blend(&self, int x, int y, int width, int height, uint argb)
 
 fn void Painter.outline(&self, int x, int y, int width, int height, uint rgb, int thickness = 1)
 {
-	self.canvas.outline(self.scaled(x, y, width, height), rgb, thickness * self.scale);
+	self.canvas.outline(self.scaled(x, y, width, height), rgb, math::max(self.scale.pixels(thickness), 1));
 }
 
 fn int Painter.text(&self, Font* font, int x, int y, String content, uint rgb)
 {
-	return text::draw(self.canvas, font, x * self.scale, y * self.scale, content, rgb);
+	return text::draw(self.canvas, font, self.scale.pixels(x), self.scale.pixels(y), content, rgb);
 }
 
 fn Rect Painter.scaled(&self, int x, int y, int width, int height)
 {
-	return { x * self.scale, y * self.scale, width * self.scale, height * self.scale };
+	// Neighbors share their edge at any scale.
+	int left = self.scale.pixels(x);
+	int top = self.scale.pixels(y);
+	return { left, top, self.scale.pixels(x + width) - left, self.scale.pixels(y + height) - top };
 }
 
 fn Rect Painter.scaled_rect(&self, Rect rect) => self.scaled(rect.x, rect.y, rect.width, rect.height);
@@ -71,8 +74,8 @@ fn void draw_scene(Demo* demo, Canvas* canvas, FrameInfo info) @private
 	uint accent = ACCENTS[demo.accent];
 
 	canvas.clear(BACKGROUND);
-	for (int x = 0; x < info.width; x += MARGIN) canvas.vertical_line(x * info.scale, 0, canvas.target.height, GRID);
-	for (int y = 0; y < info.height; y += MARGIN) canvas.horizontal_line(0, y * info.scale, canvas.target.width, GRID);
+	for (int x = 0; x < info.width; x += MARGIN) canvas.vertical_line(info.scale.pixels(x), 0, canvas.target.height, GRID);
+	for (int y = 0; y < info.height; y += MARGIN) canvas.horizontal_line(0, info.scale.pixels(y), canvas.target.width, GRID);
 
 	painter.fill(0, 0, info.width, HEADER_HEIGHT, HEADER);
 	painter.fill(0, HEADER_HEIGHT, info.width, 3, demo.focused ? accent : BORDER);
@@ -98,7 +101,7 @@ fn void draw_info(Demo* demo, Painter* painter, FrameInfo info) @private
 	char[160] buffer;
 	info_row(demo, painter, &y, "Renderer", "software, wl_shm XRGB8888");
 	info_row(demo, painter, &y, "CPU path", demo.kernels.name);
-	info_row(demo, painter, &y, "Window", string::bformat(&buffer, "%d x %d, scale %d", info.width, info.height, info.scale));
+	info_row(demo, painter, &y, "Window", string::bformat(&buffer, "%d x %d, scale %.4g", info.width, info.height, info.scale.factor()));
 	info_row(demo, painter, &y, "Framebuffer", string::bformat(&buffer, "%d x %d, stride %d bytes", target.width, target.height, target.stride));
 	info_row(demo, painter, &y, "Render time", string::bformat(&buffer, "last %.3f ms, median %.3f ms",
 		milliseconds(metrics.render_time.last()), milliseconds(render.median)));
@@ -260,7 +263,7 @@ fn void draw_cursor(Demo* demo, Painter* painter, Rect cells, uint accent) @priv
 	Rect block = { x, y, font.advance, font.line_height };
 	if (!demo.focused)
 	{
-		painter.canvas.outline(block, accent, painter.scale);
+		painter.canvas.outline(block, accent, math::max(painter.scale.pixels(1), 1));
 		return;
 	}
 	painter.canvas.fill_rect(block, accent);

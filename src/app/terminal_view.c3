@@ -1,19 +1,13 @@
 <* Geometry of the terminal window and drawing of its cells. *>
 module bt::app;
 import std::core::log, std::math @norecurse;
-import bt::gfx, bt::text, bt::term, bt::platform;
-
-const int DEFAULT_FONT_SIZE = 15;
-const int MIN_FONT_SIZE = 6;
-const int MAX_FONT_SIZE = 72;
+import bt::config, bt::gfx, bt::text, bt::term, bt::platform;
 
 // In logical pixels.
-const int CELL_MARGIN @private = 8;
 const int TITLE_BAR_HEIGHT @private = 34;
 const int BAR_WIDTH @private = 8;
 const int BAR_MIN_THUMB @private = 24;
 
-const uint SELECTION_COLOR @private = 0x2F4C6E;
 const char DIM_OPACITY @private = 150;
 const uint STATUS_BACKGROUND @private = 0x3B4656;
 const uint STATUS_TEXT @private = 0xE8EDF3;
@@ -25,11 +19,15 @@ struct View
 	Font font;
 	<* Look for ligatures of the font in programming operators. *>
 	bool ligatures;
+	uint selection_color;
+	<* Around the cells, in logical pixels. *>
+	int padding;
 	int font_size;
-	int scale;
+	Scale scale;
 	int width;
 	int height;
-	bool decorated;
+	<* Without the own title bar. *>
+	bool bare;
 
 	int cell_width;
 	int cell_height;
@@ -37,7 +35,7 @@ struct View
 	int rows;
 	int left;
 	int top;
-	<* 0 if the compositor draws the title bar. *>
+	<* 0 if the compositor draws the title bar or the window fills the screen. *>
 	int title_height;
 	<* The number of the link to be underlined, 0 for none. *>
 	uint hovered_link;
@@ -64,18 +62,30 @@ fn bool CursorLook.equals(self, CursorLook other) @operator(==)
 		&& self.shape == other.shape && self.color == other.color;
 }
 
-fn void? View.load_fonts(&self, String path, int size) => @pool()
+<* @param path : "A font file to use for everything, or empty" *>
+fn void? View.load_fonts(&self, String path, Config* config, Problems* problems) => @pool()
 {
-	self.font_size = size;
-	self.scale = 1;
-	FontFile regular = choose_font(path)!;
+	self.font_size = config.font_size;
+	self.padding = config.padding;
+	self.selection_color = config.selection;
+	self.ligatures = config.ligatures;
+	self.font.plain_emoji = !config.color_emoji;
+	self.font.fallback.preferred = config.font_fallback;
+	self.scale = platform::whole_scale(1);
+	String family = config.font_family;
+	if (!path.len && @catch(text::find_font(tmem, family)))
+	{
+		problems.add("font.family", 0, "there is no font '%s'", family);
+		family = "monospace";
+	}
+	FontFile regular = choose_font(path, family)!;
 	log::debug("font: %s (face %d)", regular.path, regular.index);
-	self.font.load(regular, size)!;
+	self.font.load(regular, self.font_size)!;
 	foreach (style : FontStyle::values)
 	{
 		// A font named by its file has no known relatives.
 		if (path.len || style == REGULAR) continue;
-		FontFile? file = choose_font("", style);
+		FontFile? file = choose_font("", family, style);
 		if (catch file) continue;
 		if (file.path.str_view() == regular.path.str_view() && file.index == regular.index) continue;
 		if (catch err = self.font.load_style(style, file, false)) log::warn("no %s font: %s", style, err);
@@ -97,30 +107,40 @@ fn void View.free(&self)
 	*self = {};
 }
 
-<* Logical window size for a number of cells. *>
-fn int View.width_for(&self, int columns) => columns * self.cell_width + 2 * CELL_MARGIN + BAR_WIDTH;
-fn int View.height_for(&self, int rows) => rows * self.cell_height + 2 * CELL_MARGIN + TITLE_BAR_HEIGHT;
+<* The smallest logical size with room for a number of cells. *>
+fn void? View.size_for(&self, Scale scale, bool bare, int columns, int rows, int* width, int* height)
+{
+	self.font.set_pixel_size(math::max(scale.pixels(self.font_size), 1))!;
+	self.measure();
+	long parts = scale.parts;
+	int cells_wide = (int)(((long)columns * self.cell_width * platform::SCALE_UNIT + parts - 1) / parts);
+	int cells_high = (int)(((long)rows * self.cell_height * platform::SCALE_UNIT + parts - 1) / parts);
+	*width = cells_wide + 2 * self.padding + BAR_WIDTH;
+	*height = cells_high + 2 * self.padding + (bare ? 0 : TITLE_BAR_HEIGHT);
+}
 
 <* Computes the geometry for a frame. Returns whether anything is different. *>
 fn bool? View.layout(&self, FrameInfo* info)
 {
-	int size = self.font_size * info.scale;
-	int width = info.width * info.scale;
-	int height = info.height * info.scale;
+	Scale scale = info.scale;
+	int size = math::max(scale.pixels(self.font_size), 1);
+	int width = scale.pixels(info.width);
+	int height = scale.pixels(info.height);
+	bool bare = info.decorated || info.fullscreen;
 	if (size == self.font.pixel_size && width == self.width && height == self.height
-		&& info.scale == self.scale && info.decorated == self.decorated) return false;
+		&& scale == self.scale && bare == self.bare) return false;
 
 	self.font.set_pixel_size(size)!;
 	self.measure();
-	self.scale = info.scale;
+	self.scale = scale;
 	self.width = width;
 	self.height = height;
-	self.decorated = info.decorated;
-	self.title_height = info.decorated ? 0 : math::min(TITLE_BAR_HEIGHT * info.scale, height);
-	int margin = CELL_MARGIN * info.scale;
+	self.bare = bare;
+	self.title_height = bare ? 0 : math::min(scale.pixels(TITLE_BAR_HEIGHT), height);
+	int margin = scale.pixels(self.padding);
 	self.left = margin;
 	self.top = self.title_height + margin;
-	self.columns = math::max((width - 2 * margin - BAR_WIDTH * info.scale) / self.cell_width, 1);
+	self.columns = math::max((width - 2 * margin - scale.pixels(BAR_WIDTH)) / self.cell_width, 1);
 	self.rows = math::max((height - self.top - margin) / self.cell_height, 1);
 	if (self.foreground.len < self.columns)
 	{
@@ -141,8 +161,8 @@ fn Rect View.row_area(&self, int row, int count = 1)
 <* Where the scroll bar moves. *>
 fn Rect View.bar_track(&self)
 {
-	int inset = 2 * self.scale;
-	int width = BAR_WIDTH * self.scale;
+	int inset = self.scale.pixels(2);
+	int width = self.scale.pixels(BAR_WIDTH);
 	return { self.width - width - inset, self.title_height + inset, width, math::max(self.height - self.title_height - 2 * inset, 0) };
 }
 
@@ -154,7 +174,7 @@ fn Rect View.bar_thumb(&self, Terminal* terminal)
 	if (!history || track.height <= 0) return {};
 	long total = history + terminal.rows;
 	int length = (int)((long)track.height * terminal.rows / total);
-	length = math::clamp(length, math::min(BAR_MIN_THUMB * self.scale, track.height), track.height);
+	length = math::clamp(length, math::min(self.scale.pixels(BAR_MIN_THUMB), track.height), track.height);
 	int offset = (int)((long)(track.height - length) * (history - terminal.view) / history);
 	return { track.x, track.y + offset, track.width, length };
 }
@@ -260,11 +280,11 @@ fn void View.draw_row(&self, Framebuffer* target, Terminal* terminal, int row, C
 	if (!has_cursor || block) return;
 
 	Rect box = { cursor.x * width, 0, wide_cursor ? 2 * width : width, height };
-	int thickness = math::max(self.scale * 2, height / 10);
+	int thickness = math::max(self.scale.pixels(2), height / 10);
 	switch
 	{
 		case !cursor.focused:
-			canvas.outline(box, cursor.color, self.scale);
+			canvas.outline(box, cursor.color, math::max(self.scale.pixels(1), 1));
 		case cursor.shape == BAR:
 			canvas.fill_rect({ box.x, 0, thickness, height }, cursor.color);
 		default:
@@ -375,13 +395,13 @@ fn void View.choose_colors(&self, Terminal* terminal, Cell[] cells, sz number)
 			background = swapped;
 		}
 		if (cell.flags & term::DIM) foreground = blend(foreground, background, DIM_OPACITY);
-		if (selected && terminal.is_selected(number, x)) background = SELECTION_COLOR;
+		if (selected && terminal.is_selected(number, x)) background = self.selection_color;
 		self.foreground[x] = foreground;
 		self.background[x] = background;
 	}
 	for (int x = (int)cells.len; x < self.columns; x++)
 	{
 		self.foreground[x] = default_foreground;
-		self.background[x] = selected && terminal.is_selected(number, x) ? SELECTION_COLOR : default_background;
+		self.background[x] = selected && terminal.is_selected(number, x) ? self.selection_color : default_background;
 	}
 }
