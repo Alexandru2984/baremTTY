@@ -87,25 +87,10 @@ fn void Canvas.run_kernel(&self, RectKernel kernel, Rect rect, uint color)
 fn void Canvas.draw_mask(&self, int x, int y, char[] coverage, int width, int height, uint rgb)
 {
 	Rect visible = clip({ x, y, width, height }, self.target.width, self.target.height);
-	uint red = rgb >> 16 & 0xFF;
-	uint green = rgb >> 8 & 0xFF;
-	uint blue = rgb & 0xFF;
-	for (int row = 0; row < visible.height; row++)
-	{
-		uint[] pixels = self.target.row(visible.y + row)[visible.x : visible.width];
-		sz offset = (sz)(visible.y - y + row) * (sz)width + (sz)(visible.x - x);
-		char[] mask = coverage[offset : visible.width];
-		foreach (i, alpha : mask)
-		{
-			if (!alpha) continue;
-			uint inverse = 255 - (uint)alpha;
-			uint pixel = pixels[i];
-			pixels[i] = OPAQUE
-				| div255(red * alpha + (pixel >> 16 & 0xFF) * inverse) << 16
-				| div255(green * alpha + (pixel >> 8 & 0xFF) * inverse) << 8
-				| div255(blue * alpha + (pixel & 0xFF) * inverse);
-		}
-	}
+	if (!visible.width) return;
+	sz offset = (sz)(visible.y - y) * (sz)width + (sz)(visible.x - x);
+	self.kernels.blend_mask(&self.target.row(visible.y)[visible.x], (usz)visible.width, (usz)visible.height, (usz)self.target.stride, rgb,
+	                        &coverage[offset], (usz)width);
 }
 
 <*
@@ -120,20 +105,38 @@ fn void Canvas.draw_image(&self, int x, int y, uint[] image, int width, int heig
 	Rect visible = clip({ x, y, width, height }, self.target.width, self.target.height);
 	for (int row = 0; row < visible.height; row++)
 	{
-		uint[] pixels = self.target.row(visible.y + row)[visible.x : visible.width];
+		// As pointers: a check of every index would keep the loops from being vectorized.
+		uint* pixels = self.target.row(visible.y + row)[visible.x : visible.width].ptr;
 		sz offset = (sz)(visible.y - y + row) * (sz)width + (sz)(visible.x - x);
-		foreach (i, over : image[offset : visible.width])
+		uint[] source = image[offset : visible.width];
+		// Two loops without branches, which the compiler vectorizes.
+		if (opacity == 255)
 		{
-			if (!over) continue;
-			uint inverse = 255 - div255((over >> 24) * opacity);
-			uint pixel = pixels[i];
-			uint result = OPAQUE;
-			for (uint shift = 0; shift < 24; shift += 8)
-			{
-				uint channel = div255((over >> shift & 0xFF) * opacity) + div255((pixel >> shift & 0xFF) * inverse);
-				result |= math::min(channel, 255u) << shift;
-			}
-			pixels[i] = result;
+			foreach (i, over : source) pixels[i] = blend_over(over, pixels[i]);
+			continue;
+		}
+		foreach (i, over : source)
+		{
+			uint faded = div255((over >> 24) * opacity) << 24 | div255((over >> 16 & 0xFF) * opacity) << 16
+				| div255((over >> 8 & 0xFF) * opacity) << 8 | div255((over & 0xFF) * opacity);
+			pixels[i] = blend_over(faded, pixels[i]);
 		}
 	}
+}
+
+<*
+ Composites one pixel with premultiplied alpha over an opaque one. Red and blue are computed together
+ in the two halves of a number, each as with div255(). Sums above 255 become 255.
+*>
+macro uint blend_over(uint over, uint pixel) @private
+{
+	const uint HALVES = 0x00FF00FF;
+	uint inverse = 255 - (over >> 24);
+	uint red_blue = (pixel & HALVES) * inverse + 0x00800080;
+	red_blue = (red_blue + (red_blue >> 8 & HALVES)) >> 8 & HALVES;
+	red_blue += over & HALVES;
+	uint excess = red_blue >> 8 & 0x00010001;
+	red_blue = (red_blue | ((excess << 8) - excess)) & HALVES;
+	uint green = div255((pixel >> 8 & 0xFF) * inverse) + (over >> 8 & 0xFF);
+	return OPAQUE | red_blue | math::min(green, 255u) << 8;
 }

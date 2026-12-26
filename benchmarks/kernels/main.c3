@@ -31,10 +31,23 @@ const Size[*] SIZES = {
 	{ "2560x1440", 2560, 1440, 0 },
 };
 
+<* Letters at 15 and 30 pixels. A mask of a whole framebuffer does not occur. *>
+const Size[*] MASK_SIZES = {
+	{ "cell 9x18", 9, 18, 1920 },
+	{ "cell 18x36", 18, 36, 3840 },
+};
+
+enum Operation : (String title)
+{
+	FILL { "fill_rect" },
+	BLEND { "blend_rect, alpha 0x80" },
+	MASK { "blend_mask" },
+}
+
 struct Candidate
 {
 	KernelSet kernels;
-	RectKernel kernel;
+	Operation operation;
 	int repetitions;
 	long[ROUNDS] samples;
 }
@@ -44,17 +57,21 @@ fn int main()
 	uint features = cpu::detect();
 	io::printfn("cpu_features: avx2 %s", cpu::can_use_avx2(features) ? "usable" : "not usable");
 	io::printfn("rounds: %d after %d warm-up rounds", ROUNDS, WARMUP_ROUNDS);
-	bool[2] operations = { false, true };
-	foreach (blend : operations)
+	foreach (operation : Operation::values)
 	{
-		io::printfn("\n%s", blend ? "blend_rect, alpha 0x80" : "fill_rect");
+		io::printfn("\n%s", operation.title);
 		io::printfn("%-12s %-6s %12s %8s %12s %10s %9s", "size", "path", "median us", "mad %", "p95 us", "GB/s", "vs c3");
-		foreach (&size : SIZES) measure(size, blend, features);
+		if (operation == MASK)
+		{
+			foreach (&size : MASK_SIZES) measure(size, operation, features);
+			continue;
+		}
+		foreach (&size : SIZES) measure(size, operation, features);
 	}
 	return 0;
 }
 
-fn void measure(Size* size, bool blend, uint features)
+fn void measure(Size* size, Operation operation, uint features)
 {
 	Layout layout = gfx::layout_for(size.framebuffer_width ?: size.width, size.height)!!;
 	void* memory = posix::mmap(null, (usz)layout.size, posix::PROT_READ | posix::PROT_WRITE, posix::MAP_PRIVATE | posix::MAP_ANONYMOUS, -1, 0);
@@ -70,7 +87,7 @@ fn void measure(Size* size, bool blend, uint features)
 		if (catch kernels) continue;
 		Candidate* candidate = &candidates[count++];
 		candidate.kernels = kernels;
-		candidate.kernel = blend ? kernels.blend_rect : kernels.fill_rect;
+		candidate.operation = operation;
 		candidate.repetitions = 1;
 		long single = math::max(sample(candidate, memory, size, layout.stride), 1L);
 		candidate.repetitions = (int)math::clamp(SAMPLE_NANOSECONDS / single, 1L, 100_000L);
@@ -100,11 +117,28 @@ fn void measure(Size* size, bool blend, uint features)
 <* Times `repetitions` calls. The kernel is only known at run time, so no call can be elided. *>
 fn long sample(Candidate* candidate, void* memory, Size* size, int stride) @noinline
 {
-	RectKernel kernel = @volatile_load(candidate.kernel);
+	if (candidate.operation == MASK) return sample_mask(candidate, memory, size, stride);
+	RectKernel kernel = candidate.operation == BLEND ? candidate.kernels.blend_rect : candidate.kernels.fill_rect;
+	kernel = @volatile_load(kernel);
 	Clock start = clock::now();
 	for (int i = 0; i < candidate.repetitions; i++)
 	{
 		kernel(memory, (usz)size.width, (usz)size.height, (usz)stride, 0x80FF8040 + (uint)(i & 0xF));
+	}
+	return (long)start.to_now();
+}
+
+<* A mask with soft edges and empty parts, like a letter. *>
+char[36 * 36] mask;
+
+fn long sample_mask(Candidate* candidate, void* memory, Size* size, int stride) @noinline
+{
+	if (!mask[3]) foreach (i, &c : mask) *c = i % 7 < 3 ? 0 : (char)(i * 37 % 256);
+	MaskKernel kernel = @volatile_load(candidate.kernels.blend_mask);
+	Clock start = clock::now();
+	for (int i = 0; i < candidate.repetitions; i++)
+	{
+		kernel(memory, (usz)size.width, (usz)size.height, (usz)stride, 0xFF8040 + (uint)(i & 0xF), &mask, (usz)size.width);
 	}
 	return (long)start.to_now();
 }

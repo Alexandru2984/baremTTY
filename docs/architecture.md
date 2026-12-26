@@ -147,8 +147,9 @@ cells.
 
 Images are kept in a cache of at most 4096 entries and 16 MiB, whose key is the text and not its
 place on the screen. When it is full, images that were used only once make room first. FreeType
-delivers 8-bit coverage, which `Canvas.draw_mask()` blends with the color of the text;
-`Canvas.draw_image()` blends colored images. Both are C3.
+delivers 8-bit coverage, which `Canvas.draw_mask()` blends with the color of the text in assembly,
+because that is where most of the time to draw a frame goes. `Canvas.draw_image()` blends colored
+images in C3.
 
 ## Assembly interface
 
@@ -161,6 +162,10 @@ void bt_fill_rect_sse2 (uint32_t *pixels, size_t width, size_t height, size_t st
 void bt_fill_rect_avx2 (uint32_t *pixels, size_t width, size_t height, size_t stride, uint32_t color);
 void bt_blend_rect_sse2(uint32_t *pixels, size_t width, size_t height, size_t stride, uint32_t argb);
 void bt_blend_rect_avx2(uint32_t *pixels, size_t width, size_t height, size_t stride, uint32_t argb);
+void bt_blend_mask_sse2(uint32_t *pixels, size_t width, size_t height, size_t stride, uint32_t rgb,
+                        const uint8_t *mask, size_t mask_stride);
+void bt_blend_mask_avx2(uint32_t *pixels, size_t width, size_t height, size_t stride, uint32_t rgb,
+                        const uint8_t *mask, size_t mask_stride);
 ```
 
 | Topic | Contract of the kernels |
@@ -168,7 +173,7 @@ void bt_blend_rect_avx2(uint32_t *pixels, size_t width, size_t height, size_t st
 | Units | width in pixels, height in rows, stride in bytes |
 | Alignment | `pixels` and `stride` are multiples of 4; nothing more is required |
 | Ownership | the caller owns the memory; nothing is retained |
-| Bounds | exactly `width` x `height` pixels are written; row padding is not touched, not even with its old value |
+| Bounds | exactly `width` x `height` pixels are written and as many bytes of the mask read; row padding is not touched, not even with its old value |
 | Empty | a zero width or height is a no-op that does not dereference `pixels` |
 | Errors | none are reported; invalid arguments are the caller's bug, which `Canvas` prevents |
 | CPU | SSE2 is part of x86-64; the AVX2 versions need AVX, AVX2 and saved YMM state |
@@ -176,7 +181,8 @@ void bt_blend_rect_avx2(uint32_t *pixels, size_t width, size_t height, size_t st
 
 Fill stores the color unmodified. Blend composites a color that is not premultiplied over opaque
 pixels, `round((source * alpha + destination * (255 - alpha)) / 255)` per channel, and sets the
-unused byte to 0xFF. The assembly result is identical to the C3 reference bit for bit.
+unused byte to 0xFF. Blending through a mask does the same with an alpha for every pixel, one byte
+each. The assembly result is identical to the C3 reference bit for bit.
 
 The entry points are private to `bt::gfx`. `kernels_for(path, features)` is the only way to get
 them and returns a fault for a path the CPU cannot execute. AVX2 is used when CPUID reports AVX

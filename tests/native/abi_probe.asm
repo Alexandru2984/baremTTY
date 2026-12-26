@@ -1,6 +1,6 @@
-; uint32_t bt_abi_probe(void *function, void *a, size_t b, size_t c, size_t d, uint32_t e)
+; uint32_t bt_abi_probe(void *function, void *a, size_t b, size_t c, size_t d, uint32_t e, void *f, size_t g)
 ;
-; Test-only. Calls function(a, b, c, d, e) with sentinels in every callee-saved register and
+; Test-only. Calls function(a, b, c, d, e, f, g), the last one on the stack, with sentinels in every callee-saved register and
 ; garbage in every register the System V AMD64 ABI leaves undefined, then reports violations:
 ;   bit 0 rbx   bit 1 rbp   bit 2 r12   bit 3 r13   bit 4 r14   bit 5 r15
 ;   bit 6 rsp   bit 7 direction flag set   bit 8 upper YMM state left dirty
@@ -22,7 +22,7 @@ bt_abi_probe:
         push    r13
         push    r14
         push    r15
-        sub     rsp, 8                  ; realign to 16 bytes for the call
+        sub     rsp, 24                 ; one argument, and 16-byte alignment for the call
 
         mov     rax, rdi                ; shift the arguments down by one
         mov     rdi, rsi
@@ -33,9 +33,11 @@ bt_abi_probe:
         mov     r9d, r9d
         or      r8, r9
 
-        mov     r9, 0xBAADF00DBAADF00D
-        mov     r10, r9
-        mov     r11, r9
+        mov     r10, [rsp + 88]
+        mov     [rsp], r10
+        mov     r9, [rsp + 80]
+        mov     r10, 0xBAADF00DBAADF00D
+        mov     r11, r10
         mov     rbx, SENTINEL(0)
         mov     rbp, SENTINEL(1)
         mov     r12, SENTINEL(2)
@@ -82,7 +84,7 @@ bt_abi_probe:
 
 .done:
         mov     eax, esi
-        add     rsp, 8
+        add     rsp, 24
         pop     r15
         pop     r14
         pop     r13

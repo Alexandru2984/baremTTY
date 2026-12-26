@@ -90,6 +90,30 @@ fn uint Workspace.color(&self, sz round)
 	return (random & 0xFFFFFF) | (ALPHAS[(round / 2) % ALPHAS.len] << 24);
 }
 
+struct MaskKernelUnderTest
+{
+	String name;
+	MaskKernel kernel;
+}
+
+fn MaskKernelUnderTest[] mask_kernels(MaskKernelUnderTest[2]* storage)
+{
+	*storage = { { "sse2", &gfx::bt_blend_mask_sse2 }, { "avx2", &gfx::bt_blend_mask_avx2 } };
+	return (*storage)[: cpu::can_use_avx2(cpu::detect()) ? 2 : 1];
+}
+
+<* Like in letters: half of the pixels are empty or full. *>
+fn char coverage(Random* random)
+{
+	ulong r = random.next();
+	switch (r & 3)
+	{
+		case 0: return 0;
+		case 1: return 255;
+		default: return (char)(r >> 8);
+	}
+}
+
 module bt::tests::kernels @test;
 import std::core::test;
 import bt::gfx @public, bt::cpu, bt::tests::guarded, bt::tests::abi;
@@ -188,6 +212,85 @@ fn void kernels_follow_the_abi()
 	}
 }
 
+<* Every width around the vector sizes. The pixels and the mask touch a guard page, at either end. *>
+fn void masks_of_all_widths()
+{
+	MaskKernelUnderTest[2] storage;
+	Workspace w;
+	w.init(2);
+	defer w.free();
+	GuardedBuffer mask = guarded::allocate(2);
+	defer mask.free();
+	sz[*] heights = { 0, 1, 2, 5 };
+	sz[*] paddings = { 0, 3 };
+	foreach (&candidate : mask_kernels(&storage))
+	{
+		for (sz width = 0; width <= 67; width++)
+		{
+			foreach (height : heights) foreach (padding : paddings) for (sz offset = 0; offset < 8; offset++) for (int at_end = 0; at_end < 2; at_end++)
+			{
+				sz stride = width + padding;
+				sz used = width && height ? (height - 1) * stride + width : 0;
+				uint[] expected = ((uint*)w.expected.bytes.ptr)[:w.expected.bytes.len / 4];
+				uint[] actual = ((uint*)w.actual.bytes.ptr)[:w.actual.bytes.len / 4];
+				w.random.fill(expected[:512]);
+				w.random.fill(expected[^512..]);
+				actual[:512] = expected[:512];
+				actual[^512..] = expected[^512..];
+				foreach (&c : mask.bytes[:used]) *c = coverage(&w.random);
+				foreach (&c : mask.bytes[^used..]) *c = coverage(&w.random);
+				sz start = at_end ? expected.len - used - offset : offset;
+				char* first = at_end ? mask.bytes.ptr + mask.bytes.len - used : mask.bytes.ptr;
+				uint color = (uint)w.random.next();
+				gfx::reference_blend_mask(expected.ptr + start, (usz)width, (usz)height, (usz)stride * 4, color, first, (usz)stride);
+				candidate.kernel(actual.ptr + start, (usz)width, (usz)height, (usz)stride * 4, color, first, (usz)stride);
+				assert(expected[:512] == actual[:512] && expected[^512..] == actual[^512..], "%s: %dx%d stride %d offset %d at_end %d color %08x",
+				       candidate.name, width, height, stride, offset, at_end, color);
+			}
+		}
+	}
+}
+
+<* All 2^24 combinations of mask, source and destination value. *>
+fn void mask_arithmetic_is_exhaustively_identical()
+{
+	MaskKernelUnderTest[2] storage;
+	uint[256] destination;
+	foreach (i, &pixel : destination) *pixel = (uint)i << 16 | (uint)(255 - i) << 8 | (uint)(i ^ 0x55);
+	foreach (&candidate : mask_kernels(&storage))
+	{
+		for (uint alpha = 0; alpha < 256; alpha++)
+		{
+			char[256] mask;
+			mask[..] = (char)alpha;
+			for (uint source = 0; source < 256; source++)
+			{
+				uint rgb = source << 16 | source << 8 | source;
+				uint[256] expected = destination;
+				uint[256] actual = destination;
+				gfx::reference_blend_mask(&expected, 256, 1, 1024, rgb, &mask, 256);
+				candidate.kernel(&actual, 256, 1, 1024, rgb, &mask, 256);
+				assert(expected == actual, "%s differs for %06x and %d", candidate.name, rgb, alpha);
+			}
+		}
+	}
+}
+
+fn void mask_kernels_follow_the_abi()
+{
+	MaskKernelUnderTest[2] storage;
+	uint[40 * 3] pixels;
+	char[40 * 3] mask;
+	foreach (&candidate : mask_kernels(&storage))
+	{
+		for (usz width = 0; width <= 40; width++)
+		{
+			test::eq(abi::probe((void*)candidate.kernel, &pixels, width, 3, 160, 0x80123456, &mask, 40), 0U);
+			test::eq(abi::probe((void*)candidate.kernel, &pixels, width, 0, 160, 0x80123456, &mask, 40), 0U);
+		}
+	}
+}
+
 fn void dispatch_follows_cpu_features()
 {
 	const uint FULL = cpu::FEATURE_AVX | cpu::FEATURE_AVX2 | cpu::FEATURE_YMM_STATE;
@@ -199,4 +302,7 @@ fn void dispatch_follows_cpu_features()
 	test::eq((void*)gfx::kernels_for(AVX2, FULL)!!.fill_rect, (void*)&gfx::bt_fill_rect_avx2);
 	test::eq((void*)gfx::kernels_for(SSE2, 0)!!.blend_rect, (void*)&gfx::bt_blend_rect_sse2);
 	test::eq((void*)gfx::kernels_for(C3, 0)!!.fill_rect, (void*)&gfx::reference_fill_rect);
+	test::eq((void*)gfx::kernels_for(C3, 0)!!.blend_mask, (void*)&gfx::reference_blend_mask);
+	test::eq((void*)gfx::kernels_for(SSE2, FULL)!!.blend_mask, (void*)&gfx::bt_blend_mask_sse2);
+	test::eq((void*)gfx::kernels_for(AVX2, FULL)!!.blend_mask, (void*)&gfx::bt_blend_mask_avx2);
 }

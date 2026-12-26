@@ -26,7 +26,7 @@ EXTENSIONS := xdg-shell xdg-decoration-unstable-v1 viewporter fractional-scale-v
               primary-selection-unstable-v1
 BINDINGS := $(GENERATED)/wayland.c3 $(foreach name,$(EXTENSIONS),$(GENERATED)/$(name).c3 $(GENERATED)/$(name)-protocol.c)
 
-ASM_OBJECTS  := $(NATIVE)/cpu_features.o $(NATIVE)/fill_rect.o $(NATIVE)/blend_rect.o
+ASM_OBJECTS  := $(NATIVE)/cpu_features.o $(NATIVE)/fill_rect.o $(NATIVE)/blend_rect.o $(NATIVE)/blend_mask.o
 TEST_OBJECTS := $(NATIVE)/abi_probe.o $(NATIVE)/abi_layout.o
 
 # reloc-rel-dword flags every RIP-relative reference, which is exactly what PIE needs.
@@ -35,7 +35,7 @@ C3C_FLAGS := --threads 4
 
 vpath %.asm asm/x86_64 asm/x86_64/framebuffer tests/native
 
-.PHONY: all dev release test test-debug test-optimized test-wayland test-tmux test-terminfo fuzz install uninstall install-terminfo bench bench-parser bench-build clean
+.PHONY: all dev release test test-debug test-optimized test-wayland test-tmux test-terminfo fuzz install uninstall install-terminfo bench bench-parser bench-render bench-build clean
 
 all: dev
 
@@ -111,6 +111,10 @@ bench-parser: prepare
 	python3 benchmarks/terminals/compare.py --write-workloads=$(BUILD)/bench/workloads
 	$(BUILD)/bench/baremtty-bench-parser $(addprefix $(BUILD)/bench/workloads/,plain colored unicode screen short_lines)
 
+bench-render: prepare
+	$(C3C) build baremtty-bench-render $(C3C_FLAGS)
+	$(BUILD)/bench/baremtty-bench-render 1920x1200 3840x2160@2
+
 bench-build: prepare
 	$(C3C) build baremtty-bench $(C3C_FLAGS)
 	$(C3C) build baremtty-bench-scalar $(C3C_FLAGS)
@@ -121,7 +125,7 @@ clean:
 # c3c does not create nested output directories.
 .PHONY: prepare
 prepare: $(BINDINGS) $(ASM_OBJECTS)
-	@mkdir -p $(addprefix $(BUILD)/,obj obj-release obj-test obj-test-optimized obj-bench obj-bench-scalar obj-bench-parser obj-dump bench dev release test test-optimized)
+	@mkdir -p $(addprefix $(BUILD)/,obj obj-release obj-test obj-test-optimized obj-bench obj-bench-scalar obj-bench-parser obj-bench-render obj-dump bench dev release test test-optimized)
 
 $(NATIVE)/%.o: %.asm
 	@mkdir -p $(NATIVE)

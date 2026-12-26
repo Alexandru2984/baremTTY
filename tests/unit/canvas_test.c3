@@ -133,3 +133,30 @@ fn void mask_is_clipped_and_weighted()
 	f.canvas.draw_mask(0, 0, {}, 0, 0, 0xFFFFFF);
 	f.expect_only({}, 0);
 }
+
+<* All values of alpha and of the pixel below with many of the image, also ones above alpha, which only broken fonts have. *>
+fn void images_are_blended_exactly()
+{
+	uint[256] below;
+	foreach (i, &pixel : below) *pixel = 0xFF000000 | (uint)i << 16 | (uint)(255 - i) << 8 | (uint)(i ^ 0x55);
+	uint[256] pixels;
+	uint[256] image;
+	Framebuffer target = { &pixels, 256, 1, 1024 };
+	Canvas canvas = { &target, gfx::kernels_for(C3, 0)!! };
+	for (uint alpha = 0; alpha < 256; alpha++) for (uint value = 0; value < 256; value += 15)
+	{
+		pixels = below;
+		image[..] = alpha << 24 | value << 16 | value << 8 | value;
+		canvas.draw_image(0, 0, &image, 256, 1);
+		foreach (i, pixel : pixels)
+		{
+			uint expected = 0xFF000000;
+			for (uint shift = 0; shift < 24; shift += 8)
+			{
+				uint channel = value + ((below[i] >> shift & 0xFF) * (255 - alpha) + 127) / 255;
+				expected |= (channel > 255 ? 255 : channel) << shift;
+			}
+			assert(pixel == expected, "alpha %d, value %d over %08x: %08x, expected %08x", alpha, value, below[i], pixel, expected);
+		}
+	}
+}

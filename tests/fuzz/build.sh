@@ -22,5 +22,5 @@ for source in asm/*.s; do
     # LLVM writes the prefixes of thread-local addresses in a way the assembler warns about.
     gcc -c -Wa,--no-warn -x assembler "$source.instrumented" -o "$object"
 done
-gcc -fsanitize=address -o baremtty-fuzz objects/*.o "$root"/build/native/{cpu_features,fill_rect,blend_rect}.o -lm
+gcc -fsanitize=address -o baremtty-fuzz objects/*.o "$root"/build/native/{cpu_features,fill_rect,blend_rect,blend_mask}.o -lm
 echo "$out/baremtty-fuzz: $block blocks"

@@ -50,6 +50,35 @@ fn void reference_blend_rect(uint* pixels, usz width, usz height, usz stride, ui
 }
 
 <*
+ Composites a color through a mask with one byte per pixel, whose rows are `mask_stride` bytes apart:
+ the color is as opaque as the mask says. Only the low 24 bits of `rgb` count. The arithmetic is that
+ of reference_blend_rect() with an alpha of its own for every pixel, and again the X byte becomes 0xFF.
+ Exactly `width` bytes in each row of the mask are read.
+*>
+fn void reference_blend_mask(uint* pixels, usz width, usz height, usz stride, uint rgb, char* mask, usz mask_stride)
+{
+	uint red = rgb >> 16 & 0xFF;
+	uint green = rgb >> 8 & 0xFF;
+	uint blue = rgb & 0xFF;
+	for (usz y = 0; y < height; y++)
+	{
+		uint* row = (uint*)((char*)pixels + y * stride);
+		char* coverage = mask + y * mask_stride;
+		// No branch for pixels that stay as they are: at the edges of letters it is unpredictable.
+		for (usz x = 0; x < width; x++)
+		{
+			uint alpha = coverage[x];
+			uint inverse = 255 - alpha;
+			uint pixel = row[x];
+			row[x] = 0xFF000000
+				| div255(red * alpha + (pixel >> 16 & 0xFF) * inverse) << 16
+				| div255(green * alpha + (pixel >> 8 & 0xFF) * inverse) << 8
+				| div255(blue * alpha + (pixel & 0xFF) * inverse);
+		}
+	}
+}
+
+<*
  round(x / 255) without a division, exact for all products of two bytes.
  @require x <= 255 * 255
 *>
