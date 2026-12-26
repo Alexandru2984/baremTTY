@@ -4,8 +4,8 @@
 # usage: tests/integration/wayland.sh <baremtty binary> [scenario...]
 #
 # Every scenario gets its own compositor and XDG_RUNTIME_DIR, so the scenarios run in parallel
-# and never touch the desktop session. Needs sway, grim, wtype and python3; valgrind
-# and qemu-user are optional.
+# and never touch the desktop session. Needs sway, grim, wtype, wl-clipboard and python3;
+# valgrind and qemu-user are optional.
 #
 # shellcheck disable=SC2329  # the scenario functions are called by name in run()
 set -uo pipefail
@@ -15,16 +15,16 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(draws resizes keyboard long_text pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
-for tool in sway swaymsg grim wtype python3; do
+for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
 done
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/baremtty-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-sway_pid='' app_pid='' pointer_pid=''
+sway_pid='' app_pid='' pointer_pid='' owner_pid=''
 
 # ---- Helpers ----
 
@@ -46,7 +46,7 @@ start_sway() {
     WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
         sway -c "$here/sway.conf" >sway.log 2>&1 &
     sway_pid=$!
-    trap 'kill $sway_pid $app_pid $pointer_pid 2>/dev/null; wait 2>/dev/null' EXIT
+    trap 'kill $sway_pid $app_pid $pointer_pid 2>/dev/null; kill -KILL $owner_pid 2>/dev/null; wait 2>/dev/null' EXIT
     SWAYSOCK=$XDG_RUNTIME_DIR/sway-ipc.$(id -u).$sway_pid.sock
     export SWAYSOCK WAYLAND_DISPLAY=wayland-1
     wait_for swaymsg -t get_version
@@ -95,9 +95,11 @@ attach_pointer() {
 }
 cursor() { echo "move $((100 + $1)) $((80 + $2))" >&9; sleep 0.1; }
 button() { echo "$1" >&9; sleep 0.1; }
+scroll() { echo "scroll $1" >&9; sleep 0.1; }
 
 # The virtual keyboard only exists while wtype runs: give the client time to bind it.
 type_keys() { wtype -s 300 "$@" -s 100; }
+press_paste() { type_keys -M ctrl v -m ctrl; sleep 0.2; }
 
 # ---- Scenarios ----
 
@@ -139,28 +141,99 @@ keyboard() {
     expect_pixel 61 269 d7dee8 # outline of the second swatch
     type_keys -k Escape
     finish
-    expect typed 'Hey, ~ż'
+    expect text 'Hey, ~ż'
     expect accent 1
 }
 
-# The font draws U+2588 as a full cell, which makes the text color visible in a single pixel.
-long_text() {
+# Holds a key for a second. How often it repeats is up to the compositor, sway's defaults are 25
+# times per second after 600 ms.
+repeats() {
     start_app
-    local block text
-    block=$(printf '█%.0s' {1..150})
-    type_keys "$block"
-    expect_pixel 48 526 4fc3f7  # behind the prompt, in the first accent color
-    expect_pixel 48 545 4fc3f7  # wrapped into the second row
-    expect_pixel 930 545 10141a # which is not full
-    type_keys -k Right
-    expect_pixel 48 526 81c784  # existing text follows the selected color
-    type_keys "$block$block$block"
-    expect_pixel 28 526 10141a  # the prompt scrolled out of view
-    expect_pixel 48 526 81c784
+    type_keys -P x -s 1000 -p x
+    sleep 0.3 # the released key must not go on
     window kill
     finish
-    text=$(reported typed)
-    [ "${#text}" -eq 600 ] || fail "${#text} characters were kept instead of 600"
+    local count
+    count=$(reported text_bytes)
+    [ "$count" -ge 6 ] && [ "$count" -le 14 ] || fail "the key was repeated $count times"
+}
+
+pastes() {
+    start_app
+    press_paste # an empty clipboard is harmless
+    printf 'Zażółć\r\n\tgęślą\033' | wl-copy --type 'text/plain;charset=utf-8'
+    press_paste
+    type_keys '!'
+    window kill
+    finish
+    expect text 'Zażółć\n    gęślą!'
+}
+
+# More than any pipe buffer holds, so it arrives in many parts.
+pastes_a_lot() {
+    start_app
+    seq 100000 | wl-copy
+    press_paste
+    window kill
+    finish
+    expect text_bytes 588895
+    expect text_rows 100001
+}
+
+# The owner of the clipboard is stopped and never delivers. The window must keep working.
+pastes_nothing() {
+    start_app
+    echo late | wl-copy --foreground &
+    owner_pid=$!
+    sleep 0.3
+    kill -STOP "$owner_pid"
+    press_paste
+    type_keys 'ok'
+    window kill
+    finish
+    expect text ok
+}
+
+# The font draws U+2588 as a full cell, which makes the text visible in a single pixel. The first
+# of 200 lines is such a block, the others start with a blank cell.
+scrolls() {
+    start_app
+    attach_pointer
+    { echo '█'; seq 198 | sed 's/^/ /'; printf ' end'; } | wl-copy
+    press_paste
+    expect_pixel 533 92 0b0e13  # the end is shown, so the first line is not
+    expect_pixel 922 100 1a2029 # top of the scroll bar: only the track
+    expect_pixel 922 560 56657a # bottom: the thumb
+
+    type_keys -k Home
+    expect_pixel 533 92 4fc3f7
+    expect_pixel 922 92 56657a
+    type_keys -k Right
+    expect_pixel 533 92 81c784 # text has the selected color
+    type_keys -k Down
+    expect_pixel 533 92 0b0e13
+    cursor 700 300
+    scroll -1
+    expect_pixel 533 92 81c784
+    scroll 1000
+    expect_pixel 922 560 56657a
+
+    # Drag the thumb from the bottom to the top and half way back.
+    cursor 922 555
+    button press
+    cursor 922 60
+    expect_pixel 533 92 81c784
+    cursor 922 300
+    button release
+    cursor 700 300
+    window kill
+    finish
+    expect text_rows 200
+    local first visible
+    first=$(reported text_first_row)
+    visible=$(reported text_rows_visible)
+    [ "$visible" -ge 20 ] || fail "only $visible rows are visible"
+    [ "$first" -gt 60 ] && [ "$first" -lt 120 ] || fail "row $first is the first one after dragging"
 }
 
 pointer() {
@@ -286,8 +359,12 @@ leaks() {
     start_app
     window 'resize set 500 400'
     type_keys 'abc'
+    seq 300 | wl-copy
+    press_paste
+    press_paste
     attach_pointer
     cursor 300 300
+    scroll -3
     window kill
     finish
 }

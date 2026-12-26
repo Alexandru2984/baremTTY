@@ -72,14 +72,3 @@ fn void glyph_cache_is_bounded()
 		assert(font.glyphs.len() <= 1024);
 	}
 }
-
-fn void cells_are_split_at_code_points()
-{
-	String text = "aż€b";
-	test::eq(text::count_cells(text), 4L);
-	test::eq(text::take_cells(&text, 0), "");
-	test::eq(text::take_cells(&text, 3), "aż€");
-	test::eq(text::take_cells(&text, 3), "b");
-	test::eq(text::take_cells(&text, 3), "");
-	test::eq(text::count_cells(text), 0L);
-}

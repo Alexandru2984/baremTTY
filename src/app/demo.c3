@@ -12,6 +12,7 @@ const int BODY_SIZE @private = 15;
 const int TITLE_SIZE @private = 26;
 <* Distance from the window edge, in logical pixels, that starts an interactive resize. *>
 const double RESIZE_MARGIN @private = 8;
+const int ROWS_PER_WHEEL_STEP @private = 3;
 
 struct Demo (WindowHandler)
 {
@@ -28,8 +29,12 @@ struct Demo (WindowHandler)
 	bool pointer_inside;
 	double pointer_x;
 	double pointer_y;
-	<* UTF-8 text entered so far, null until the first character. *>
-	DString typed_text;
+	TextArea area;
+	bool dragging_bar;
+	<* Distance from the top of the scroll bar thumb to the point where it was grabbed. *>
+	double bar_grip;
+	<* Part of a row scrolled by a touch pad so far. *>
+	double scroll_rest;
 
 	<* Frames left in the pacing test. *>
 	int test_frames;
@@ -96,10 +101,8 @@ fn void Demo.free(&self)
 	if (self.window) self.window.close();
 	self.body.free();
 	self.title.free();
-	self.typed_text.free();
+	self.area.free();
 }
-
-fn String Demo.typed(&self) => self.typed_text.str_view();
 
 // ---- WindowHandler ----
 
@@ -156,30 +159,42 @@ fn void Demo.key_event(&self, KeyEvent* event) @dynamic
 		case input::KEY_RIGHT:
 			self.accent = (self.accent + 1) % ACCENT_COUNT;
 		case input::KEY_BACKSPACE:
-			self.erase_typed();
+			self.area.erase();
+		case input::KEY_UP:
+			self.area.scroll_by(-1);
+		case input::KEY_DOWN:
+			self.area.scroll_by(1);
+		case input::KEY_PAGE_UP:
+			self.area.scroll_by(-self.area.visible);
+		case input::KEY_PAGE_DOWN:
+			self.area.scroll_by(self.area.visible);
+		case input::KEY_HOME:
+			self.area.scroll_to(0);
+		case input::KEY_END:
+			self.area.scroll_to(sz::max);
 		default:
-			if (!self.append_typed(event.text())) return;
+			if (is_paste(event))
+			{
+				self.window.request_paste();
+				return;
+			}
+			// Shortcuts are not text, even if the keymap produces some for them.
+			if (event.modifiers.ctrl || event.modifiers.alt || event.modifiers.logo) return;
+			if (!self.area.append(event.text())) return;
 	}
 	self.window.request_redraw();
 }
 
-<* Appends printable text. Returns whether anything changed. *>
-fn bool Demo.append_typed(&self, String text)
+<* Ctrl+V, Ctrl+Shift+V as in other terminals, or Shift+Insert. *>
+fn bool is_paste(KeyEvent* event)
 {
-	if (!text.len || text[0] < 0x20 || text[0] == 0x7F) return false;
-	if (!self.typed_text) self.typed_text.init(mem);
-	self.typed_text.append_string(text);
-	return true;
+	if (event.keysym == input::KEY_INSERT) return event.modifiers.shift;
+	return event.modifiers.ctrl && !event.modifiers.alt && (event.keysym == 'v' || event.keysym == 'V');
 }
 
-<* Removes the last code point, not just its last byte. *>
-fn void Demo.erase_typed(&self)
+fn void Demo.text_pasted(&self, String text) @dynamic
 {
-	String text = self.typed();
-	if (!text.len) return;
-	sz end = text.len - 1;
-	while (end > 0 && text[end] & 0xC0 == 0x80) end--;
-	self.typed_text.chop(end);
+	if (self.area.append(text)) self.window.request_redraw();
 }
 
 fn void Demo.pointer_event(&self, PointerEvent* event) @dynamic
@@ -187,7 +202,21 @@ fn void Demo.pointer_event(&self, PointerEvent* event) @dynamic
 	self.pointer_x = event.x;
 	self.pointer_y = event.y;
 	self.pointer_inside = event.action != LEAVE;
-	if (event.action == PRESS && event.button == input::BUTTON_LEFT) self.press();
+	switch (event.action)
+	{
+		case PRESS:
+			if (event.button == input::BUTTON_LEFT) self.press();
+		case RELEASE:
+			if (event.button == input::BUTTON_LEFT) self.dragging_bar = false;
+		case LEAVE:
+			self.dragging_bar = false;
+		case MOTION:
+			if (self.dragging_bar) self.drag_bar();
+		case SCROLL:
+			self.scroll(event);
+		default:
+			break;
+	}
 	self.window.request_redraw();
 }
 
@@ -204,7 +233,38 @@ fn void Demo.press(&self)
 		self.window.begin_move();
 		return;
 	}
+	Rect bar = scroll_bar(text_panel(self.width, self.height));
+	if (over_scroll_bar(bar, self.pointer_x, self.pointer_y))
+	{
+		// Keep the grabbed point under the pointer. Outside of the thumb, center it there first.
+		Thumb thumb = self.area.thumb(bar.height);
+		double grabbed = self.pointer_y - bar.y - thumb.offset;
+		self.bar_grip = grabbed >= 0 && grabbed < thumb.length ? grabbed : thumb.length / 2.0;
+		self.dragging_bar = true;
+		self.drag_bar();
+		return;
+	}
 	if (try index = swatch_at(self.pointer_x, self.pointer_y)) self.accent = index;
+}
+
+fn void Demo.drag_bar(&self)
+{
+	Rect bar = scroll_bar(text_panel(self.width, self.height));
+	self.area.drag_thumb(bar.height, self.pointer_y - bar.y - self.bar_grip);
+}
+
+fn void Demo.scroll(&self, PointerEvent* event)
+{
+	if (event.scroll_steps)
+	{
+		self.area.scroll_by((sz)event.scroll_steps * ROWS_PER_WHEEL_STEP);
+		return;
+	}
+	// Collect small movements until they make up a row.
+	self.scroll_rest += event.scroll_distance / BODY_SIZE;
+	int rows = (int)self.scroll_rest;
+	self.scroll_rest -= rows;
+	self.area.scroll_by(rows);
 }
 
 excuse NOTHING_HIT;

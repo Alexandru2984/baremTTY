@@ -5,10 +5,10 @@ baremTTY 0.1 is a single-threaded program. Dependencies point downwards only:
 ```
 bt                      src/main.c3              command line, exit status
 bt::app                 src/app/                 demonstration: state, scene, options, report
-bt::platform::wayland   src/platform/wayland/    window, buffers, seat
+bt::platform::wayland   src/platform/wayland/    window, buffers, seat, clipboard
 bt::platform            src/platform/platform.c3 interface between application and backend
 bt::text                src/text/                Fontconfig lookup, FreeType, glyph cache
-bt::input               src/input/               events, libxkbcommon keyboard state
+bt::input               src/input/               events, libxkbcommon keyboard state, key repeat
 bt::gfx                 src/render/              framebuffer, canvas, kernels, dispatch
 bt::diag, bt::stats     src/diagnostics/         counters and timing statistics
 bt::cpu                 src/cpu/                 CPU feature detection
@@ -17,8 +17,8 @@ bt::wl                  generated + client.c3    libwayland bindings
 ```
 
 `bt::gfx`, `bt::text` and `bt::input` know nothing about Wayland. The application implements
-`WindowHandler` (`draw`, `key_event`, `pointer_event`, `focus_changed`) and never sees a protocol
-object.
+`WindowHandler` (`draw`, `key_event`, `pointer_event`, `focus_changed`, `text_pasted`) and never
+sees a protocol object.
 
 ## Wayland bindings
 
@@ -39,10 +39,26 @@ the C headers by a test (`tests/native/abi_layout.c`).
 5. `Window.run()` returns when the compositor or the application asks to close, or with a fault
    when the connection is lost. `Window.close()` releases everything, also after a partial open.
 
-`run()` dispatches queued events, draws if needed, flushes, and blocks in `poll()` without a
-timeout. A window that does not change does not wake up. At most one frame is in flight: after a
-commit nothing is drawn until the frame callback arrives, and redraw requests in between are
-merged.
+`run()` dispatches queued events, draws if needed, flushes, and blocks in `poll()` until the
+compositor sends something, the clipboard delivers data, or a held key has to repeat. Without a
+held key there is no timeout, so a window that does not change does not wake up. At most one
+frame is in flight: after a commit nothing is drawn until the frame callback arrives, and redraw
+requests in between are merged.
+
+## Input
+
+- **Key repeat** is the client's job on Wayland. `KeyRepeat` decides when a held key produces
+  another event, using the rate and delay sent by the compositor. It is given the time instead of
+  reading the clock. The keymap decides which keys repeat, and losing the focus stops it. After a
+  stall, missed repetitions are skipped.
+- **Pasting** is asynchronous. `request_paste()` hands the write end of a pipe to the owner of the
+  clipboard, and the event loop reads the other end in pieces. An owner that never delivers cannot
+  block the window. More than 16 MiB are refused. The text is untrusted: `TextArea.append()` drops
+  control characters and replaces malformed UTF-8.
+- **Scrolling** is reported in whole wheel steps, or in logical pixels by touch pads.
+
+`TextArea` in `src/app/` holds the text of the demonstration and its division into rows. Changes
+at the end of the text only wrap the last two rows again; a new width wraps everything.
 
 ## Shared memory buffers
 
@@ -132,4 +148,4 @@ These are places where later milestones are expected to connect, not finished ab
 - another kernel is a function with the `RectKernel` signature, a `CpuPath` value and a case in
   `kernels_for()`; the differential tests take a new entry in their table;
 - a terminal grid replaces the demonstration as the implementation of `WindowHandler`. The event
-  loop then has to poll the PTY too, which `wait_for_events()` does not offer yet.
+  loop then has to poll the PTY too, next to the clipboard pipe in `wait_for_events()`.

@@ -14,18 +14,21 @@ ordinary user space program and does not use the GPU for rendering.
 
 - Native Wayland window (xdg-shell) presented through shared memory (`wl_shm`), with resizing,
   integer output scales, and redraws paced by the compositor.
-- Keyboard input through libxkbcommon with the compositor's keymap, and pointer input.
+- Keyboard input through libxkbcommon with the compositor's keymap and key repeat settings,
+  pointer and wheel input, and pasting text from the clipboard.
 - Clipped software renderer: rectangles, lines, constant-alpha blending, glyph masks.
 - Rectangle fill and blend kernels in SSE2 and AVX2 assembly, selected at run time, with C3
   reference implementations they are tested against.
 - Monospace text through Fontconfig and FreeType.
-- A demonstration scene that exercises all of the above, and diagnostics on exit.
+- A demonstration scene with a scrollable text panel that exercises all of the above, and
+  diagnostics on exit.
 
 ## Limitations
 
 - Wayland on x86-64 Linux only. No X11, no GPU renderer.
 - One cell per code point: no shaping, combining marks, wide characters or font fallback.
-- No key repeat, compose sequences, input methods, clipboard or scrolling; only the first seat.
+- No text selection, so nothing can be copied out of the window. No middle-click paste, drag and
+  drop, compose sequences or input methods. Only the first seat is used.
 - No window decorations. Where the compositor adds none (GNOME), drag the header to move the
   window, drag its edges to resize it, and press Escape to close it.
 - Fractional scales are rendered at an integer scale and resampled by the compositor.
@@ -40,8 +43,9 @@ make release
 build/release/baremtty
 ```
 
-In the demonstration, type to enter text, use Left/Right or click a swatch to change its color,
-and press Escape to quit. `baremtty --help` lists the options.
+In the demonstration, type or paste text with Ctrl+V, scroll it with the wheel, the scroll bar or
+Page Up/Page Down, use Left/Right or click a swatch to change its color, and press Escape to
+quit. `baremtty --help` lists the options.
 
 ## Test and benchmark
 

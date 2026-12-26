@@ -1,6 +1,6 @@
 module bt::tests::demo @test;
 import std::core::test;
-import bt::app, bt::platform;
+import bt::app, bt::gfx, bt::input, bt::platform;
 
 fn void edges_resize_and_the_inside_does_not()
 {
@@ -24,24 +24,36 @@ fn void swatches_are_hit_exactly()
 	test::@error(app::swatch_at(5000, 280), app::NOTHING_HIT);
 }
 
-fn void typed_text_grows_and_is_erased_by_code_point()
+fn void text_panel_always_has_room()
 {
-	Demo demo;
-	defer demo.free();
-	test::eq(demo.append_typed("a"), true);
-	test::eq(demo.append_typed("ż"), true);
-	test::eq(demo.append_typed("\r"), false);
-	test::eq(demo.append_typed("\x7f"), false);
-	test::eq(demo.append_typed(""), false);
-	test::eq(demo.typed(), "aż");
-	demo.erase_typed();
-	test::eq(demo.typed(), "a");
-	demo.erase_typed();
-	demo.erase_typed();
-	test::eq(demo.typed(), "");
+	Rect wide = app::text_panel(960, 600);
+	test::eq(wide.x, 520);
+	test::eq(wide.x + wide.width, 936);
+	test::eq(wide.y + wide.height, 576);
+	Rect narrow = app::text_panel(520, 400);
+	test::eq(narrow.x, 24);
+	test::eq(narrow.height, 120);
+	for (int width = 1; width < 1000; width += 37)
+	{
+		for (int height = 1; height < 700; height += 41)
+		{
+			Rect panel = app::text_panel(width, height);
+			Rect bar = app::scroll_bar(panel);
+			assert(panel.width > 0 && panel.height > 0 && bar.height > 0);
+		}
+	}
+}
 
-	for (int i = 0; i < 5000; i++) demo.append_typed("€");
-	test::eq(demo.typed().len, 15000L);
-	demo.erase_typed();
-	test::eq(demo.typed().len, 14997L);
+fn void paste_shortcuts()
+{
+	KeyEvent event = { .keysym = 'v', .modifiers = { .ctrl = true } };
+	test::eq(app::is_paste(&event), true);
+	event = { .keysym = 'V', .modifiers = { .ctrl = true, .shift = true } };
+	test::eq(app::is_paste(&event), true);
+	event = { .keysym = input::KEY_INSERT, .modifiers = { .shift = true } };
+	test::eq(app::is_paste(&event), true);
+	event = { .keysym = 'v' };
+	test::eq(app::is_paste(&event), false);
+	event = { .keysym = input::KEY_INSERT };
+	test::eq(app::is_paste(&event), false);
 }

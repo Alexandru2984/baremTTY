@@ -1,6 +1,6 @@
 <* Keyboard, pointer and cursor image of the first seat announced by the compositor. *>
 module bt::platform::wayland;
-import std::core::log, std::os::posix, std::os::env, libc;
+import std::core::log, std::os::posix, std::os::env, std::time, libc;
 import bt::wl, bt::input, bt::platform;
 
 <* v5 is the first version with release requests for every object and pointer frames. *>
@@ -20,12 +20,16 @@ struct Seat @private
 	WlKeyboard* keyboard;
 	WlPointer* pointer;
 	Keyboard keys;
+	KeyRepeat repeat;
 
 	double x;
 	double y;
 	uint enter_serial;
 	<* Serial of the latest button press, 0 while no button is down. *>
 	uint press_serial;
+	<* Collected until the frame event. *>
+	int scroll_steps;
+	double scroll_distance;
 
 	WlCursorTheme* cursor_theme;
 	WlSurface* cursor_surface;
@@ -63,6 +67,7 @@ fn void Seat.release_keyboard(&self)
 {
 	if (self.keyboard) self.keyboard.release();
 	self.keyboard = null;
+	self.repeat.stop();
 }
 
 fn void Seat.release_pointer(&self)
@@ -97,6 +102,7 @@ WlKeyboardListener keyboard_listener @private = {
 fn void on_keymap(void* data, WlKeyboard* self, uint format, CInt fd, uint size) @private
 {
 	defer libc::close(fd);
+	((Window*)data).seat.repeat.stop();
 	if (format != wl::WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 || size == 0 || size > MAX_KEYMAP_SIZE)
 	{
 		log::warn("ignoring unsupported keymap (format %d, %d bytes)", format, size);
@@ -124,14 +130,35 @@ fn void on_keyboard_enter(void* data, WlKeyboard* self, uint serial, WlSurface* 
 
 fn void on_keyboard_leave(void* data, WlKeyboard* self, uint serial, WlSurface* surface) @private
 {
-	((Window*)data).handler.focus_changed(false);
+	Window* window = data;
+	window.seat.repeat.stop();
+	window.handler.focus_changed(false);
 }
 
 fn void on_key(void* data, WlKeyboard* self, uint serial, uint time, uint key, uint state) @private
 {
 	Window* window = data;
-	KeyEvent event = window.seat.keys.translate(key, state == wl::WL_KEYBOARD_KEY_STATE_PRESSED);
+	Seat* seat = &window.seat;
+	bool pressed = state == wl::WL_KEYBOARD_KEY_STATE_PRESSED;
+	if (!pressed)
+	{
+		seat.repeat.release(key);
+	}
+	else if (seat.keys.repeats(key))
+	{
+		seat.repeat.press(key, clock::now());
+	}
+	KeyEvent event = seat.keys.translate(key, pressed);
 	window.handler.key_event(&event);
+}
+
+<* Wayland leaves key repeat to the client. Uses the modifiers held now, not at the first press. *>
+fn void Window.repeat_key(&self)
+{
+	if (!self.seat.repeat.due(clock::now())) return;
+	KeyEvent event = self.seat.keys.translate(self.seat.repeat.key, true);
+	event.repeated = true;
+	self.handler.key_event(&event);
 }
 
 fn void on_modifiers(void* data, WlKeyboard* self, uint serial, uint depressed, uint latched, uint locked, uint group) @private
@@ -139,8 +166,11 @@ fn void on_modifiers(void* data, WlKeyboard* self, uint serial, uint depressed, 
 	((Window*)data).seat.keys.update_modifiers(depressed, latched, locked, group);
 }
 
-<* Key repeat is the client's job and is not implemented in this milestone. *>
-fn void on_repeat_info(void* data, WlKeyboard* self, int rate, int delay) @private {}
+fn void on_repeat_info(void* data, WlKeyboard* self, int rate, int delay) @private
+{
+	log::debug("key repeat: %d per second after %d ms", rate, delay);
+	((Window*)data).seat.repeat.configure(rate, delay);
+}
 
 // ---- Pointer ----
 
@@ -176,6 +206,8 @@ fn void on_pointer_leave(void* data, WlPointer* self, uint serial, WlSurface* su
 {
 	Window* window = data;
 	window.seat.press_serial = 0;
+	window.seat.scroll_steps = 0;
+	window.seat.scroll_distance = 0;
 	window.send_pointer(LEAVE);
 }
 
@@ -195,11 +227,35 @@ fn void on_pointer_button(void* data, WlPointer* self, uint serial, uint time, u
 	window.send_pointer(pressed ? PointerAction.PRESS : PointerAction.RELEASE, button);
 }
 
-fn void on_pointer_axis(void* data, WlPointer* self, uint time, uint axis, WlFixed value) @private {}
-fn void on_pointer_frame(void* data, WlPointer* self) @private {}
+fn void on_pointer_axis(void* data, WlPointer* self, uint time, uint axis, WlFixed value) @private
+{
+	if (axis == wl::WL_POINTER_AXIS_VERTICAL_SCROLL) ((Window*)data).seat.scroll_distance += value.to_double();
+}
+
+fn void on_pointer_axis_discrete(void* data, WlPointer* self, uint axis, int discrete) @private
+{
+	if (axis == wl::WL_POINTER_AXIS_VERTICAL_SCROLL) ((Window*)data).seat.scroll_steps += discrete;
+}
+
+fn void on_pointer_frame(void* data, WlPointer* self) @private
+{
+	Window* window = data;
+	Seat* seat = &window.seat;
+	if (!seat.scroll_steps && seat.scroll_distance == 0) return;
+	PointerEvent event = {
+		.action = SCROLL,
+		.x = seat.x,
+		.y = seat.y,
+		.scroll_steps = seat.scroll_steps,
+		.scroll_distance = seat.scroll_distance,
+	};
+	seat.scroll_steps = 0;
+	seat.scroll_distance = 0;
+	window.handler.pointer_event(&event);
+}
+
 fn void on_pointer_axis_source(void* data, WlPointer* self, uint source) @private {}
 fn void on_pointer_axis_stop(void* data, WlPointer* self, uint time, uint axis) @private {}
-fn void on_pointer_axis_discrete(void* data, WlPointer* self, uint axis, int discrete) @private {}
 
 // ---- Cursor ----
 

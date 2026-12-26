@@ -20,6 +20,7 @@ extern fn XkbContext* xkb_context_new(CInt flags) @private;
 extern fn void xkb_context_unref(XkbContext* context) @private;
 extern fn XkbKeymap* xkb_keymap_new_from_buffer(XkbContext* context, char* buffer, usz length, CInt format, CInt flags) @private;
 extern fn void xkb_keymap_unref(XkbKeymap* keymap) @private;
+extern fn CInt xkb_keymap_key_repeats(XkbKeymap* keymap, uint key) @private;
 extern fn XkbState* xkb_state_new(XkbKeymap* keymap) @private;
 extern fn void xkb_state_unref(XkbState* state) @private;
 extern fn uint xkb_state_key_get_one_sym(XkbState* state, uint key) @private;
@@ -91,6 +92,12 @@ fn KeyEvent Keyboard.translate(&self, uint evdev_code, bool pressed)
 		if (length > 0 && length < KEY_TEXT_CAPACITY) event.text_length = length;
 	}
 	return event;
+}
+
+<* Whether the keymap wants the key to repeat while held. Modifiers do not. *>
+fn bool Keyboard.repeats(&self, uint evdev_code)
+{
+	return self.keymap && xkb_keymap_key_repeats(self.keymap, evdev_code + EVDEV_OFFSET) != 0;
 }
 
 fn bool Keyboard.modifier_active(&self, ZString name)

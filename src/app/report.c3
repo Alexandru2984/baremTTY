@@ -18,8 +18,25 @@ fn void report(Demo* demo) @private
 	io::eprintfn("buffer_bytes_peak=%d", metrics.buffer_bytes_peak);
 	report_times("render", metrics.render_time.summary());
 	report_times("callback_interval", metrics.callback_interval.summary());
-	io::eprintfn("typed=%s", demo.typed());
+	io::eprintfn("text_bytes=%d", demo.area.text().len);
+	io::eprintfn("text_rows=%d", demo.area.rows.len());
+	io::eprintfn("text_rows_visible=%d", demo.area.visible);
+	io::eprintfn("text_first_row=%d", demo.area.first_visible);
+	report_text(demo.area.text());
 	io::eprintfn("accent=%d", demo.accent);
+}
+
+<* Short text on a single line. Longer text was most likely pasted and is left out. *>
+fn void report_text(String text) @private
+{
+	if (text.len > 256) return;
+	io::eprint("text=");
+	while (try position = text.index_of_char('\n'))
+	{
+		io::eprintf("%s\\n", text[:position]);
+		text = text[position + 1..];
+	}
+	io::eprintn(text);
 }
 
 fn void report_times(String name, Summary summary) @private

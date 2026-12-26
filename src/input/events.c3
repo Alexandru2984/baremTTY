@@ -17,6 +17,8 @@ struct KeyEvent
 	<* X11 keysym after applying layout and modifiers. *>
 	uint keysym;
 	bool pressed;
+	<* Generated because the key is held down. *>
+	bool repeated;
 	Modifiers modifiers;
 	char[KEY_TEXT_CAPACITY] text_buffer;
 	int text_length;
@@ -28,8 +30,15 @@ fn String KeyEvent.text(&self) => (String)self.text_buffer[:self.text_length];
 // The keysyms used by the application (values from X11/keysymdef.h).
 const uint KEY_BACKSPACE = 0xff08;
 const uint KEY_ESCAPE    = 0xff1b;
+const uint KEY_HOME      = 0xff50;
 const uint KEY_LEFT      = 0xff51;
+const uint KEY_UP        = 0xff52;
 const uint KEY_RIGHT     = 0xff53;
+const uint KEY_DOWN      = 0xff54;
+const uint KEY_PAGE_UP   = 0xff55;
+const uint KEY_PAGE_DOWN = 0xff56;
+const uint KEY_END       = 0xff57;
+const uint KEY_INSERT    = 0xff63;
 
 enum PointerAction
 {
@@ -38,6 +47,7 @@ enum PointerAction
 	MOTION,
 	PRESS,
 	RELEASE,
+	SCROLL,
 }
 
 // Button codes from linux/input-event-codes.h.
@@ -52,4 +62,10 @@ struct PointerEvent
 	double y;
 	<* Only meaningful for PRESS and RELEASE. *>
 	uint button;
+	<*
+	 Only meaningful for SCROLL, positive is down. Wheels with detents report whole steps, touch
+	 pads and smooth wheels a distance in logical pixels and no steps.
+	*>
+	int scroll_steps;
+	double scroll_distance;
 }

@@ -1,8 +1,9 @@
 <*
  Native Wayland window: one xdg_toplevel presented through wl_shm.
 
- Everything runs on the calling thread. Window.run() sleeps in poll() until the compositor
- sends something, dispatches it, and draws at most one frame per frame callback.
+ Everything runs on the calling thread. Window.run() sleeps in poll() until the compositor or the
+ owner of the clipboard sends something or a held key has to repeat, handles it, and draws at most
+ one frame per frame callback.
 *>
 module bt::platform::wayland;
 import std::io, std::core::log, std::math, std::time, std::net::os, libc;
@@ -48,6 +49,7 @@ struct Window
 	WlCallback* frame_callback;
 	BufferPool buffers;
 	Seat seat;
+	Clipboard clipboard;
 
 	uint compositor_version;
 	bool has_xrgb8888;
@@ -158,6 +160,7 @@ fn void Window.close(&self)
 	if (self.xdg_surface) self.xdg_surface.destroy();
 	if (self.surface) self.surface.destroy();
 	self.buffers.free();
+	self.clipboard.free();
 	self.seat.free();
 	if (self.wm_base) self.wm_base.destroy();
 	if (self.shm) self.shm.destroy();
@@ -216,6 +219,7 @@ fn void? Window.run(&self)
 	while (true)
 	{
 		if (wl::wl_display_dispatch_pending(self.display) < 0) return self.connection_error()~;
+		self.repeat_key();
 		if (self.closing) return;
 		if (self.dirty && self.configured && !self.frame_callback) self.draw_frame()!;
 		self.callback_fresh = false;
@@ -223,13 +227,20 @@ fn void? Window.run(&self)
 	}
 }
 
-<* Flushes requests and blocks until the socket has data, then moves it to the event queue. *>
+<*
+ Flushes requests and blocks until there is something to do. Data from the compositor is moved to
+ the event queue, pasted text to its buffer.
+*>
 fn void? Window.wait_for_events(&self)
 {
 	// Fails when events are already queued: they have to be dispatched before sleeping.
 	if (wl::wl_display_prepare_read(self.display) != 0) return;
 
-	Posix_pollfd descriptor = { .fd = wl::wl_display_get_fd(self.display), .events = os::POLLIN };
+	Posix_pollfd[2] descriptors = {
+		{ .fd = wl::wl_display_get_fd(self.display), .events = os::POLLIN },
+		// poll() ignores negative descriptors.
+		{ .fd = self.clipboard.receiving ? self.clipboard.pipe : -1, .events = os::POLLIN },
+	};
 	if (wl::wl_display_flush(self.display) < 0)
 	{
 		if (libc::errno() != Errno.EAGAIN)
@@ -238,17 +249,17 @@ fn void? Window.wait_for_events(&self)
 			return self.connection_error()~;
 		}
 		// The socket buffer is full: also wake up when the rest can be written.
-		descriptor.events |= os::POLLOUT;
+		descriptors[0].events |= os::POLLOUT;
 	}
 
-	CInt ready = os::poll(&descriptor, 1, -1);
+	CInt ready = os::poll(&descriptors, descriptors.len, self.seat.repeat.timeout(clock::now()));
 	if (ready < 0 && libc::errno() != Errno.EINTR)
 	{
 		log::error("poll failed: %s", (ZString)libc::strerror(libc::errno()));
 		wl::wl_display_cancel_read(self.display);
 		return CONNECTION_LOST~;
 	}
-	if (ready > 0 && descriptor.revents & ~os::POLLOUT)
+	if (ready > 0 && descriptors[0].revents & ~os::POLLOUT)
 	{
 		if (wl::wl_display_read_events(self.display) < 0) return self.connection_error()~;
 	}
@@ -256,6 +267,7 @@ fn void? Window.wait_for_events(&self)
 	{
 		wl::wl_display_cancel_read(self.display);
 	}
+	if (ready > 0 && descriptors[1].revents) self.receive_paste();
 }
 
 fn void? Window.draw_frame(&self)
@@ -332,6 +344,11 @@ fn void on_global(void* data, WlRegistry* registry, uint name, ZString iface, ui
 			self.seat.global_name = name;
 			self.seat.handle = registry.bind(name, &wl::wl_seat_interface, math::min(version, SEAT_MAX_VERSION));
 			self.seat.handle.add_listener(&seat_listener, self);
+			self.watch_clipboard();
+		case "wl_data_device_manager":
+			if (self.clipboard.manager || version < DATA_DEVICE_VERSION) return;
+			self.clipboard.manager = registry.bind(name, &wl::wl_data_device_manager_interface, DATA_DEVICE_VERSION);
+			self.watch_clipboard();
 		default:
 			return;
 	}
@@ -341,7 +358,9 @@ fn void on_global(void* data, WlRegistry* registry, uint name, ZString iface, ui
 fn void on_global_remove(void* data, WlRegistry* registry, uint name) @private
 {
 	Window* self = data;
-	if (self.seat.handle && self.seat.global_name == name) self.seat.free();
+	if (!self.seat.handle || self.seat.global_name != name) return;
+	self.clipboard.forget_seat();
+	self.seat.free();
 }
 
 WlShmListener shm_listener @private = { .format = &on_shm_format };

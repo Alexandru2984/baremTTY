@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Virtual pointer device controlled by lines on stdin: `move X Y`, `press` and `release`.
+"""Virtual pointer device controlled by lines on stdin: `move X Y`, `press`, `release`
+and `scroll STEPS`.
 
 usage: virtual_pointer.py OUTPUT_WIDTH OUTPUT_HEIGHT
 
@@ -61,6 +62,10 @@ for line in sys.stdin:
     now = time.monotonic_ns() // 1_000_000 & 0xFFFFFFFF
     if command == "move":
         request(POINTER, 1, struct.pack("=5I", now, *map(int, arguments), *extent))  # motion_absolute
+    elif command == "scroll":  # one wheel detent is 15 units, sent as 24.8 fixed point
+        steps = int(arguments[0])
+        request(POINTER, 5, struct.pack("=I", 0))  # axis_source wheel
+        request(POINTER, 7, struct.pack("=2I2i", now, 0, steps * 15 * 256, steps))  # axis_discrete
     else:
         request(POINTER, 2, struct.pack("=3I", now, BTN_LEFT, command == "press"))  # button
     request(POINTER, 4)  # frame

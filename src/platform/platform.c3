@@ -25,6 +25,8 @@ interface WindowHandler
 	fn void key_event(KeyEvent* event);
 	fn void pointer_event(PointerEvent* event);
 	fn void focus_changed(bool focused);
+	<* The answer to a paste request. `text` comes from another program and is only valid during the call. *>
+	fn void text_pasted(String text);
 }
 
 enum ResizeEdge

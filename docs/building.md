@@ -52,7 +52,7 @@ run-time check.
 |---|---|
 | `--cpu-path=auto\|c3\|sse2\|avx2` | select the pixel kernels |
 | `--font=PATH` | use a font file instead of the system monospace font |
-| `--diagnostics` | log debug messages, print `key=value` statistics on exit |
+| `--diagnostics` | log debug messages, print `key=value` statistics on exit, including up to 256 bytes of the entered text |
 | `--frame-test=N` | draw N animated frames paced by the compositor, then exit with statistics |
 | `--renderer=software` | the only renderer |
 
@@ -69,10 +69,11 @@ make test-wayland   # end-to-end
 
 `make test-wayland` runs the release binary in headless instances of sway, each with its own
 runtime directory, so it does not touch the desktop session. It checks pixels in screenshots,
-resizing, keyboard, pointer, interactive move and resize, output scale, closing, a crashing
-compositor, frame pacing, and that an idle window uses no CPU time. It needs `sway`, `grim`,
-`wtype` and `python3`. With `valgrind` it also checks for memory errors and definite leaks, and
-with `qemu-user` it runs on an emulated CPU without AVX. Single scenarios can be named:
+resizing, keyboard, key repeat, pasting, scrolling, pointer, interactive move and resize, output
+scale, closing, a crashing compositor, frame pacing, and that an idle window uses no CPU time. It
+needs `sway`, `grim`, `wtype`, `wl-clipboard` and `python3`. With `valgrind` it also checks for
+memory errors and definite leaks, and with `qemu-user` it runs on an emulated CPU without AVX.
+Single scenarios can be named:
 
 ```sh
 tests/integration/wayland.sh build/release/baremtty resizes pointer
@@ -96,7 +97,10 @@ The automated tests use sway. In another compositor, check by hand:
 build/release/baremtty --diagnostics
 ```
 
-1. The window appears with sharp text, and typed text shows up in it.
+1. The window appears with sharp text, and typed text shows up in the panel. Holding a key repeats
+   it at the speed set in the desktop settings.
 2. Dragging an edge resizes it without flicker or stale areas; dragging the header moves it.
 3. Moving the pointer highlights the swatches, clicking one changes the color of the text.
-4. Escape closes it, and the shell shows exit status 0.
+4. Text copied in another application is pasted by Ctrl+V. When it does not fit, the wheel and the
+   scroll bar reach all of it.
+5. Escape closes it, and the shell shows exit status 0.

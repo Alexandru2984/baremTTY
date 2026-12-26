@@ -7,6 +7,8 @@ const uint BACKGROUND @private = 0x10141A;
 const uint HEADER     @private = 0x1A2029;
 const uint GRID       @private = 0x1D242E;
 const uint BORDER     @private = 0x2C3644;
+const uint PANEL      @private = 0x0B0E13;
+const uint THUMB      @private = 0x56657A;
 const uint TEXT       @private = 0xD7DEE8;
 const uint TEXT_DIM   @private = 0x8A96A8;
 
@@ -22,9 +24,11 @@ const int SWATCH_SIZE @private = 32;
 const int SWATCH_GAP @private = 8;
 const int SHAPES_TOP @private = 328;
 const int HELP_TOP @private = 472;
-const int INPUT_TOP @private = 520;
-const String PROMPT @private = "> ";
-const int PROMPT_CELLS @private = (int)PROMPT.len;
+const int PANEL_LEFT @private = 520;
+const int PANEL_MIN_WIDTH @private = 280;
+const int PANEL_MIN_HEIGHT @private = 120;
+const int PANEL_PADDING @private = 8;
+const int BAR_WIDTH @private = 10;
 
 <* Scales logical coordinates to framebuffer pixels while drawing. *>
 struct Painter @private
@@ -74,7 +78,8 @@ fn void draw_scene(Demo* demo, Canvas* canvas, FrameInfo info) @private
 	draw_info(demo, &painter, info);
 	draw_swatches(demo, &painter);
 	draw_shapes(demo, &painter, accent);
-	draw_input(demo, &painter, info, accent);
+	draw_help(demo, &painter, info);
+	draw_text_panel(demo, &painter, info, accent);
 	if (demo.pointer_inside) draw_pointer(demo, &painter, info, accent);
 	painter.outline(0, 0, info.width, info.height, BORDER);
 }
@@ -160,37 +165,77 @@ fn void draw_shapes(Demo* demo, Painter* painter, uint accent) @private
 	painter.fill(left + position, SHAPES_TOP + 84, 32, 16, accent);
 }
 
-<*
- The typed text in the accent color, wrapped at the right margin. When it does not fit above the
- bottom margin the first rows scroll out of view.
-*>
-fn void draw_input(Demo* demo, Painter* painter, FrameInfo info, uint accent) @private
+fn void draw_help(Demo* demo, Painter* painter, FrameInfo info) @private
 {
-	painter.text(&demo.body, MARGIN, HELP_TOP, "Type text. Left/Right or a click picks its color. Escape quits.", TEXT_DIM);
-	painter.text(&demo.body, MARGIN, HELP_TOP + 20, "Drag the header to move the window and its edges to resize it.", TEXT_DIM);
+	const String[*] LINES = {
+		"Type, or paste with Ctrl+V. Enter starts a new line.",
+		"Wheel, Up/Down, Page Up/Down, Home/End or the bar",
+		"scroll the text. Left/Right or a click on a swatch",
+		"picks its color. Drag the header to move the window,",
+		"an edge to resize it. Escape quits.",
+	};
+	foreach (i, line : LINES) painter.text(&demo.body, MARGIN, HELP_TOP + (int)i * 20, line, TEXT_DIM);
+}
+
+<*
+ Logical position of the text panel: to the right of everything else, or at the bottom if the
+ window is too narrow for that. There it may cover other parts to keep a useful height.
+*>
+fn Rect text_panel(int width, int height)
+{
+	if (width >= PANEL_LEFT + PANEL_MIN_WIDTH + MARGIN)
+	{
+		return { PANEL_LEFT, INFO_TOP, width - PANEL_LEFT - MARGIN, math::max(height - INFO_TOP - MARGIN, 1) };
+	}
+	int bottom = height - MARGIN;
+	int top = math::max(math::min(HELP_TOP, bottom - PANEL_MIN_HEIGHT), HEADER_HEIGHT + PANEL_PADDING);
+	return { MARGIN, top, math::max(width - 2 * MARGIN, 1), math::max(bottom - top, 1) };
+}
+
+fn Rect scroll_bar(Rect panel)
+{
+	return { panel.x + panel.width - PANEL_PADDING - BAR_WIDTH, panel.y + PANEL_PADDING, BAR_WIDTH, math::max(panel.height - 2 * PANEL_PADDING, 1) };
+}
+
+<* The bar can be grabbed a little next to it, too. *>
+fn bool over_scroll_bar(Rect bar, double x, double y)
+{
+	int left = bar.x - PANEL_PADDING;
+	int right = bar.x + bar.width + PANEL_PADDING;
+	int bottom = bar.y + bar.height;
+	return x >= left && x < right && y >= bar.y && y < bottom;
+}
+
+fn void draw_text_panel(Demo* demo, Painter* painter, FrameInfo info, uint accent) @private
+{
+	Rect panel = text_panel(info.width, info.height);
+	Rect bar = scroll_bar(panel);
+	painter.fill(panel.x, panel.y, panel.width, panel.height, PANEL);
+	painter.outline(panel.x, panel.y, panel.width, panel.height, demo.focused ? accent : BORDER);
 
 	Font* font = &demo.body;
-	Framebuffer* target = painter.canvas.target;
-	int margin = MARGIN * info.scale;
-	int y = INPUT_TOP * info.scale;
-	int columns = math::max((target.width - 2 * margin) / font.advance - PROMPT_CELLS, 1);
-	int rows = math::max((target.height - margin - y) / font.line_height, 1);
-	int left = margin + PROMPT_CELLS * font.advance;
+	TextArea* area = &demo.area;
+	int left = (panel.x + PANEL_PADDING) * info.scale;
+	int y = bar.y * info.scale;
+	int columns = math::max((bar.x - PANEL_PADDING - panel.x - PANEL_PADDING) * info.scale / font.advance, 1);
+	int visible = math::max(bar.height * info.scale / font.line_height, 1);
+	area.layout(columns, visible);
 
-	// The cursor needs a cell too, so a full last row is followed by an empty one.
-	String remaining = demo.typed();
-	sz length = text::count_cells(remaining);
-	sz hidden = math::max(length / columns + 1 - rows, 0L);
-	text::take_cells(&remaining, hidden * columns);
-	if (!hidden) text::draw(painter.canvas, font, margin, y, PROMPT, TEXT_DIM);
-
-	for (sz row = hidden; row < length / columns; row++)
+	sz end = math::min(area.first_visible + visible, area.rows.len());
+	for (sz i = area.first_visible; i < end; i++)
 	{
-		text::draw(painter.canvas, font, left, y, text::take_cells(&remaining, columns), accent);
+		int pen = text::draw(painter.canvas, font, left, y, area.row(i), accent);
+		if (demo.focused && i == area.rows.len() - 1)
+		{
+			painter.canvas.fill_rect({ pen, y, font.advance, font.line_height }, accent);
+		}
 		y += font.line_height;
 	}
-	int pen = text::draw(painter.canvas, font, left, y, remaining, accent);
-	if (demo.focused) painter.canvas.fill_rect({ pen, y, font.advance, font.line_height }, accent);
+
+	Thumb thumb = area.thumb(bar.height);
+	bool highlighted = demo.dragging_bar || (demo.pointer_inside && over_scroll_bar(bar, demo.pointer_x, demo.pointer_y));
+	painter.fill(bar.x, bar.y, bar.width, bar.height, HEADER);
+	painter.fill(bar.x, bar.y + thumb.offset, bar.width, thumb.length, highlighted ? accent : THUMB);
 }
 
 fn void draw_pointer(Demo* demo, Painter* painter, FrameInfo info, uint accent) @private
