@@ -1,0 +1,117 @@
+; uint32_t bt_abi_probe(void *function, void *a, size_t b, size_t c, size_t d, uint32_t e)
+;
+; Test-only. Calls function(a, b, c, d, e) with sentinels in every callee-saved register and
+; garbage in every register the System V AMD64 ABI leaves undefined, then reports violations:
+;   bit 0 rbx   bit 1 rbp   bit 2 r12   bit 3 r13   bit 4 r14   bit 5 r15
+;   bit 6 rsp   bit 7 direction flag set   bit 8 upper YMM state left dirty
+
+        default rel
+
+%define SENTINEL(n) 0x5AFE0000C0DE0000 + n
+
+        section .bss
+saved_rsp: resq 1
+
+        section .text
+
+        global bt_abi_probe:function
+bt_abi_probe:
+        push    rbp
+        push    rbx
+        push    r12
+        push    r13
+        push    r14
+        push    r15
+        sub     rsp, 8                  ; realign to 16 bytes for the call
+
+        mov     rax, rdi                ; shift the arguments down by one
+        mov     rdi, rsi
+        mov     rsi, rdx
+        mov     rdx, rcx
+        mov     rcx, r8
+        mov     r8, 0xBAADF00D00000000  ; the upper half of a uint32_t argument is undefined
+        mov     r9d, r9d
+        or      r8, r9
+
+        mov     r9, 0xBAADF00DBAADF00D
+        mov     r10, r9
+        mov     r11, r9
+        mov     rbx, SENTINEL(0)
+        mov     rbp, SENTINEL(1)
+        mov     r12, SENTINEL(2)
+        mov     r13, SENTINEL(3)
+        mov     r14, SENTINEL(4)
+        mov     r15, SENTINEL(5)
+        mov     [saved_rsp], rsp
+        call    rax
+
+        xor     esi, esi                ; esi accumulates violations
+
+%macro CHECK 3                          ; register, expected operand, bit
+        mov     rax, %2
+        cmp     %1, rax
+        je      %%ok
+        or      esi, 1 << %3
+%%ok:
+%endmacro
+        CHECK   rbx, SENTINEL(0), 0
+        CHECK   rbp, SENTINEL(1), 1
+        CHECK   r12, SENTINEL(2), 2
+        CHECK   r13, SENTINEL(3), 3
+        CHECK   r14, SENTINEL(4), 4
+        CHECK   r15, SENTINEL(5), 5
+        CHECK   rsp, [saved_rsp], 6
+        mov     rsp, [saved_rsp]        ; survive a corrupted stack pointer long enough to report it
+
+        pushfq
+        pop     rax
+        bt      eax, 10
+        jnc     .direction_ok
+        or      esi, 1 << 7
+        cld
+.direction_ok:
+
+        ; XGETBV with ecx = 1 returns XINUSE; bit 2 is set while any upper YMM half is live.
+        mov     eax, 1
+        xor     ecx, ecx
+        cpuid
+        bt      ecx, 27                 ; OSXSAVE
+        jnc     .done
+        xor     eax, eax
+        cpuid
+        cmp     eax, 0Dh
+        jb      .done
+        mov     eax, 0Dh
+        mov     ecx, 1
+        cpuid
+        bt      eax, 2                  ; XGETBV_ECX_1 supported
+        jnc     .done
+        mov     ecx, 1
+        xgetbv
+        bt      eax, 2
+        jnc     .done
+        or      esi, 1 << 8
+
+.done:
+        mov     eax, esi
+        add     rsp, 8
+        pop     r15
+        pop     r14
+        pop     r13
+        pop     r12
+        pop     rbx
+        pop     rbp
+        ret
+
+; Deliberately broken callees that prove the probe detects violations.
+        global bt_abi_bad_rbx:function
+bt_abi_bad_rbx:
+        inc     rbx
+        ret
+
+        global bt_abi_dirty_ymm:function
+bt_abi_dirty_ymm:
+        vpcmpeqd ymm0, ymm0, ymm0
+        ret
+
+        section .note.GNU-stack noalloc noexec nowrite progbits

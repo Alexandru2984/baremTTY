@@ -12,7 +12,15 @@
   "cpu": "generic",
   "x86cpu": "baseline",
 
-  "sources": [ "src/**" ],
+  // Wildcards only match C3 files, so every NASM object is listed by name.
+  "sources": [
+    "src/**",
+    "build/native/cpu_features.o",
+  ],
+  "test-sources": [
+    "tests/**",
+    "build/native/abi_probe.o",
+  ],
 
   "targets": {
     "baremtty": {
@@ -25,6 +33,20 @@
       "output": "build/release",
       "build-dir": "build/obj-release",
       "opt": "O3",
+    },
+    "baremtty-test": {
+      "type": "test",
+      "output": "build/test",
+      "build-dir": "build/obj-test",
+      "opt": "O0",
+    },
+    // Same tests against optimized code, with safety checks kept on.
+    "baremtty-test-optimized": {
+      "type": "test",
+      "output": "build/test",
+      "build-dir": "build/obj-test",
+      "opt": "O3",
+      "safe": true,
     },
   },
 }
