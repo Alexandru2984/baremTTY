@@ -29,6 +29,9 @@ fn String KeyEvent.text(&self) => (String)self.text_buffer[:self.text_length];
 
 // The keysyms used by the application (values from X11/keysymdef.h).
 const uint KEY_BACKSPACE = 0xff08;
+const uint KEY_TAB       = 0xff09;
+const uint KEY_BACK_TAB  = 0xfe20;
+const uint KEY_RETURN    = 0xff0d;
 const uint KEY_ESCAPE    = 0xff1b;
 const uint KEY_HOME      = 0xff50;
 const uint KEY_LEFT      = 0xff51;
@@ -40,6 +43,22 @@ const uint KEY_PAGE_DOWN = 0xff56;
 const uint KEY_END       = 0xff57;
 const uint KEY_INSERT    = 0xff63;
 const uint KEY_DELETE    = 0xffff;
+const uint KEY_F1        = 0xffbe;
+const uint KEY_F4        = 0xffc1;
+const uint KEY_F5        = 0xffc2;
+const uint KEY_F12       = 0xffc9;
+// The numeric keypad without NumLock.
+const uint KEY_KP_ENTER     = 0xff8d;
+const uint KEY_KP_HOME      = 0xff95;
+const uint KEY_KP_LEFT      = 0xff96;
+const uint KEY_KP_UP        = 0xff97;
+const uint KEY_KP_RIGHT     = 0xff98;
+const uint KEY_KP_DOWN      = 0xff99;
+const uint KEY_KP_PAGE_UP   = 0xff9a;
+const uint KEY_KP_PAGE_DOWN = 0xff9b;
+const uint KEY_KP_END       = 0xff9c;
+const uint KEY_KP_INSERT    = 0xff9e;
+const uint KEY_KP_DELETE    = 0xff9f;
 
 enum PointerAction
 {
@@ -54,6 +73,7 @@ enum PointerAction
 // Button codes from linux/input-event-codes.h.
 const uint BUTTON_LEFT  = 0x110;
 const uint BUTTON_RIGHT = 0x111;
+const uint BUTTON_MIDDLE = 0x112;
 
 struct PointerEvent
 {
