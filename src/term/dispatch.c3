@@ -6,6 +6,7 @@ const String NAME @private = "baremTTY";
 
 fn void Terminal.control(&self, char c)
 {
+	if (c >= '\b' && c <= '\r') self.last.valid = false;
 	switch (c)
 	{
 		case '\b':
@@ -31,6 +32,7 @@ fn void Terminal.control(&self, char c)
 
 fn void Terminal.escape_dispatch(&self, char c)
 {
+	self.last.valid = false;
 	switch (self.parser.intermediate)
 	{
 		case 0:
@@ -87,6 +89,8 @@ fn void Terminal.alignment_test(&self)
 fn void Terminal.csi_dispatch(&self, char c)
 {
 	Parser* parser = &self.parser;
+	// Only a change of colors may come between a letter and its accents.
+	if ((c != 'm' && c != 'b') || parser.intermediate || parser.prefix) self.last.valid = false;
 	if (parser.intermediate)
 	{
 		self.csi_intermediate(c);
@@ -147,9 +151,7 @@ fn void Terminal.csi_dispatch(&self, char c)
 		case 'Z':
 			self.tab(-count);
 		case 'b':
-			// More than a full screen of repetitions cannot make a difference.
-			count = math::min(count, self.columns * self.rows);
-			if (self.last_printed) for (int i = 0; i < count; i++) self.print(self.last_printed);
+			self.repeat_last(count);
 		case 'c':
 			if (!parser.get(0)) self.reply.append_string("\x1b[?62;22c");
 		case 'd':
@@ -284,6 +286,7 @@ fn bool? Terminal.private_mode(&self, int mode)
 		case 1007: return !modes.no_alternate_scroll;
 		case 2004: return modes.bracketed_paste;
 		case 2026: return modes.synchronized;
+		case 2027: return !modes.no_clusters;
 		default:   return UNKNOWN_MODE~;
 	}
 }
@@ -348,6 +351,8 @@ fn void Terminal.set_private_mode(&self, int mode, bool on)
 			modes.bracketed_paste = on;
 		case 2026:
 			modes.synchronized = on;
+		case 2027:
+			modes.no_clusters = !on;
 	}
 }
 

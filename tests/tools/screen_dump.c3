@@ -25,7 +25,10 @@ fn int main(String[] args)
 		{
 			Cell cell = terminal.grid.line(y).at(x);
 			if (cell.flags & (term::WIDE_TAIL | term::FILLER)) continue;
-			io::printf("%c", cell.codepoint ?: (uint)' ');
+			uint[1] single;
+			uint[] text = terminal.text_of(cell, &single);
+			if (!text.len) io::print(" ");
+			foreach (c : text) io::printf("%c", c);
 		}
 		io::printn();
 	}

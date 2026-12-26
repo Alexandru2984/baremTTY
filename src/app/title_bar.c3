@@ -1,7 +1,7 @@
 <* The title bar drawn by the window itself where the compositor provides none, as on GNOME. *>
 module bt::app;
 import std::math @norecurse;
-import bt::gfx, bt::text, bt::term;
+import bt::gfx, bt::text, bt::term, bt::unicode;
 
 enum TitleButton
 {
@@ -72,7 +72,7 @@ fn void TitleBar.draw(&self, View* view, Framebuffer* target, String title)
 	while (title.len && available > 0)
 	{
 		uint codepoint = text::next_codepoint(&title);
-		int cells = term::char_width(codepoint);
+		int cells = unicode::width(codepoint);
 		if (!cells) continue;
 		if (width > available && available <= cells) codepoint = 0x2026; // no room for the rest: an ellipsis
 		if (try glyph = font.glyph(codepoint, cells))
@@ -97,7 +97,7 @@ fn void TitleBar.draw(&self, View* view, Framebuffer* target, String title)
 fn int title_cells(String title) @private
 {
 	int cells;
-	while (title.len) cells += term::char_width(text::next_codepoint(&title));
+	while (title.len) cells += unicode::width(text::next_codepoint(&title));
 	return cells;
 }
 

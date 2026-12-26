@@ -28,7 +28,7 @@ const uint FILLER    = 1 << 10;
 
 struct Cell
 {
-	<* 0 for a cell that was never written or was erased. *>
+	<* 0 for a cell that was never written or was erased. With CLUSTER set, see clusters.c3. *>
 	uint codepoint;
 	uint foreground;
 	uint background;

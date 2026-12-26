@@ -49,10 +49,11 @@ struct Parser
 	char[MAX_STRING] string;
 	sz string_length;
 
-	<* Unfinished UTF-8 character: bits so far, bytes missing, smallest value of this length. *>
+	<* Unfinished UTF-8 character: bits so far, bytes missing, range of the next byte. *>
 	uint codepoint;
 	int missing;
-	uint minimum;
+	char lowest;
+	char highest;
 }
 $assert MAX_PARAMETERS <= 32;
 
@@ -196,13 +197,16 @@ fn void Terminal.step(&self, char c)
 	Parser* parser = &self.parser;
 	if (parser.missing)
 	{
-		if (c & 0xC0 == 0x80)
+		if (c >= parser.lowest && c <= parser.highest)
 		{
 			parser.codepoint = parser.codepoint << 6 | (c & 0x3F);
-			if (--parser.missing == 0) self.finish_codepoint();
+			parser.lowest = 0x80;
+			parser.highest = 0xBF;
+			// U+0080 to U+009F are control characters without a use in UTF-8.
+			if (--parser.missing == 0 && parser.codepoint >= 0xA0) self.print(parser.codepoint);
 			return;
 		}
-		// A new character starts before the last one was complete.
+		// The bytes so far cannot become a character, but this one may start another.
 		parser.missing = 0;
 		self.print(REPLACEMENT);
 	}
@@ -292,9 +296,16 @@ fn void Terminal.step(&self, char c)
 	}
 }
 
+<*
+ The range for the second byte rules out overlong forms, surrogates and numbers beyond Unicode, so
+ each maximal part that could have become a character is replaced by one U+FFFD, as recommended
+ by the Unicode Standard.
+*>
 fn void Terminal.start_codepoint(&self, char c)
 {
 	Parser* parser = &self.parser;
+	parser.lowest = 0x80;
+	parser.highest = 0xBF;
 	switch
 	{
 		case c < 0x80:
@@ -302,28 +313,19 @@ fn void Terminal.start_codepoint(&self, char c)
 		case c >= 0xC2 && c < 0xE0:
 			parser.codepoint = c & 0x1F;
 			parser.missing = 1;
-			parser.minimum = 0x80;
 		case c >= 0xE0 && c < 0xF0:
 			parser.codepoint = c & 0x0F;
 			parser.missing = 2;
-			parser.minimum = 0x800;
+			if (c == 0xE0) parser.lowest = 0xA0;
+			if (c == 0xED) parser.highest = 0x9F;
 		case c >= 0xF0 && c < 0xF5:
 			parser.codepoint = c & 0x07;
 			parser.missing = 3;
-			parser.minimum = 0x10000;
+			if (c == 0xF0) parser.lowest = 0x90;
+			if (c == 0xF4) parser.highest = 0x8F;
 		default:
 			self.print(REPLACEMENT);
 	}
-}
-
-fn void Terminal.finish_codepoint(&self)
-{
-	uint codepoint = self.parser.codepoint;
-	bool surrogate = codepoint >= 0xD800 && codepoint < 0xE000;
-	if (codepoint < self.parser.minimum || codepoint > 0x10FFFF || surrogate) codepoint = REPLACEMENT;
-	// U+0080 to U+009F are control characters without a use in UTF-8.
-	if (codepoint >= 0x80 && codepoint < 0xA0) return;
-	self.print(codepoint);
 }
 
 fn void Terminal.escape(&self, char c)

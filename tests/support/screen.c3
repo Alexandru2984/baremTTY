@@ -23,7 +23,10 @@ fn String text(Terminal* terminal, sz from = 0) => @pool()
 		foreach (&cell : line.cells[:length])
 		{
 			if (cell.flags & (term::WIDE_TAIL | term::FILLER)) continue;
-			out.append_char32(cell.codepoint ?: ' ');
+			uint[1] single;
+			uint[] characters = terminal.text_of(*cell, &single);
+			if (!characters.len) out.append_char(' ');
+			foreach (c : characters) out.append_char32(c);
 		}
 	}
 	return out.str_view().copy(mem);
@@ -36,9 +39,10 @@ fn void expect(Terminal* terminal, String expected, sz from = 0, String file = $
 	assert(actual == expected, "%s:%d: screen is '%s' instead of '%s'", file, line, actual, expected);
 }
 
+<* Except for the text, because clusters may have different numbers. *>
 fn bool same_cell(Cell a, Cell b)
 {
-	return a.codepoint == b.codepoint && a.foreground == b.foreground && a.background == b.background && a.flags == b.flags;
+	return !a.codepoint == !b.codepoint && a.foreground == b.foreground && a.background == b.background && a.flags == b.flags;
 }
 
 <* Compares characters, colors and styles, including the history. *>
@@ -73,6 +77,9 @@ fn void check_invariants(Terminal* terminal)
 			bool tail_follows = x + 1 < terminal.columns && line.at(x + 1).flags & term::WIDE_TAIL != 0;
 			bool wide = cell.flags & term::WIDE != 0;
 			assert(wide == tail_follows, "half of a wide character at %d,%d", x, y);
+			if (!(cell.codepoint & term::CLUSTER)) continue;
+			uint number = cell.codepoint & ~term::CLUSTER;
+			assert(number < terminal.clusters.entries.len && terminal.clusters.entries[number].text.len > 1, "dangling cluster at %d,%d", x, y);
 		}
 	}
 }

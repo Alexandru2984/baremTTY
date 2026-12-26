@@ -98,7 +98,7 @@ fn uint Terminal.character_at(&self, Point point)
 	Line* line = self.find_line(point.line);
 	if (!line) return 0;
 	if (line.at(point.x).flags & WIDE_TAIL && point.x) point.x--;
-	return line.at(point.x).codepoint;
+	return self.base_of(line.at(point.x));
 }
 
 <* Characters that end a word. The others include those common in paths and addresses. *>
@@ -158,7 +158,7 @@ fn void Terminal.copy_selection(&self, DString* out)
 		int from = number == selection.start.line ? selection.start.x : 0;
 		int to = number == selection.end.line ? selection.end.x + 1 : self.columns;
 		int length = line.wrapped ? self.columns : line.length();
-		append_cells(out, line, from, math::min(to, length));
+		self.append_cells(out, line, from, math::min(to, length));
 		if (number == selection.end.line || line.wrapped) continue;
 		while (out.len() && out.str_view()[^1] == ' ') out.chop(out.len() - 1);
 		out.append_char('\n');
@@ -200,12 +200,15 @@ fn int Terminal.distance_from_cursor(&self, Point target)
 	return backwards ? -count : count;
 }
 
-fn void append_cells(DString* out, Line* line, int from, int to) @private
+fn void Terminal.append_cells(&self, DString* out, Line* line, int from, int to)
 {
 	for (int x = from; x < to; x++)
 	{
 		Cell cell = line.at(x);
 		if (cell.flags & (WIDE_TAIL | FILLER)) continue;
-		out.append_char32(cell.codepoint ?: ' ');
+		uint[1] single;
+		uint[] text = self.text_of(cell, &single);
+		if (!text.len) out.append_char(' ');
+		foreach (c : text) out.append_char32(c);
 	}
 }

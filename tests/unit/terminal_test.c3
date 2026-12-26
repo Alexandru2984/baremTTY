@@ -162,9 +162,10 @@ fn void utf8_and_wide_characters()
 	t.feed("\e[1;5Hx\e[3;1Hy");
 	screen::expect(&t, "aż€ xb|12345|y");
 	screen::check_invariants(&t);
-	// Malformed: a lone continuation byte, an overlong form, a cut character, a surrogate.
+	// Malformed: a lone continuation byte, an overlong form, a cut character, a surrogate. Each
+	// part that cannot belong to a character is replaced.
 	t.feed("\e[2J\e[H\x80\xC0\xAFx\xE2\x82y\xED\xA0\x80");
-	screen::expect(&t, "\uFFFD\uFFFD\uFFFDx\uFFFDy|\uFFFD");
+	screen::expect(&t, "\uFFFD\uFFFD\uFFFDx\uFFFDy|\uFFFD\uFFFD\uFFFD");
 }
 
 fn void line_drawing_characters()
@@ -434,7 +435,8 @@ fn void random_input_keeps_the_state_valid()
 		"\e[?1049h", "\e[?1049l", "\e[?6h", "\e[?7l", "\e[?7h", "\e[4h", "\e[2;5r", "\e[r", "\e7", "\e8", "\eM", "\eD", "\ec",
 		"世", "😀", "ż", "hello world", "x", "\xE4", "\xB8", "\x9B", "\x18", "\e(0", "\e[4l", "\e[38;5", "\e[3J", "\e[#8",
 		"0123456789abcdefghi", "abcdefg\x7F", "1234567\n89", "1234567é89", "\x7F", "\xC2", "\x80", "\xC2\x85", "\xC2\xA0", "e\xCC\x81",
-		"\xED\xA0\x80", "\xF4\x90\x80\x80", "\xE0\x80\xAF", "язык", "日本語", "\e(B", "\e[1;31m", "\e[48;2;1;2;3m", "\e[4:3m", "\e[m", "\e[1\nm",
+		"\xED\xA0\x80", "\xF4\x90\x80\x80", "\xE0\x80\xAF", "язык", "日本語", "\e(B", "\e[1;31m", "\e[48;2;1;2;3m", "\u0301", "\u200D", "\uFE0F", "\uFE0E", "\u2764", "\U0001F468", "\U0001F1F7", "\U0001F3FD", "क", "्", "\u1112", "\u1161", "\u0600",
+		"\e[?2027l", "\e[?2027h", "\e[b", "\e[2b", "\xE2\x9D", "\xF0\x9F", "\e[4:3m", "\e[m", "\e[1\nm",
 		"\e[1;2;3;4;5;6;7;8;9;1;2;3;4;5;6;7;8;9;1;2;3;4;5;6;7;8;9;1;2;3;4;5;6;7;8;9m",
 	};
 	Random random = { 42 };
