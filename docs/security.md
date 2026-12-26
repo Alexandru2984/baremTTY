@@ -50,6 +50,9 @@ exit status yet; the kernel does the same for the foreground group of the pseudo
 |---|---|
 | `make test` | debug and optimized build, both with bounds checks and contracts |
 | `make fuzz` | eight targets under AddressSanitizer and LeakSanitizer, guided by coverage |
+| `make test-memory` | the unit tests under Valgrind |
+| `make test-hardening` | the properties of the executable listed below |
+| `make test-resources` | memory, open files, threads and wake-ups after floods of output, zooming, pasting and resizing |
 | `make test-wayland` | includes runs under Valgrind, if it is installed |
 
 **Fuzzing.** c3c has no coverage instrumentation, and its LLVM is too new for the libFuzzer of

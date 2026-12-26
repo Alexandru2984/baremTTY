@@ -5,26 +5,31 @@ Built close to the metal.
 baremTTY is a terminal emulator for Linux, written in C3 and x86-64 assembly (NASM). It talks to
 Wayland directly, without a GUI toolkit, and draws in software.
 
-**Current milestone: 0.2.0, a real terminal.** It runs your shell and full-screen programs such as
-editors, pagers and system monitors. It is young: expect gaps, see the limitations below. "Close to
-the metal" describes the approach; baremTTY is an ordinary user space program and does not use the
-GPU for rendering.
+It runs your shell and full-screen programs such as editors, pagers and system monitors. It is young:
+expect gaps, see the [limitations](#limitations) and [what was checked](docs/compatibility.md). "Close to
+the metal" describes the approach; baremTTY is an ordinary user space program and does not use the GPU for
+rendering.
 
 ## What works
 
-- **Terminal:** the control sequences of xterm that common programs use, 24-bit color, styles,
-  alternate screen, scrolling regions, wide characters, mouse reporting, bracketed paste and
-  synchronized output. 10 000 lines of history, and long lines are wrapped again when the window
-  changes its size.
-- **Selection and clipboard:** select by dragging, double click (word) or triple click (line),
-  copy and paste. A click in the command line moves the cursor of the shell there.
-- **Text:** any monospace font through Fontconfig, FreeType and HarfBuzz, bold and italic, combining
-  marks, [grapheme clusters](docs/unicode.md), color emoji and other fonts for missing characters.
-  Lines, blocks, Braille and Powerline separators are drawn to fit the cell.
-- **Window:** native Wayland, title bar of its own where the compositor adds none (GNOME), integer
-  output scales. Only rows that changed are drawn, and an idle window uses no CPU time.
-- **Assembly kernels** for filling and blending rectangles in SSE2 and AVX2, selected at run time
-  and tested against C3 reference implementations.
+- **Terminal:** the control sequences of xterm that common programs use, 24-bit color, styles, alternate
+  screen, scrolling regions, mouse reporting, bracketed paste, synchronized output, the
+  [keyboard protocol](docs/terminal.md#keyboard) of kitty and hyperlinks. 10 000 lines of history, and long
+  lines are wrapped again when the window changes its size.
+- **Unicode 16:** a cell holds what a reader takes for one character: letters with accents, Hangul, flags,
+  families of emoji. [Details](docs/unicode.md)
+- **Text:** any monospace font through Fontconfig, FreeType and HarfBuzz, bold and italic, color emoji,
+  optional ligatures, and other fonts for missing characters. Lines, blocks, Braille and Powerline separators
+  are drawn to fit the cell.
+- **Selection and clipboard:** select by dragging, double click (word) or triple click (line), copy and
+  paste, also with the middle button. A click in the command line moves the cursor of the shell there.
+- **Window:** native Wayland, whole and fractional scales, fullscreen, a title bar of its own where the
+  compositor adds none (GNOME). Only rows that changed are drawn, and an idle window uses no CPU time.
+- **[Settings](docs/configuration.md)** in one small file.
+- **Safety:** output is treated as [untrusted](docs/security.md). Programs cannot read the clipboard, writing to
+  it has to be allowed, and nothing is opened without a click. The parser is fuzzed.
+- **Assembly kernels** for rectangles and text in SSE2 and AVX2, selected at run time and tested against C3
+  reference implementations.
 
 ## Speed
 
@@ -46,13 +51,13 @@ terminal is. The method, the variation and more limits are in
 ## Limitations
 
 - Wayland on x86-64 Linux only. No X11, no GPU renderer.
-- Combining marks are not drawn, and there are no ligatures and no color emoji.
-- No primary selection (middle-click paste), drag and drop, compose sequences or input methods.
-  Only the first seat is used.
-- No configuration file, tabs or search in the history.
-- Hyperlinks (OSC 8), clipboard access by programs (OSC 52) and images are ignored. `TERM` is
-  `xterm-256color`; there is no terminfo entry of its own.
-- Fractional scales are rendered at an integer scale and resampled by the compositor.
+- No dead keys, compose sequences or input methods. Only the first seat is used.
+- No bidirectional layout: Arabic and Hebrew appear from left to right and unjoined.
+- No tabs, search in the history, drag and drop or images. Blinking text is steady.
+- Ligatures are off by default. Emoji fonts in the formats SVG and COLR version 1 are not supported.
+- `TERM` is `xterm-256color`; the terminfo entry of baremTTY is [optional](docs/terminal.md#terminfo).
+- Vim, Neovim, Zsh, Fish, SSH and the current versions of agents for programming
+  [were not tested](docs/compatibility.md#matrix) with this version.
 
 ## Build and run
 
@@ -63,6 +68,7 @@ Requires C3 0.8.7, NASM, a C compiler, GNU Make and a few development packages; 
 make release
 build/release/baremtty              # your shell
 build/release/baremtty -e htop      # another program
+make install                        # into ~/.local, with a desktop entry
 ```
 
 `baremtty --help` lists the options.
@@ -70,10 +76,13 @@ build/release/baremtty -e htop      # another program
 | Input | Effect |
 |---|---|
 | Ctrl+Shift+C, Ctrl+Shift+V or Shift+Insert | copy, paste |
+| Middle button | paste the primary selection |
 | Shift+Page Up, Shift+Page Down, Shift+Home, Shift+End, wheel, scroll bar | look at the history |
 | Ctrl+Plus, Ctrl+Minus, Ctrl+0, Ctrl+wheel | size of the text |
 | Drag, double click, triple click | select characters, words, lines |
 | Click in the command line | move the cursor of the shell there |
+| Ctrl+click | open the link under the pointer |
+| Ctrl+Shift+F11 | fullscreen |
 | Shift with the mouse | select even if the program uses the mouse |
 
 `baremtty --demo` shows the demonstration of the renderer from milestone 0.1.
@@ -81,20 +90,29 @@ build/release/baremtty -e htop      # another program
 ## Test and benchmark
 
 ```sh
-make -j2 test        # unit, differential and ABI tests, unoptimized and optimized
+make -j2 test        # unit, differential, ABI and picture tests, unoptimized and optimized
 make test-wayland    # end-to-end tests inside private headless compositors
 make test-tmux       # compares the screen with tmux after random control sequences
-make bench           # pixel kernels
+make fuzz            # eight fuzz targets with AddressSanitizer
 make bench-parser    # interpretation of output
 ```
 
+[Building and testing](docs/building.md#test) lists all of them.
+
 ## Documentation
 
-- [Architecture](docs/architecture.md)
-- [Building and testing](docs/building.md)
+- [Building, installing and testing](docs/building.md)
+- [Configuration](docs/configuration.md)
+- [Terminal protocols](docs/terminal.md), clipboard, links, terminfo and SSH
+- [Unicode](docs/unicode.md)
+- [Compatibility with applications](docs/compatibility.md)
+- [Security](docs/security.md)
+- [Architecture](docs/architecture.md): renderer, fonts, SIMD dispatch, Wayland
 - [Benchmarks](docs/benchmarks.md)
-- [Roadmap](docs/roadmap.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Roadmap](docs/roadmap.md) and [changelog](CHANGELOG.md)
 
 ## License
 
-No license has been selected yet.
+No license has been selected yet. The Unicode data in `src/unicode/tables.c3` and `tests/data` are under the
+[license of Unicode](docs/licenses/unicode.txt).

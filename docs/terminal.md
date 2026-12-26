@@ -30,7 +30,7 @@ noticeable.
 - **Movement and tabs:** CUU, CUD, CUF, CUB, CNL, CPL, CHA, CUP, HVP, HPA, HPR, VPA, VPR, CHT, CBT, HTS,
   TBC, IND, NEL, RI, DECSC, DECRC, SCOSC, SCORC
 - **Editing:** ED, EL, ECH, ICH, DCH, IL, DL, REP, SU, SD, DECSTBM, DECALN
-- **Modes:** IRM (4), LNM (20), and the private ones 1, 5, 6, 7, 25, 47, 1000, 1002, 1003, 1004, 1006,
+- **Modes:** IRM (4), LNM (20), and the private ones 1, 5, 6, 7, 12, 25, 47, 1000, 1002, 1003, 1004, 1006,
   1007, 1047, 1048, 1049, 2004 (bracketed paste), 2026 (synchronized output) and 2027 (clusters, see
   [Unicode](unicode.md))
 - **Attributes (SGR):** bold, faint, italic, reverse, hidden, struck out; underlines in the styles
@@ -38,7 +38,7 @@ noticeable.
   semicolons or colons. The color of underlines (58) is read but not used.
 - **Strings (OSC):** 0 and 2 (title), 4, 10, 11, 12, 104, 110, 111, 112 (colors, also as questions), 8
   (links), 52 (clipboard)
-- **Others:** DECSCUSR (shape of the cursor, always steady), DECSTR, RIS, DEC Special Graphics
+- **Others:** DECSCUSR (shape of the cursor, blinking or steady), DECSTR, RIS, DEC Special Graphics
 
 Everything else is recognized as a sequence and ignored. CAN and SUB cancel a sequence. Strings end
 with ST or, for OSC, with BEL. The parts of a sequence are bounded: 32 parameters up to 65535, 4096

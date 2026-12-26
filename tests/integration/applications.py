@@ -157,6 +157,9 @@ def check(dump, name, home):
 
 
 def main():
+    if not shutil.which("tmux"):
+        print("SKIPPED: tmux is not installed")
+        sys.exit(77)
     dump = str(Path(sys.argv[1]).resolve())
     names = sys.argv[2:] or list(APPLICATIONS)
     failed = False

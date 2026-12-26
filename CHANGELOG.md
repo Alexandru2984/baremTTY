@@ -1,0 +1,52 @@
+# Changelog
+
+## 0.3.0 (unreleased)
+
+### Added
+
+- **Unicode 16:** a cell holds a whole grapheme cluster, so accents, flags, Hangul, Indic conjuncts and emoji
+  sequences are stored, drawn, selected and copied as one character. Mode 2027. A setting for characters
+  of ambiguous width. [Details](docs/unicode.md)
+- **Text:** shaping with HarfBuzz, combining marks, color emoji (CBDT, COLR version 0), optional ligatures,
+  fonts to try first for missing characters, and a bounded cache that prefers to keep what is used.
+- **Protocols:** the keyboard protocol of kitty with all five enhancements, hyperlinks (OSC 8) opened by
+  Ctrl and a click, writing to the clipboard (OSC 52) if the user allows it, styles of underlines,
+  sizes in pixels, DECRQM for all modes, XTVERSION, XTGETTCAP and DECRQSS. [Details](docs/terminal.md)
+- An optional terminfo entry, `xterm-baremtty`.
+- **Settings** in `~/.config/baremtty/config.toml` and with `--set`. [Details](docs/configuration.md)
+- **Window:** fractional scales without resampling, primary selection with the middle button, fullscreen with
+  Ctrl+Shift+F11, a blinking cursor if wanted, a desktop entry and an icon, `make install`.
+- `-e COMMAND` passes on the exit status of the command.
+- **Measurements:** a log of every frame from the key to the screen, benchmarks of latency, frame pacing, idle
+  windows and drawing, and a comparison of terminals in interleaved rounds.
+- **Tests:** eight fuzz targets, pictures compared pixel by pixel, the official data for grapheme clusters,
+  real programs compared with tmux, resource usage, properties of the executable, and a CI workflow.
+
+### Changed
+
+- Text is drawn by SSE2 and AVX2 kernels.
+- The release build checks array bounds and contracts, has stack canaries and probes large stack frames.
+- The second device attributes answer (DA2) contains the version of baremTTY and no longer that of xterm.
+- Widths of characters come from tables of Unicode and no longer from the C library.
+
+### Fixed
+
+- Input that a program does not read is limited to 32 MiB instead of growing without end.
+- Pasted text cannot contain control characters of 8 bits.
+- Programs do not inherit ignored signals and variables that belong to another terminal.
+- Memory of Fontconfig is released at the end.
+
+### Known limitations
+
+See [README](README.md#limitations).
+
+## 0.2.0
+
+A real terminal: pseudoterminal, shell, control sequences of xterm, history with wrapping, selection,
+clipboard, mouse reports, font styles and fallback, seamless box characters. Comparison with tmux and
+benchmarks against other terminals.
+
+## 0.1.0
+
+Wayland window, software renderer with SSE2 and AVX2 kernels, FreeType text, keyboard and pointer input, tests in
+headless compositors.

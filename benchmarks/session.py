@@ -4,8 +4,10 @@ Nothing in a session can reach the desktop, the settings, the keyring or the age
 the runtime and configuration directories are empty and temporary, and the bus cannot start services.
 """
 import os
+import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
@@ -30,6 +32,10 @@ class Session:
     """sway without a screen. It composites on the GPU unless `software` is set."""
 
     def __init__(self, width=1920, height=1200, refresh=60, software=False):
+        missing = [tool for tool in ("sway", "swaymsg", "dbus-daemon") if not shutil.which(tool)]
+        if missing:
+            print(f"SKIPPED: {', '.join(missing)} not installed")
+            sys.exit(77)
         self.temporary = tempfile.TemporaryDirectory(prefix="session.", ignore_cleanup_errors=True)
         self.directory = Path(self.temporary.name)
         self.processes = []

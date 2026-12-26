@@ -12,7 +12,7 @@ case $tool in
     valgrind) program=valgrind command=(valgrind --error-exitcode=9 "$tests") ;;
     *) echo "unknown tool: $tool" >&2 && exit 2 ;;
 esac
-command -v "$program" >/dev/null || { echo "SKIPPED: $program is not installed"; exit 0; }
+command -v "$program" >/dev/null || { echo "SKIPPED: $program is not installed"; exit 77; }
 
 "${command[@]}" >"$log" 2>&1
 status=$?

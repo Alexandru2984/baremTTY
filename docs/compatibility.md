@@ -1,0 +1,98 @@
+# Compatibility with applications
+
+What was checked with which program, and how. "Compatible" would be too strong a word for any of
+them: each was used through a few of its functions, not all.
+
+## How
+
+- **Compared.** `make test-applications` runs the program in tmux with an empty home directory, types
+  keys, and lets the terminal core interpret the same output. The text of both screens has to be the
+  same after every step. This covers what the output *does*, not its colors, and not the keyboard,
+  because tmux passes the keys on.
+- **In a window.** `make test-wayland` starts the program in the real terminal inside a headless
+  compositor, looks whether something is drawn, presses a key and expects the program to end with
+  status 0.
+- **By hand.** Somebody used it in a window on a desktop. The version is given, since later changes were
+  not necessarily tried again.
+- **Not checked** means exactly that. It is no hint that something is broken.
+
+## Matrix
+
+Measured with 0.3.0 on Ubuntu 26.04.
+
+| Program | Compared with tmux | In a window | By hand |
+|---|---|---|---|
+| Bash | editing a line, history search, long output | yes, in most scenarios | 0.2.0, by the owner |
+| Readline (Python prompt) | long lines, several lines, history | no | no |
+| less | paging, searching, jumping | opens, quits | no |
+| man | paging, searching | opens, quits | no |
+| nano | editing wide characters, searching, cutting, help | no | no |
+| tmux | dividing the window, scrolling, moving between the parts | no | no |
+| htop | setup, help | opens, quits | no |
+| top | help | opens, quits | no |
+| btop | processes, menu | opens, quits | no |
+| git | `log --graph -p` in a pager, `add -p` | no | no |
+| gdb (ncurses, `-tui`) | disassembly, redrawing | no | no |
+| whiptail (newt) | menu | no | no |
+| Claude Code | imitated output only, see below | no | 0.2.0, by the owner: first functions |
+| OpenCode | imitated output only | no | 0.2.0, by the owner: first functions |
+| Codex CLI | imitated output only | no | **not checked** |
+| SSH | **not checked** | no | no |
+| Vim, Neovim, Zsh, Fish | **not checked**, not installed on the test machine | no | no |
+
+The commands for Vim, Neovim, Zsh and Fish are in `tests/integration/applications.py` and run as soon as
+the programs are installed.
+
+**Agents for programming** are never started by the tests: that would need an account, could cost money
+and would touch their configuration. Instead the test prints what such programs typically print, written
+by hand: a prompt in a box that is drawn again below growing text, a spinner, diffs, tables, links,
+synchronized output and the keyboard protocol. It says nothing about what a certain version really does.
+
+## Known differences
+
+- `TERM` is `xterm-256color`. Programs that look for the name of the terminal to turn on features do not
+  know baremTTY, and stay with what the entry describes.
+- Blinking text is steady. Images (Sixel, Kitty, iTerm2) are not shown.
+- `modifyOtherKeys` of xterm does not exist. Programs that ask for the keyboard protocol of kitty get
+  combinations such as Shift+Enter; with others Shift+Enter is Enter.
+- No dead keys, compose sequences and input methods.
+- Programs cannot write to the clipboard until [OSC 52 is allowed](terminal.md#clipboard). Inside
+  tmux or over SSH, "copied to clipboard" may therefore be wrong.
+- Right-to-left text is shown in the order in which it arrives, see [Unicode](unicode.md#limits).
+
+## Checking by hand
+
+These need a person, and an account for the agents. Use a build that is not the terminal you work in, and
+a directory without anything important.
+
+### An agent (Claude Code, Codex CLI, OpenCode)
+
+Start it with `build/release/baremtty -e claude` (or `codex`, `opencode`).
+
+| What | How | Expected |
+|---|---|---|
+| Streaming | ask for a text of about 100 lines | grows without flicker; no old lines of the prompt are left above |
+| Large code block | ask for a file of 300 lines | complete in the history (wheel, Shift+Page Up) |
+| Markdown | ask for headings, a list and a table | bold and italic are visible, table lines meet |
+| Syntax highlighting | ask for a diff | colors are distinct, backgrounds have no gaps |
+| Menus | open `/` commands, use the arrow keys | the selected row follows, the rest stays |
+| Permission dialog | ask for a harmless command such as `ls` | the box is complete, keys choose, afterwards it is gone |
+| Prompt of several lines | Shift+Enter or what the program names | a new line, no message is sent |
+| Pasting | copy 20 lines with `ț`, `世` and an emoji, Ctrl+Shift+V | one block of text, nothing is sent |
+| Mouse | drag over text; with Shift if the program uses the mouse | the text is selected and Ctrl+Shift+C copies it |
+| Resizing | drag the edge during streaming | the prompt box is redrawn in the new width |
+| Alternate screen | open an external editor from the program and leave it | the former screen is back |
+| Long session | an hour of work | typing feels as at the beginning; `ps -o rss,nlwp -C baremtty` stays level |
+
+### Editors and shells
+
+1. `vim` or `nvim` with a source file: scroll with Ctrl+D, split, search, and enter `世界` and `é`. The
+   cursor stays on its character.
+2. `:set mouse=a`: a click moves the cursor, dragging selects.
+3. Zsh or Fish: completion menus disappear completely, suggestions are gray.
+
+### SSH
+
+1. `ssh HOST`, then `htop`, `less` and `tmux` there.
+2. Resize the window. `stty size` gives the new size.
+3. Cut the connection with `~.`. The shell is usable again; `reset` helps if a mode was left on.

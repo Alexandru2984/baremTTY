@@ -6,6 +6,9 @@
 set -euo pipefail
 app=${1:?usage: hardening.sh <baremtty>}
 failed=0
+for tool in readelf nm; do
+    command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
+done
 
 headers=$(readelf -lW "$app")
 dynamic=$(readelf -dW "$app")

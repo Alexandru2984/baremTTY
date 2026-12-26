@@ -18,6 +18,7 @@ reference for this terminal:
 - it can keep half of a wide character, and the old text in a last column too narrow for one.
 """
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,9 @@ import time
 from pathlib import Path
 
 COLUMNS, ROWS = 24, 9
+if not shutil.which("tmux"):
+    print("SKIPPED: tmux is not installed")
+    sys.exit(77)
 dump = str(Path(sys.argv[1]).resolve())
 cases = int(sys.argv[2]) if len(sys.argv) > 2 else 60
 seed = int(sys.argv[3]) if len(sys.argv) > 3 else 1

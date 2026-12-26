@@ -6,6 +6,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$(realpath -m "${1:?usage: build.sh <directory>}")
+[ -e "$(gcc -print-file-name=libasan.so)" ] || { echo "SKIPPED: gcc has no AddressSanitizer (package libasan8)"; exit 77; }
 mkdir -p "$out/asm" "$out/objects"
 cd "$out"
 # Only what the targets need, without Wayland and FreeType.

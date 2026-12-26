@@ -44,61 +44,59 @@ calls `c3c build` with a target from `project.json5`:
 Both builds target baseline x86-64. AVX2 code only exists in the assembly kernels, behind a
 run-time check.
 
+## Install
+
+```sh
+make install                      # into ~/.local, without privileges
+make install PREFIX=/usr/local    # for everybody
+make uninstall
+```
+
+This installs the executable, a desktop entry and an icon. A running baremTTY is not disturbed: the new file
+takes the place of the old one, which stays in use until its last window closes. `make install-terminfo`
+adds the optional [terminfo entry](terminal.md#terminfo).
+
 ## Run
 
-`baremtty` needs a Wayland session (`WAYLAND_DISPLAY`).
-
-| Option | Effect |
-|---|---|
-| `-e COMMAND...` | run a program instead of the shell; has to come last |
-| `--cpu-path=auto\|c3\|sse2\|avx2` | select the pixel kernels |
-| `--font=PATH` | use a font file instead of the system monospace font |
-| `--font-size=N` | size of the text in pixels, 6 to 72, 15 by default |
-| `--title-bar` | draw the own title bar even if the compositor offers one |
-| `--demo` | show the demonstration of the renderer instead of a terminal |
-| `--diagnostics` | log debug messages, print `key=value` statistics on exit, including up to 256 bytes of the entered text |
-| `--frame-test=N` | draw N animated frames paced by the compositor, then exit with statistics |
-| `--renderer=software` | the only renderer |
+`baremtty` needs a Wayland session (`WAYLAND_DISPLAY`). `baremtty --help` lists the options, and
+[Configuration](configuration.md) explains the settings.
 
 ## Test
 
-```sh
-make -j2 test       # both suites below side by side
-make test-debug     # unoptimized
-make test-optimized # -O3 with safety checks
-make test-wayland   # end-to-end
-make test-tmux      # comparison with tmux
-```
+| Command | Checks | Needs, besides the build |
+|---|---|---|
+| `make -j2 test` | units, Unicode data, kernels against C3, ABI, drawn pictures; unoptimized and optimized | |
+| `make test-wayland` | the release binary in headless compositors | sway, grim, wtype, wl-clipboard, python3; valgrind and qemu-user for two scenarios |
+| `make test-tmux` | random control sequences against tmux | tmux |
+| `make test-applications` | output of real programs against tmux | tmux and the programs |
+| `make test-terminfo` | the terminfo entry | tic, infocmp |
+| `make test-fallback` | the units on an emulated CPU without AVX | qemu-user |
+| `make test-memory` | the units under Valgrind | valgrind |
+| `make test-hardening` | position independence, stack, RELRO, canaries | readelf |
+| `make test-resources` | memory, files, threads and wake-ups under load | as `test-wayland` |
+| `make soak MINUTES=60` | the same, repeated for a given time | as `test-wayland` |
+| `make fuzz FUZZ_SECONDS=60` | eight targets with AddressSanitizer, see [Security](security.md#testing) | GCC with libasan, python3 |
 
-`make test` needs no display. The font tests need an installed monospace font.
+Tests whose tools are missing say so and do not pass silently. The units need no display.
 
-`make test-wayland` runs the release binary in headless instances of sway, each with its own
-runtime directory, so it does not touch the desktop session. It checks the shell, pixels in
-screenshots, resizing, keyboard, key repeat, copying and pasting, the history, mouse reports, the
-title bar, interactive move and resize, output scale, closing, a crashing compositor, frame pacing,
-and that an idle window uses no CPU time. It needs `sway`, `grim`, `wtype`, `wl-clipboard` and
-`python3`. With `valgrind` it also checks for memory errors and definite leaks, and with `qemu-user`
-it runs on an emulated CPU without AVX. Single scenarios can be named:
+**Nothing touches the desktop session.** Every scenario of `test-wayland` runs in a sway of its own with
+its own runtime directory and without the D-Bus of the user. Single scenarios can be named:
 
 ```sh
 tests/integration/wayland.sh build/release/baremtty resizes pointer
 ```
 
-The unit tests also run under other tools:
+**On the emulated CPU** `detection_matches_kernel` fails and is not counted: it compares CPUID with `/proc/cpuinfo`, which
+still describes the host. Tests that need AVX2 are skipped there.
 
-```sh
-valgrind build/test-optimized/testrun
-qemu-x86_64 -cpu Nehalem build/test-optimized/testrun
-```
+**Pictures** are drawn with the fonts in `tests/data/fonts`, made by `tools/test_fonts.py`, so that they
+do not depend on installed ones.
 
-Under QEMU `detection_matches_kernel` fails as expected: it compares CPUID with `/proc/cpuinfo`,
-which still describes the host. Tests that need AVX2 are skipped there. With `--leak-check=full`
-Valgrind reports one block of 256 bytes from inside Fontconfig, because the tests do not call
-`FcFini()`; the application does.
+**Benchmarks** are `make bench`, `bench-parser`, `bench-render`, `bench-latency`, `bench-pacing` and
+`bench-idle`, see [Benchmarks](benchmarks.md).
 
-`make test-tmux` sends the same random control sequences to baremTTY and to an installed `tmux` and
-compares the screens. Where tmux deviates from xterm the generator avoids the case; the reasons are
-listed in `tests/integration/compare_tmux.py`.
+**Continuous integration** is described in `.github/workflows/ci.yml`. It runs everything above except for
+benchmarks and long runs, and does not assume AVX2.
 
 ### Checks by hand
 
@@ -113,8 +111,12 @@ build/release/baremtty
    its buttons work. Dragging an edge resizes the window without stale areas, and long lines wrap
    again.
 3. Text selected by dragging is copied by Ctrl+Shift+C and arrives in another application; the
-   other direction works with Ctrl+Shift+V.
+   other direction works with Ctrl+Shift+V. The middle button pastes what is selected elsewhere.
 4. A click in the command line moves the cursor there.
 5. After `seq 1000` the wheel and the scroll bar reach the older lines.
 6. Programs such as `less`, `nano` and `htop` look right and restore the screen when they end.
-7. `exit` closes the window.
+7. With a scale of 125 % or 150 % in the desktop settings the text is sharp, also after moving the window
+   to an output with another scale.
+8. `exit` closes the window.
+
+[Compatibility](compatibility.md#checking-by-hand) continues with single applications.

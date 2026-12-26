@@ -6,14 +6,16 @@ baremTTY is a single-threaded program. Dependencies point downwards only:
 bt                      src/main.c3              command line, exit status
 bt::app                 src/app/                 terminal window: drawing, input, options
 bt::demo                src/demo/                demonstration of the renderer (--demo, --frame-test)
-bt::platform::wayland   src/platform/wayland/    window, buffers, seat, clipboard
+bt::platform::wayland   src/platform/wayland/    window, buffers, seat, outputs, clipboard, primary selection
 bt::platform            src/platform/platform.c3 interface between application and backend
 bt::term                src/term/                screen, history, control sequences, key encoding
+bt::config              src/config/              settings file
 bt::pty                 src/pty/                 pseudoterminal and the program in it
-bt::text                src/text/                fonts, fallback, glyph cache, box characters
+bt::text                src/text/                fonts, shaping, fallback, glyph cache, box characters
+bt::unicode             src/unicode/             widths and grapheme clusters, generated tables
 bt::input               src/input/               events, libxkbcommon keyboard state, key repeat
 bt::gfx                 src/render/              framebuffer, canvas, kernels, dispatch
-bt::diag, bt::stats     src/diagnostics/         counters and timing statistics
+bt::diag, bt::stats     src/diagnostics/         counters, log of the frames, timing statistics
 bt::cpu                 src/cpu/                 CPU feature detection
 bt::wl                  generated + client.c3    libwayland bindings
                         asm/x86_64/              CPU probe and pixel kernels
@@ -35,12 +37,14 @@ Answers to queries collect in `reply`, which the application sends back.
 - **Grid.** Screen and history share a ring of lines, so scrolling the screen moves no cells. A
   line knows how many of its cells are in use. The cells after them count as blank whatever is in
   the memory, therefore `Line.at()` reads and `Line.reserve()` precedes writing.
-- **Cells** have 16 bytes: code point, foreground, background and flags. A wide character is
+- **Cells** have 16 bytes: code point, foreground, background and flags. A cluster of several code
+  points is stored once in a table and the cell holds its number (see [Unicode](unicode.md)); links
+  are numbered in the same way. A wide character is
   followed by a cell marked as its second half; every operation that would cut one erases both.
 - **Wrapping again.** Lines remember whether the text continues in the next one. A new width joins
   and divides them again, and the cursor stays on its character. The alternate screen is cropped.
 - **Selection** refers to lines by a number that stays valid while the screen scrolls.
-- **Widths** come from `wcwidth()` of the C library, which the programs in the terminal use too.
+- **Widths** and clusters come from tables generated from the data of Unicode, not from the C library.
 
 ## Program and pseudoterminal
 
@@ -64,7 +68,8 @@ the C headers by a test (`tests/native/abi_layout.c`).
 ## Window lifecycle
 
 1. `wayland::open()` connects, binds `wl_compositor` (v4 to v6), `wl_shm`, `xdg_wm_base` (up to
-   v5) and the first `wl_seat` (v5 to v7), and checks that XRGB8888 is supported.
+   v5) and the first `wl_seat` (v5 to v7), and checks that XRGB8888 is supported. Fractional scales,
+   the viewporter, presentation times, the primary selection and decorations are used if they exist.
 2. It creates the surface and toplevel and commits **without a buffer**, as xdg-shell requires.
 3. The first `xdg_surface.configure` is acknowledged; only then is a frame drawn and attached.
 4. Later configure events change the size and always cause a new frame, because acknowledged
@@ -81,6 +86,16 @@ drawn until the frame callback arrives, and redraw requests in between are merge
 Compositors are asked for a title bar through xdg-decoration. Where there is none, the application
 draws its own and moves and resizes the window through the compositor.
 
+**Scale.** Sizes of the compositor are logical; everything that is drawn is in physical pixels. With
+`wp_fractional_scale_v1` the scale is a multiple of 1/120, the buffer has exactly the physical size
+and a viewport maps it to the logical one, so nothing is resampled. Without the protocol the scale is
+the whole number that the compositor or the outputs of the window ask for. A new scale loads the fonts in
+the new size and empties the glyph cache. Pointer positions are converted once, where they arrive.
+
+**Timing.** After a change the next frame is drawn as soon as the compositor is ready for it, or after the
+pause of `renderer.frame_limit`. With `wp_presentation` the time at which a frame reached the screen is
+recorded; the [frame log](benchmarks.md) follows a key from its arrival to that point.
+
 ## Input
 
 - **Key repeat** is the client's job on Wayland. `KeyRepeat` decides when a held key produces
@@ -91,6 +106,8 @@ draws its own and moves and resizes the window through the compositor.
   clipboard, and the event loop reads the other end in pieces. An owner that never delivers cannot
   block the window. More than 16 MiB are refused. The text is untrusted: control characters are
   removed before it reaches the program, also those that would end a bracketed paste.
+- **The primary selection** is filled when the mouse selects text and pasted with the middle button, by the
+  same code with another protocol object.
 - **Copying** works the other way: `copy_text()` offers a copy of the text, and the event loop
   writes it to whoever asks without waiting for them.
 - **Scrolling** is reported in whole wheel steps, or in logical pixels by touch pads.
