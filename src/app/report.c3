@@ -3,7 +3,7 @@ module bt::app;
 import std::io;
 import bt::diag, bt::stats, bt::gfx;
 
-<* Writes `key=value` lines to stderr, which scripts/test-wayland.sh relies on. *>
+<* Writes `key=value` lines to stderr, which tests/integration/wayland.sh relies on. *>
 fn void report(Demo* demo) @private
 {
 	Metrics* metrics = &demo.window.metrics;

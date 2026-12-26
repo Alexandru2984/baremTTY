@@ -11,6 +11,13 @@ GENERATED := $(BUILD)/generated
 NATIVE    := $(BUILD)/native
 TOOLS     := $(BUILD)/tools
 
+PACKAGES := wayland-client wayland-cursor wayland-protocols xkbcommon freetype2 fontconfig
+ifneq ($(MAKECMDGOALS),clean)
+ifneq ($(shell $(PKG_CONFIG) --exists $(PACKAGES) && echo found),found)
+$(error Development packages are missing, see docs/building.md. $(shell $(PKG_CONFIG) --print-errors --exists $(PACKAGES) 2>&1))
+endif
+endif
+
 WAYLAND_XML   := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-client)/wayland.xml
 XDG_SHELL_XML := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)/stable/xdg-shell/xdg-shell.xml
 
