@@ -7,3 +7,7 @@ core.*
 vgcore.*
 *.log
 perf.data*
+
+# Local development specifications and progress
+/SPEC_0.3.0.md
+/docs/milestones/0.3.0-progress.md
