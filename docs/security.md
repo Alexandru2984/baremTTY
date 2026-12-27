@@ -49,7 +49,7 @@ exit status yet; the kernel does the same for the foreground group of the pseudo
 | | |
 |---|---|
 | `make test` | debug and optimized build, both with bounds checks and contracts |
-| `make fuzz` | eight targets under AddressSanitizer and LeakSanitizer, guided by coverage |
+| `make fuzz` | nine targets under AddressSanitizer and LeakSanitizer, guided by coverage |
 | `make test-memory` | the unit tests under Valgrind |
 | `make test-hardening` | the properties of the executable listed below |
 | `make test-resources` | memory, open files, threads and wake-ups after floods of output, zooming, pasting and resizing |
@@ -69,6 +69,7 @@ for crashes, they check results:
 | `config` | settings stay in their ranges |
 | `keys` | the encoding of any key in any state is short, and releases are only reported on request |
 | `clipboard` | nothing but UTF-8 without NUL gets through, and nothing without permission |
+| `uris` | names of dropped files contain no control characters, and nothing that a shell treats specially is left without a backslash |
 | `canvas` | C3, SSE2 and AVX2 draw the same and nothing outside of the target |
 
 `make fuzz FUZZ_SECONDS=600 FUZZ_SEED=2` runs longer and with other inputs. A failure is reduced and written to

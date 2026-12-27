@@ -11,6 +11,7 @@ const Target[*] TARGETS = {
 	{ "config", &run_config, &generate_config },
 	{ "keys", &run_keys, &generate_bytes },
 	{ "clipboard", &run_clipboard, &generate_clipboard },
+	{ "uris", &run_uris, &generate_uris },
 	{ "canvas", &run_canvas, &generate_bytes },
 };
 
@@ -242,6 +243,53 @@ fn void generate_output(Random* random, DString* out)
 fn void generate_bytes(Random* random, DString* out)
 {
 	for (uint i = 0; i <= random.below(200); i++) out.append_char((char)random.next());
+}
+
+// ---- Dropped files: a shell must not find anything but arguments ----
+
+fn void run_uris(char[] input)
+{
+	DString out;
+	out.init(mem);
+	defer out.free();
+	int refused = term::append_uris((String)input, &out);
+	String text = out.str_view();
+	int entries;
+	for (sz i = 0; i < text.len; i++)
+	{
+		char c = text[i];
+		assert(c >= ' ' && c != 0x7F, "control character %d", c);
+		assert(c != 0xC2 || i + 1 == text.len || text[i + 1] < 0x80 || text[i + 1] >= 0xA0, "C1 control character");
+		if (c == '\\')
+		{
+			i++;
+			assert(i < text.len && text[i] >= ' ' && text[i] < 0x7F && !text[i].is_alnum(), "nothing to escape");
+			continue;
+		}
+		assert(!"!\"#$&'()*;<=>?[]^`{|}~".contains_char(c), "'%c' is not escaped", c);
+		if (c == ' ') entries++;
+	}
+	int lines = 1;
+	foreach (c : input) if (c == '\n') lines++;
+	assert(entries + refused <= lines, "%d entries of %d lines", entries, lines);
+}
+
+fn void generate_uris(Random* random, DString* out)
+{
+	const String[*] PARTS = {
+		"file://", "file:///", "localhost", "/", "%", "%0A", "%0d", "%1B", "%5C", "%27", "%C2", "%9b", "%E4%B8%96", "\r\n", "\n", "\r", "#", " ", "'", "\"", "\\", "$(", ")", ";", "a", "Z", "~", "https:", "\xC2", "\x85", "\x1b",
+	};
+	for (uint i = 0; i <= random.below(30); i++)
+	{
+		if (random.below(10))
+		{
+			out.append_string(PARTS[random.below(PARTS.len)]);
+		}
+		else
+		{
+			out.append_char((char)random.next());
+		}
+	}
 }
 
 // ---- The same output in pieces has the same result ----

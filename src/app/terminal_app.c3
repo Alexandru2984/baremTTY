@@ -682,6 +682,16 @@ fn void TerminalApp.copy_selection(&self, bool primary = false)
 	}
 }
 
+fn void TerminalApp.uris_dropped(&self, String list) @dynamic
+{
+	DString arguments;
+	arguments.init(mem);
+	defer arguments.free();
+	int refused = term::append_uris(list, &arguments);
+	if (refused) log::warn("%d dropped files were left out, their names contain control characters", refused);
+	if (arguments.len()) self.text_pasted(arguments.str_view());
+}
+
 fn void TerminalApp.text_pasted(&self, String text) @dynamic
 {
 	if (self.search.active)

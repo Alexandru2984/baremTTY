@@ -97,6 +97,8 @@ interface WindowHandler
 	fn void focus_changed(bool focused);
 	<* The answer to a paste request. `text` comes from another program and is only valid during the call. *>
 	fn void text_pasted(String text);
+	<* Files or addresses were dragged into the window. `list` is a `text/uri-list` and only valid during the call. *>
+	fn void uris_dropped(String list);
 	<* A descriptor passed to watch() is ready, or its other end was closed. *>
 	fn void descriptor_ready(CInt descriptor);
 	<* The time set with set_timer() has passed. *>

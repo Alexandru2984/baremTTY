@@ -201,6 +201,7 @@ fn void Demo.text_pasted(&self, String text) @dynamic
 	if (self.area.insert(text)) self.window.request_redraw();
 }
 
+fn void Demo.uris_dropped(&self, String list) @dynamic {}
 fn void Demo.text_entered(&self, String text) @dynamic => self.text_pasted(text);
 fn void Demo.preedit_changed(&self, String text, int begin, int end) @dynamic {}
 fn void Demo.descriptor_ready(&self, CInt descriptor) @dynamic {}

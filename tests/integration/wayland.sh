@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text takes_drops scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -222,6 +222,36 @@ sends_modern_keys() {
     expect_file old "$(printf '\t\033[A' | head -c 3)"
 }
 
+# drag TYPE DATA...: drags something into the terminal from a window that lies below it.
+drag() {
+    python3 "$here/drag_source.py" "$@" >source.log 2>&1 &
+    local source=$!
+    wait_for grep -q ready source.log
+    sleep 0.2
+    cursor -60 -40
+    button press
+    cursor 100 100
+    wait_for grep -qE '^(accepted|refused)' source.log
+    sleep 0.1
+    button release
+    timeout 5 tail --pid="$source" -f /dev/null || { kill "$source"; echo 'nothing happened' >>source.log; }
+}
+
+takes_drops() {
+    start_app -e sh -c 'stty raw -echo; printf "\033[?2004h"; head -c 85 >dropped'
+    attach_pointer
+    drag text/plain /tmp/no text/uri-list $'file:///tmp/a%20b;%27.txt\r\nfile:///x%0Areboot\r\n'
+    [ "$(tail -n 2 source.log)" = $'sent text/uri-list\nfinished' ] || fail "$(cat source.log)"
+    drag image/png x
+    [ "$(tail -n 1 source.log)" = cancelled ] || fail "$(cat source.log)"
+    drag 'text/plain;charset=utf-8' größe
+    [ "$(tail -n 1 source.log)" = finished ] || fail "$(cat source.log)"
+    drag text/uri-list 'https://example.org/?a'
+    finish
+    expect_file dropped "$(printf "\033[200~/tmp/a\\\\ b\\\\;\\\\'.txt \033[201~\033[200~größe\033[201~\033[200~https://example.org/\\\\?a \033[201~")"
+    grep -q '1 dropped files were left out' app.log || fail 'no warning about the name with a line break'
+}
+
 # Typing, mouse, pasting and special keys in an editor. The text begins in the first cell.
 edits_in() {
     command -v "$1" >/dev/null || { echo "  $1 is not installed" >&2; exit 77; }
@@ -246,7 +276,8 @@ edits_in() {
 }
 
 edits_in_vim() {
-    edits_in vim -c 'nnoremap <S-F5> A F5<Esc>'
+    # Where Neovim is installed too, `vim` may start that.
+    edits_in "$(command -v vim.basic || echo vim)" -c 'nnoremap <S-F5> A F5<Esc>'
     type_keys 'D:wq' -k Return
     finish
     [ "$(head -n 7 text)" = "$(printf 'é世 line 1\nline 2\nline 3\nline 4\nlin 5 right F5\npasted 1\n\tpasted 2')" ] || fail "$(head -n 8 text | cat -A)"
@@ -706,6 +737,10 @@ leaks_nothing() {
     point_at 9 9
     button release
     type_keys -M ctrl -M shift c v -m shift -m ctrl
+    window 'move position 100 80' # resizing has moved it
+    drag image/png x
+    drag text/uri-list file:///a text/plain b
+    grep -q finished source.log || fail 'nothing was dropped'
     window kill
     finish
 }

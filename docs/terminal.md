@@ -155,6 +155,11 @@ nothing.
 Pasted text never contains control characters except for tabs and line breaks, so it cannot leave
 the bracketed paste mode.
 
+Text and files can be dragged into the window; both arrive like pasted text. Files become paths and links stay
+addresses, each followed by a space. Every character with a meaning for shells gets a backslash, which Bash, Dash, Zsh
+and Fish read alike. A file with control characters in its name, such as a line break, is left out and a warning is
+logged.
+
 ## Terminfo
 
 `terminfo/baremtty.terminfo` describes `xterm-baremtty`. It contains what baremTTY adds to

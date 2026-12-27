@@ -6,7 +6,7 @@
  is read by the event loop and never waited for.
 
  Copied text is kept here until another application takes over the clipboard, and is written to
- everyone who asks for it in the same way.
+ everyone who asks for it in the same way. What is dragged into the window arrives like a paste.
 *>
 module bt::platform::wayland;
 import std::core::log, libc;
@@ -19,6 +19,8 @@ $assert DATA_DEVICE_VERSION <= wl::WL_DATA_DEVICE_MANAGER_VERSION;
 <* Accepted types, best first. *>
 const ZString[*] TEXT_TYPES @private = { "text/plain;charset=utf-8", "UTF8_STRING", "text/plain" };
 const int NO_TEXT @private = TEXT_TYPES.len;
+<* Files and addresses, only taken from a drag. *>
+const ZString URI_TYPE @private = "text/uri-list";
 
 <* An owner that never stops writing must not use up all memory. *>
 const sz MAX_PASTE_SIZE @private = 16 << 20;
@@ -37,12 +39,20 @@ struct Clipboard @private
 	WlDataOffer* announced;
 	<* Best type of `announced`, an index into TEXT_TYPES or NO_TEXT. *>
 	int announced_type;
+	bool announced_uris;
 	WlDataOffer* selection;
 	int selection_type;
+	<* Above the window, and the type that was accepted, null if there is none. *>
 	WlDataOffer* dragged;
+	ZString dragged_type;
+	<* Both sides agree on what happens, without which it cannot be finished. *>
+	bool drag_agreed;
 
 	<* Transfer in progress. *>
 	bool receiving;
+	<* Where it comes from if it was dropped and not pasted. *>
+	WlDataOffer* dropped;
+	bool receiving_uris;
 	CInt pipe;
 	DString received;
 
@@ -123,8 +133,17 @@ fn void Window.receive_paste(&self)
 	DString text = clipboard.received;
 	defer text.free();
 	clipboard.received = {};
+	bool uris = clipboard.receiving_uris;
+	if (clipboard.dropped) clipboard.dropped.finish();
 	clipboard.cancel_transfer();
-	self.handler.text_pasted(text.str_view());
+	if (uris)
+	{
+		self.handler.uris_dropped(text.str_view());
+	}
+	else
+	{
+		self.handler.text_pasted(text.str_view());
+	}
 }
 
 <* Puts text into the clipboard. Only possible after some input, the compositor insists on it. *>
@@ -180,7 +199,9 @@ fn void Clipboard.cancel_transfer(&self)
 {
 	if (self.receiving) libc::close(self.pipe);
 	self.receiving = false;
+	self.receiving_uris = false;
 	self.received.free();
+	drop_offer(&self.dropped);
 }
 
 <* Needs both the manager and the seat, whose order of announcement is not defined. *>
@@ -266,14 +287,14 @@ WlDataDeviceListener data_device_listener @private = {
 	.enter = &on_drag_enter,
 	.leave = &on_drag_leave,
 	.motion = &on_drag_motion,
-	.drop = &on_drag_leave,
+	.drop = &on_drop,
 	.selection = &on_selection,
 };
 
 WlDataOfferListener data_offer_listener @private = {
 	.offer = &on_offer_type,
-	.source_actions = &on_offer_actions,
-	.action = &on_offer_actions,
+	.source_actions = &on_source_actions,
+	.action = &on_offer_action,
 };
 
 fn void on_data_offer(void* data, WlDataDevice* self, WlDataOffer* offer) @private
@@ -282,13 +303,16 @@ fn void on_data_offer(void* data, WlDataDevice* self, WlDataOffer* offer) @priva
 	drop_offer(&clipboard.announced);
 	clipboard.announced = offer;
 	clipboard.announced_type = NO_TEXT;
+	clipboard.announced_uris = false;
 	offer.add_listener(&data_offer_listener, clipboard);
 }
 
 fn void on_offer_type(void* data, WlDataOffer* offer, ZString mime_type) @private
 {
 	Clipboard* clipboard = data;
-	if (offer == clipboard.announced) clipboard.announced_type = better_type(clipboard.announced_type, mime_type);
+	if (offer != clipboard.announced) return;
+	clipboard.announced_type = better_type(clipboard.announced_type, mime_type);
+	if (mime_type.str_view() == URI_TYPE.str_view()) clipboard.announced_uris = true;
 }
 
 fn int better_type(int known, ZString offered) @private
@@ -306,15 +330,27 @@ fn void on_selection(void* data, WlDataDevice* self, WlDataOffer* offer) @privat
 	if (offer == clipboard.announced) clipboard.announced = null;
 }
 
-// Drag and drop is not supported. An offer that is never accepted is refused, but it still has
-// to be destroyed.
-
 fn void on_drag_enter(void* data, WlDataDevice* self, uint serial, WlSurface* surface, WlFixed x, WlFixed y, WlDataOffer* offer) @private
 {
 	Clipboard* clipboard = data;
 	drop_offer(&clipboard.dragged);
 	clipboard.dragged = offer;
-	if (offer == clipboard.announced) clipboard.announced = null;
+	clipboard.dragged_type = null;
+	clipboard.drag_agreed = false;
+	// Null if the drag belongs to the same client, which never starts any.
+	if (!offer || offer != clipboard.announced) return;
+	clipboard.announced = null;
+	if (clipboard.announced_uris)
+	{
+		clipboard.dragged_type = URI_TYPE;
+	}
+	else if (clipboard.announced_type != NO_TEXT)
+	{
+		clipboard.dragged_type = TEXT_TYPES[clipboard.announced_type];
+	}
+	offer.accept(serial, clipboard.dragged_type);
+	uint copy = clipboard.dragged_type ? wl::WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY : wl::WL_DATA_DEVICE_MANAGER_DND_ACTION_NONE;
+	offer.set_actions(copy, copy);
 }
 
 fn void on_drag_leave(void* data, WlDataDevice* self) @private
@@ -322,5 +358,27 @@ fn void on_drag_leave(void* data, WlDataDevice* self) @private
 	drop_offer(&((Clipboard*)data).dragged);
 }
 
+<* The button was released above the window. The offer is needed until everything has arrived. *>
+fn void on_drop(void* data, WlDataDevice* self) @private
+{
+	Clipboard* clipboard = data;
+	WlDataOffer* offer = clipboard.dragged;
+	defer drop_offer(&clipboard.dragged);
+	if (!offer || !clipboard.dragged_type || !clipboard.drag_agreed) return;
+	CInt writer = clipboard.start_transfer();
+	if (writer < 0) return;
+	offer.receive(clipboard.dragged_type, writer);
+	libc::close(writer);
+	clipboard.receiving_uris = clipboard.dragged_type == URI_TYPE;
+	clipboard.dropped = offer;
+	clipboard.dragged = null;
+}
+
+fn void on_offer_action(void* data, WlDataOffer* offer, uint action) @private
+{
+	Clipboard* clipboard = data;
+	if (offer == clipboard.dragged) clipboard.drag_agreed = action != wl::WL_DATA_DEVICE_MANAGER_DND_ACTION_NONE;
+}
+
 fn void on_drag_motion(void* data, WlDataDevice* self, uint time, WlFixed x, WlFixed y) @private {}
-fn void on_offer_actions(void* data, WlDataOffer* offer, uint actions) @private {}
+fn void on_source_actions(void* data, WlDataOffer* offer, uint actions) @private {}

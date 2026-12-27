@@ -55,7 +55,7 @@ latency and frame pacing.
 - Wayland on x86-64 Linux only. No X11, no GPU renderer.
 - Only the first seat is used. Input methods were tested with that of GNOME only.
 - No bidirectional layout: Arabic and Hebrew appear from left to right and unjoined.
-- No tabs, drag and drop or images. Blinking text is steady.
+- No tabs or images. Blinking text is steady.
 - Ligatures are off by default. Emoji fonts in the formats SVG and COLR version 1 are not supported.
 - `TERM` is `xterm-256color`; the terminfo entry of baremTTY is [optional](docs/terminal.md#terminfo).
 - The current versions of agents for programming [were not tested](docs/compatibility.md#matrix) with this version, nor

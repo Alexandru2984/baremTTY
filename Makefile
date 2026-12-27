@@ -100,7 +100,7 @@ soak: release
 # FUZZ_SECONDS. What reaches new code is kept in build/fuzz/corpus for the next time.
 FUZZ_SECONDS ?= 20
 FUZZ_SEED    ?= 1
-FUZZ_TARGETS := terminal split utf8 graphemes config keys clipboard canvas
+FUZZ_TARGETS := terminal split utf8 graphemes config keys clipboard uris canvas
 fuzz: prepare
 	tests/fuzz/build.sh $(BUILD)/fuzz
 	@for t in $(FUZZ_TARGETS); do \

@@ -5,6 +5,8 @@
 - **Typing:** dead keys, the Compose key with the sequences of the locale or of `~/.XCompose`, and input methods
   with their unfinished text at the cursor. [Details](docs/terminal.md#characters-that-take-several-keys)
 - **Search** in the screen and the history with Ctrl+Shift+F. [Details](docs/terminal.md#search)
+- **Drag and drop:** files dragged into the window become paths on the command line, with everything escaped that a
+  shell would misunderstand. Text works too. [Details](docs/terminal.md#clipboard)
 - **Smoother under load:** a program that writes without a pause no longer costs frames. At 165 Hz about 165 frames per
   second are shown instead of 110 to 125, and output is taken in as fast as before if frames are small.
 - **Fixed:** where the kernel edits the line, as in `cat` or a prompt for a password, Backspace removed a single byte of

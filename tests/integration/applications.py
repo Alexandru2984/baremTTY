@@ -107,6 +107,8 @@ def check(dump, name, home):
     command, steps, *pause = APPLICATIONS[name]
     pause = pause[0] if pause else 0.3
     program = command.split()[0]
+    if program == "vim" and shutil.which("vim.basic"):  # where Neovim is installed too, `vim` may start that
+        command = command.replace("vim", "vim.basic", 1)
     if not shutil.which(program):
         return "SKIPPED", "not installed"
     # Small images of a system have the program, but no pages.
