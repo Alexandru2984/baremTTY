@@ -91,13 +91,8 @@ fn void Terminal.encode_legacy_key(&self, KeyEvent* event, DString* out)
 			out.append_char(held.ctrl ? '\b' : '\x7f');
 		case input::KEY_TAB:
 		case input::KEY_BACK_TAB:
-			if (event.keysym == input::KEY_BACK_TAB || held.shift)
-			{
-				out.append_string("\x1b[Z");
-				return;
-			}
 			if (held.alt) out.append_char('\x1b');
-			out.append_char('\t');
+			out.append_string(event.keysym == input::KEY_BACK_TAB || held.shift ? "\x1b[Z" : "\t");
 		case input::KEY_RETURN:
 		case input::KEY_KP_ENTER:
 			if (held.alt) out.append_char('\x1b');

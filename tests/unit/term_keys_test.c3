@@ -55,6 +55,7 @@ fn void keys_match_the_terminfo_entry()
 	expect_key(&t, input::KEY_BACKSPACE, {}, "\x7f", "\b");
 	expect_key(&t, input::KEY_BACKSPACE, { .alt = true }, "\e\x7f", "\b");
 	expect_key(&t, input::KEY_BACK_TAB, { .shift = true }, "\e[Z");
+	expect_key(&t, input::KEY_BACK_TAB, { .shift = true, .alt = true }, "\e\e[Z");
 	expect_key(&t, input::KEY_RETURN, {}, "\r", "\r");
 	expect_key(&t, 'a', { .alt = true }, "\ea", "a");
 	expect_key(&t, 'c', { .ctrl = true }, "\x03", "\x03");
