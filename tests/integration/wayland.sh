@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys opens_links guards_clipboard reads_settings selects_primary scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text scrolls_back moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys opens_links guards_clipboard reads_settings selects_primary scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -433,6 +433,23 @@ pastes_text() {
     finish
     expect_file pasted "$(seq 5000)"
     expect_file bracketed "$(printf '\033[200~a[201~\rb\033[201~' | head -c 19)"
+}
+
+# The bar moves with the right edge, also if the thumb keeps its height.
+keeps_bar_at_edge() {
+    start_app -e sh -c 'seq 200; printf "\033[?25l"; read _'
+    expect_pixel 918 545 3b4656
+    local width
+    for width in 700 1100; do
+        window "resize set $width 556"
+        window 'move position 100 80'
+        sleep 0.3
+        expect_pixel $((width - 5)) 545 3b4656
+        expect_pixel $((width - 14)) 545 10141a
+    done
+    expect_pixel 694 545 10141a
+    window kill
+    finish
 }
 
 scrolls_back() {

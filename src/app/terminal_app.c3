@@ -304,11 +304,9 @@ fn void TerminalApp.find_changes(&self)
 		self.cursor = cursor;
 	}
 	Rect thumb = self.view.bar_thumb(terminal);
-	if (thumb.y != self.thumb.y || thumb.height != self.thumb.height)
-	{
-		self.thumb = thumb;
-		self.bar_changed = terminal.frame;
-	}
+	if (thumb.y != self.thumb.y || thumb.height != self.thumb.height) self.bar_changed = terminal.frame;
+	// A new layout redraws everything, and then the bar may only have moved sideways.
+	self.thumb = thumb;
 	uint background = terminal.modes.reverse_screen ? terminal.palette.foreground : terminal.palette.background;
 	if (background != self.background)
 	{
