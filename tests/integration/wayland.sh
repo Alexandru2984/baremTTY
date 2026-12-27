@@ -400,7 +400,12 @@ sizes_hidden_tabs() {
 
 asks_before_closing() {
     # What runs notices that it is closed.
-    printf '#!/bin/sh\nset -m\nsh -c '"'trap \"echo ended >>$PWD/ended; exit\" HUP; echo started >>$PWD/started; while :; do sleep 0.05; done'"'\n' >shell
+    cat >shell <<END
+#!/bin/sh
+cd "$PWD"
+set -m
+sh -c 'trap "echo ended >>ended; exit" HUP; echo started >>started; while :; do sleep 0.05; done'
+END
     chmod +x shell
     started() { [ "$(wc -l <started)" = "$1" ]; }
     ended() { [ "$(wc -l <ended)" = "$1" ]; }
@@ -437,11 +442,12 @@ keeps_no_zombies() {
     wait_for children 4
     for _ in 1 2 3; do type_keys -M ctrl -M shift w -m shift -m ctrl; done
     wait_for children 1
-    descriptors=$(ls "/proc/$app_pid/fd" | wc -l)
+    open_files() { find "/proc/$app_pid/fd" -type l | wc -l; }
+    descriptors=$(open_files)
     new_tab
     type_keys -M ctrl -M shift w -m shift -m ctrl
     wait_for children 1
-    [ "$(ls "/proc/$app_pid/fd" | wc -l)" = "$descriptors" ] || fail 'descriptors stay open'
+    [ "$(open_files)" = "$descriptors" ] || fail 'descriptors stay open'
     window kill
     finish
 }
