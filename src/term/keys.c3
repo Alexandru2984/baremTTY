@@ -1,5 +1,6 @@
 <* Translates keys, mouse events and pasted text to what programs expect from an xterm. *>
 module bt::term;
+import std::core::string::conv;
 import bt::input;
 
 <* Appends the bytes for a key event to `out`, or nothing if the program has not asked for it. *>
@@ -12,6 +13,33 @@ fn void Terminal.encode_key(&self, KeyEvent* event, DString* out)
 		return;
 	}
 	if (event.pressed) self.encode_legacy_key(event, out);
+}
+
+<* Text that belongs to no single key. Control characters are left out. *>
+fn void Terminal.encode_text(&self, String text, DString* out)
+{
+	char flags = self.key_settings().flags;
+	bool as_numbers = flags & KEYS_ALL && flags & KEYS_TEXT;
+	DString clean;
+	clean.init(mem);
+	defer clean.free();
+	while (text.len)
+	{
+		sz size = text.len;
+		Char32? c = conv::utf8_to_char32(text.ptr, &size);
+		if (catch c) break;
+		if (c >= ' ' && (c < 0x7F || c >= 0xA0)) clean.append_string(text[:size]);
+		text = text[size..];
+	}
+	if (!clean.len()) return;
+	if (!as_numbers)
+	{
+		out.append_string(clean.str_view());
+		return;
+	}
+	out.append_string("\x1b[0;");
+	append_code_points(clean.str_view(), out);
+	out.append_char('u');
 }
 
 fn void Terminal.encode_legacy_key(&self, KeyEvent* event, DString* out)

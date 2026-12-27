@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys opens_links guards_clipboard reads_settings selects_primary scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes opens_links guards_clipboard reads_settings selects_primary scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -174,6 +174,16 @@ type_on() {
 }
 
 # The keyboard protocol of kitty with two layouts. tests/integration/compare_keys.py covers all keys.
+# Dead keys and the Compose key. The sequence with → is one of the user's own.
+composes() {
+    export HOME=$PWD
+    printf 'include "%%L"\n<Multi_key> <minus> <greater> : "→"\n<x> <y> : "ж"\n' >.XCompose
+    start_app -e sh -c 'stty raw -echo; head -c 14 >keys'
+    type_keys -k dead_acute e -k Multi_key -k minus -k greater -k x -k y -k dead_acute -k Escape b -k dead_diaeresis -M ctrl c -m ctrl -k dead_circumflex -k o -M shift -k dead_cedilla -m shift -k c z
+    finish
+    expect_file keys "$(printf '\303\251\342\206\222\320\266b\003\303\264\303\247z')"
+}
+
 sends_modern_keys() {
     start_app -e sh -c 'stty raw -echo; printf "\033[>7u\033[?u"; head -c 79 >keys; printf "\033[<u"; head -c 3 >old'
     type_on us,ru 'tap esc a' 'press leftctrl leftshift' 'tap a' 'release leftshift leftctrl' \

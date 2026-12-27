@@ -1,6 +1,6 @@
 <*
  Keyboard state backed by libxkbcommon. The keymap always comes from the display server, so
- no layout is assumed. Dead keys, compose sequences and input methods are not handled yet.
+ no layout is assumed. See compose.c3 for characters that take several keys.
 *>
 module bt::input;
 
@@ -41,6 +41,7 @@ struct Keyboard
 	XkbState* state;
 	<* Modifier keys that are down, one bit for each from Shift_L to Super_R. *>
 	uint held;
+	Composer composer;
 }
 
 <*
@@ -149,6 +150,7 @@ fn void Keyboard.apply_modifier_key(&self, KeyEvent* event)
 fn void Keyboard.forget_held_keys(&self)
 {
 	self.held = 0;
+	self.composer.reset();
 }
 
 fn Modifiers Keyboard.held_modifiers(&self)
@@ -177,6 +179,7 @@ fn bool Keyboard.modifier_active(&self, ZString name)
 
 fn void Keyboard.free(&self)
 {
+	self.composer.free();
 	xkb_state_unref(self.state);
 	xkb_keymap_unref(self.keymap);
 	xkb_context_unref(self.context);

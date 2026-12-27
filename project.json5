@@ -2,7 +2,7 @@
   // Build through the Makefile: it assembles the NASM sources and generates the
   // Wayland bindings listed below before it invokes c3c.
   "langrev": "1",
-  "version": "0.3.0",
+  "version": "0.4.0-dev",
   "authors": [ "Alexandru2984" ],
   "warnings": [ "no-unused" ],
   "build-dir": "build/obj",
@@ -28,6 +28,7 @@
     "build/generated/fractional-scale-v1.c3",
     "build/generated/presentation-time.c3",
     "build/generated/primary-selection-unstable-v1.c3",
+    "build/generated/text-input-unstable-v3.c3",
     "build/native/cpu_features.o",
     "build/native/fill_rect.o",
     "build/native/blend_rect.o",
@@ -41,6 +42,7 @@
     "build/generated/fractional-scale-v1-protocol.c",
     "build/generated/presentation-time-protocol.c",
     "build/generated/primary-selection-unstable-v1-protocol.c",
+    "build/generated/text-input-unstable-v3-protocol.c",
   ],
   "linked-libraries": [ "wayland-client", "wayland-cursor", "xkbcommon", "freetype", "harfbuzz", "fontconfig" ],
 
@@ -145,6 +147,7 @@
         "build/generated/fractional-scale-v1.c3",
         "build/generated/presentation-time.c3",
         "build/generated/primary-selection-unstable-v1.c3",
+        "build/generated/text-input-unstable-v3.c3",
         "build/native/cpu_features.o",
         "build/native/fill_rect.o",
         "build/native/blend_rect.o",

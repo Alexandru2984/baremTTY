@@ -14,11 +14,11 @@ const uint KEY_Y = 21;
 const uint KEY_SEMICOLON = 39;
 const uint KEY_F1 = 59;
 
-fn void load_layout(Keyboard* keyboard, ZString layout)
+fn void load_layout(Keyboard* keyboard, ZString layout, ZString variant = null)
 {
 	XkbContext* context = input::xkb_context_new(0);
 	defer input::xkb_context_unref(context);
-	XkbRuleNames names = { .layout = layout };
+	XkbRuleNames names = { .layout = layout, .variant = variant };
 	XkbKeymap* keymap = xkb_keymap_new_from_names(context, &names, 0);
 	assert(keymap != null);
 	defer input::xkb_keymap_unref(keymap);

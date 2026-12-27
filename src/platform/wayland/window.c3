@@ -53,6 +53,8 @@ struct Window
 	Seat seat;
 	Clipboard clipboard;
 	PrimarySelection primary;
+	TextInput text_input;
+	bool wants_text_input;
 	Output[MAX_OUTPUTS] outputs;
 
 	ZxdgDecorationManagerV1* decoration_manager;
@@ -129,6 +131,7 @@ fn Window*? open(WindowOptions options, WindowHandler handler)
 		.scale = platform::whole_scale(1),
 		.free_size = true,
 		.frames.enabled = options.log_frames,
+		.wants_text_input = options.input_method,
 		.frame_interval = (NanoDuration)(options.frame_limit ? 1_000_000_000L / options.frame_limit : 0L),
 	});
 	defer catch self.close();
@@ -228,6 +231,7 @@ fn void Window.close(&self)
 	self.buffers.free();
 	self.clipboard.free();
 	self.primary.free();
+	self.text_input.free();
 	self.seat.free();
 	foreach (&output : self.outputs) output.free();
 	if (self.presentation) self.presentation.destroy();
@@ -582,6 +586,11 @@ fn void on_global(void* data, WlRegistry* registry, uint name, ZString iface, ui
 			self.seat.handle.add_listener(&seat_listener, self);
 			self.watch_clipboard();
 			self.watch_primary();
+			self.watch_text_input();
+		case "zwp_text_input_manager_v3":
+			if (self.text_input.manager || !self.wants_text_input) return;
+			self.text_input.manager = registry.bind(name, &wl::zwp_text_input_manager_v3_interface, 1);
+			self.watch_text_input();
 		case "zwp_primary_selection_device_manager_v1":
 			if (self.primary.manager) return;
 			self.primary.manager = registry.bind(name, &wl::zwp_primary_selection_device_manager_v1_interface, 1);
@@ -620,6 +629,7 @@ fn void on_global_remove(void* data, WlRegistry* registry, uint name) @private
 	if (!self.seat.handle || self.seat.global_name != name) return;
 	self.clipboard.forget_seat();
 	self.primary.forget_seat();
+	self.text_input.forget_seat();
 	self.seat.free();
 }
 

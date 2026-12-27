@@ -43,6 +43,7 @@ The command line wins over the file, and later options over earlier ones. `--fon
 | `shell.program` | name or path | | the shell of the user if it is missing |
 | `shell.arguments` | list of strings | `[]` | passed as they are, nothing is expanded |
 | `shell.term` | name | `"xterm-256color"` | value of `TERM`, see [Terminfo](terminal.md#terminfo) |
+| `keyboard.input_method` | true, false | `true` | accepts text from [input methods](terminal.md#characters-that-take-several-keys) |
 | `unicode.ambiguous_width` | `"narrow"`, `"wide"` | `"narrow"` | see [Unicode](unicode.md); programs have to agree |
 | `security.clipboard_write` | true, false | `false` | lets programs write to the clipboard (OSC 52), see [Clipboard](terminal.md#clipboard) |
 | `security.open_links` | true, false | `true` | Ctrl and a click open a link |

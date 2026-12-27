@@ -36,6 +36,9 @@ rows = 30
 arguments = []
 term = "xterm-256color"
 
+[keyboard]
+input_method = true       # accept text from input methods, such as IBus and Fcitx
+
 [unicode]
 ambiguous_width = "narrow"   # or wide, for East Asian characters like these: ○ ※ α
 

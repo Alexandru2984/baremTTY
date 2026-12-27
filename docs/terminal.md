@@ -83,8 +83,21 @@ enhancements are implemented:
 oldest is forgotten. RIS and DECSTR reset them.
 
 Shift, Ctrl, Alt and Super are reported, and CapsLock and NumLock as far as the protocol demands it.
-Hyper and Meta are not. There is no support for dead keys, compose sequences and input methods, so
-flag 16 reports the text of single keys only. xterm's `modifyOtherKeys` is not supported.
+Hyper and Meta are not. xterm's `modifyOtherKeys` is not supported.
+
+### Characters that take several keys
+
+Dead keys and the Compose key follow the sequences of the locale, or those in `~/.XCompose`. Without a locale
+the English ones are used. A combination that does not exist is dropped, so Esc cancels. Shortcuts with Ctrl, Alt
+or Super always work and end the sequence.
+
+Input methods are supported through `text-input-unstable-v3`, which GNOME, KDE and sway offer for IBus and
+Fcitx. Unfinished text is shown underlined at the cursor and does not reach the program. Requests to delete text
+around the cursor are ignored, since a terminal cannot know what belongs to the input. With an input method the
+compositor passes every key through it first; `keyboard.input_method = false` avoids that.
+
+A program only sees the result: as plain text, or as `CSI 0 ; ; text u` if it asked for flags 8 and 16. The keys that
+were used for it are not reported, nor are their releases.
 
 `tests/integration/compare_keys.py` types about 3000 combinations into baremTTY and kitty and compares
 the bytes. The intended differences are listed there; most are releases of Enter, Tab and Backspace

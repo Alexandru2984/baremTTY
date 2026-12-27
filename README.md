@@ -53,7 +53,7 @@ latency and frame pacing.
 ## Limitations
 
 - Wayland on x86-64 Linux only. No X11, no GPU renderer.
-- No dead keys, compose sequences or input methods. Only the first seat is used.
+- Only the first seat is used. Input methods were tested with that of GNOME only.
 - No bidirectional layout: Arabic and Hebrew appear from left to right and unjoined.
 - No tabs, search in the history, drag and drop or images. Blinking text is steady.
 - Ligatures are off by default. Emoji fonts in the formats SVG and COLR version 1 are not supported.

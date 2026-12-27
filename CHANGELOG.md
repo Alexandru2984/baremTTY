@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Typing:** dead keys, the Compose key with the sequences of the locale or of `~/.XCompose`, and input methods
+  with their unfinished text at the cursor. [Details](docs/terminal.md#characters-that-take-several-keys)
+- Pressing Ctrl+Shift+F11 again before the compositor has answered takes the first press back.
+- `make test-gnome` tests the window in a GNOME Shell without a screen.
+- The comparison of terminals can also measure output with the line ends of ordinary programs.
+
 ## 0.3.0
 
 ### Added

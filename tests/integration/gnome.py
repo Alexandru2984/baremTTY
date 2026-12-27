@@ -55,10 +55,12 @@ class Gnome:
     def __init__(self):
         Path("bus.conf").write_text(BUS_CONFIG)
         self.log = open("gnome.log", "w")
+        self.ready = False
         self.processes = [self.start("dbus-daemon", "--config-file=bus.conf", "--nofork", "--nopidfile")]
         wait_for(Path(RUNTIME, "bus").exists, "the message bus")
         self.processes.append(self.start("gnome-shell", "--headless", "--unsafe-mode", "--no-x11", f"--virtual-monitor={WIDTH}x{HEIGHT}@60", "--wayland-display=wayland-test"))
         wait_for(lambda: self.evaluate("Main.layoutManager._startingUp") == "false", "GNOME Shell", 20)
+        self.ready = True
         self.evaluate("Main.overview.hide()")
         self.evaluate("""const {Clutter} = imports.gi;
             global.testKeyboard = Clutter.get_default_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
@@ -76,6 +78,7 @@ class Gnome:
     def evaluate(self, code):
         """The value of an expression as JSON, or an empty string."""
         answer = self.call("org.gnome.Shell", "/org/gnome/Shell", "org.gnome.Shell.Eval", code)
+        assert not answer.startswith("(false") or not self.ready, f"GNOME Shell: {answer} from {code}"
         return answer.removeprefix("(true, '").removesuffix("')").strip('"') if answer.startswith("(true") else ""
 
     def press(self, *codes, times=1):
@@ -98,7 +101,7 @@ class Gnome:
         return Picture(buffer.get_pixels(), buffer.get_rowstride(), buffer.get_n_channels())
 
     def window(self, expression):
-        return self.evaluate(f"global.display.get_tab_list(0, null).filter(w => w.get_wm_class() == 'baremtty').map(w => {expression})[0]")
+        return self.evaluate(f"global.display.get_tab_list(0, null).filter(w => w.get_wm_class() == 'baremtty').map(w => {expression})[0] ?? ''")
 
     def close(self):
         for process in reversed(self.processes):
@@ -196,7 +199,33 @@ def types(gnome):
     terminal.close()
 
 
-SCENARIOS = [draws_its_title_bar, keeps_the_prompt, counts_quick_presses, types]
+def takes_text_from_input_methods(gnome):
+    """The one of GNOME serves IBus, emoji and dead keys. Here it is told what to do directly."""
+    terminal = Terminal(gnome, "bash", "-c", r"""printf '\n\n   \e[38;2;255;0;16m██\e[m'; read -r line; echo "$line" >entered; read -r _""")
+    wait_for(lambda: gnome.evaluate("Main.inputMethod.currentFocus !== null") == "true", "an active input method")
+    wait_for(lambda: gnome.picture().find(RED), "the text of the program")
+    before = gnome.picture()
+    gnome.evaluate("Main.inputMethod.set_preedit_text('にほん', 3, 3, imports.gi.Clutter.PreeditResetMode.CLEAR)")
+
+    def differences():
+        after = gnome.picture()
+        left, top = before.find(RED)
+        return [x - left for x in range(left, left + 100) if any(before.at(x, y) != after.at(x, y) for y in range(top, top + 18))]
+
+    # Three wide characters behind the two cells of the program, and the caret after them.
+    wait_for(lambda: differences() and 18 <= min(differences()) < 22 and 70 <= max(differences()) < 76, "the unfinished text")
+    x, y, height = (int(gnome.evaluate(f"Main.inputMethod._cursorRect?.{name} ?? -1") or -1) for name in ("x", "y", "height"))
+    left, top = before.find(RED)
+    assert abs(x - left - 72) < 3 and abs(y - top) < 6 and height == 18, f"the cursor is told to be at {x},{y}, height {height}, and the text is at {left},{top}"
+    assert not Path("entered").exists()
+    gnome.evaluate("Main.inputMethod.set_preedit_text(null, 0, 0, imports.gi.Clutter.PreeditResetMode.CLEAR)")
+    gnome.evaluate("Main.inputMethod.commit('日本😀')")
+    gnome.press(ENTER)
+    wait_for(lambda: Path("entered").exists() and Path("entered").read_text() == "日本😀\n", "the finished text")
+    terminal.close()
+
+
+SCENARIOS = [draws_its_title_bar, keeps_the_prompt, counts_quick_presses, types, takes_text_from_input_methods]
 
 
 def main():

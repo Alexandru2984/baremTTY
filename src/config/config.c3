@@ -45,6 +45,7 @@ struct Config
 	String[] shell_arguments;
 	String term;
 
+	bool input_method;
 	bool wide_ambiguous;
 	bool clipboard_write;
 	bool open_links;
@@ -71,6 +72,7 @@ fn Config defaults()
 		.font_family = "monospace",
 		.font_size = DEFAULT_FONT_SIZE,
 		.color_emoji = true,
+		.input_method = true,
 		.foreground = term::DEFAULT_FOREGROUND,
 		.background = term::DEFAULT_BACKGROUND,
 		.cursor_color = term::DEFAULT_CURSOR,
@@ -273,6 +275,7 @@ fn void Config.set(&self, String key, Value* value, String name, int line, Probl
 				return;
 			}
 			self.term = term;
+		case "keyboard.input_method":  setting.boolean(&self.input_method);
 		case "unicode.ambiguous_width":
 			int choice = setting.choice({ "narrow", "wide" });
 			if (choice >= 0) self.wide_ambiguous = choice == 1;

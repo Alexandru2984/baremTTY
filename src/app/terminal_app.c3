@@ -52,6 +52,7 @@ struct TerminalApp (WindowHandler)
 	<* The frame shown last, 0 if there was none. *>
 	ulong shown;
 	CursorLook cursor;
+	Preedit preedit;
 	Rect thumb;
 	uint background;
 
@@ -108,6 +109,7 @@ fn int? run_terminal(Options* options, KernelSet kernels, Problems* problems)
 		.app_id = "baremtty",
 		.undecorated = options.title_bar,
 		.frame_limit = config.frame_limit,
+		.input_method = config.input_method,
 		.log_frames = config.frame_log.len != 0,
 	}, &app)!;
 	app.window.watch(app.pty.master);
@@ -225,7 +227,7 @@ fn void TerminalApp.draw(&self, Framebuffer* target, FrameInfo* info) @dynamic
 	int first_damaged = -1;
 	for (int row = 0; row <= view.rows; row++)
 	{
-		if (row < view.rows && (everything || self.row_changed(row, base))) view.draw_row(target, terminal, row, &self.cursor);
+		if (row < view.rows && (everything || self.row_changed(row, base))) self.draw_row(target, row);
 		bool damaged = row < view.rows && self.row_changed(row, self.shown);
 		if (damaged && first_damaged < 0) first_damaged = row;
 		if (!damaged && first_damaged >= 0)
@@ -246,10 +248,35 @@ fn void TerminalApp.draw(&self, Framebuffer* target, FrameInfo* info) @dynamic
 	}
 	// Not visible outside of the window, which an empty list would not say.
 	if (!damage.count) damage.add({ 0, 0, 1, 1 });
+	self.tell_cursor();
 	self.shown = terminal.drawn();
 	info.input = self.answered_input;
 	self.answered_input = {};
 	info.contents = self.shown;
+}
+
+fn void TerminalApp.draw_row(&self, Framebuffer* target, int row)
+{
+	self.view.draw_row(target, &self.terminal, row, &self.cursor);
+	bool has_preedit = self.preedit.active() && !self.terminal.view && row == self.terminal.cursor.y;
+	if (has_preedit) self.view.draw_preedit(target, &self.terminal, &self.preedit);
+}
+
+<* Input methods show their suggestions next to the cursor. *>
+fn void TerminalApp.tell_cursor(&self)
+{
+	View* view = &self.view;
+	Cursor* cursor = &self.terminal.cursor;
+	int column = cursor.x;
+	if (self.preedit.active()) column = self.preedit.place(cursor.x, view.columns).caret;
+	Rect row = view.row_area(cursor.y);
+	double factor = view.scale.factor();
+	self.window.set_text_cursor({
+		(int)((double)(row.x + column * view.cell_width) / factor),
+		(int)((double)row.y / factor),
+		math::max((int)((double)view.cell_width / factor), 1),
+		math::max((int)((double)view.cell_height / factor), 1),
+	});
 }
 
 <* Whether a visible row differs from how it was in an earlier frame. *>
@@ -289,7 +316,7 @@ fn void TerminalApp.find_changes(&self)
 {
 	Terminal* terminal = &self.terminal;
 	CursorLook cursor = {
-		.visible = !terminal.modes.hide_cursor && !self.blinked_off && terminal.cursor.y + terminal.view < terminal.rows,
+		.visible = !terminal.modes.hide_cursor && !self.blinked_off && !self.preedit.active() && terminal.cursor.y + terminal.view < terminal.rows,
 		.focused = self.focused,
 		.x = terminal.cursor.x,
 		.y = terminal.cursor.y,
@@ -499,15 +526,40 @@ fn void TerminalApp.key_event(&self, KeyEvent* event) @dynamic
 	bytes.init(mem);
 	defer bytes.free();
 	self.terminal.encode_key(event, &bytes);
-	if (!bytes.len()) return;
-	if (event.pressed && !event.is_modifier()) self.scroll_view(-self.terminal.view);
+	self.send_typed(bytes.str_view(), received, event.pressed && !event.is_modifier());
+}
+
+<* From a dead key and a letter, or a compose sequence. *>
+fn void TerminalApp.text_entered(&self, String text) @dynamic
+{
+	long received = (long)clock::now();
+	DString bytes;
+	bytes.init(mem);
+	defer bytes.free();
+	self.terminal.encode_text(text, &bytes);
+	self.send_typed(bytes.str_view(), received, true);
+}
+
+fn void TerminalApp.preedit_changed(&self, String text, int begin, int end) @dynamic
+{
+	self.preedit.set(text, begin, end, self.terminal.ambiguous_width);
+	if (self.preedit.active()) self.scroll_view(-self.terminal.view);
+	self.terminal.refresh_row(self.terminal.cursor.y);
+	self.window.request_redraw();
+}
+
+<* @param show_end : "Go back to the end of the text if something older is shown" *>
+fn void TerminalApp.send_typed(&self, String bytes, long received, bool show_end)
+{
+	if (!bytes.len) return;
+	if (show_end) self.scroll_view(-self.terminal.view);
 	if (self.blink != (Clock)0 || self.blinks)
 	{
 		self.restart_blinking();
 		self.update_timer();
 		self.window.request_redraw();
 	}
-	self.send(bytes.str_view());
+	self.send(bytes);
 	if (!self.input.received) self.input = { .received = received, .written = (long)clock::now() };
 }
 

@@ -13,6 +13,9 @@ const int DEFAULT_CURSOR_SIZE @private = 24;
 <* Keymaps are around 60 KiB; anything far beyond that is not a keymap. *>
 const uint MAX_KEYMAP_SIZE @private = 16 << 20;
 
+<* KEY_CNT of linux/input-event-codes.h. *>
+const int KEY_CODES @private = 768;
+
 struct Seat @private
 {
 	WlSeat* handle;
@@ -21,6 +24,8 @@ struct Seat @private
 	WlPointer* pointer;
 	Keyboard keys;
 	KeyRepeat repeat;
+	<* Keys that are down and were used up by a compose sequence, by code. *>
+	bool[KEY_CODES] composed_keys;
 
 	double x;
 	double y;
@@ -137,6 +142,7 @@ fn void on_keyboard_leave(void* data, WlKeyboard* self, uint serial, WlSurface* 
 	Window* window = data;
 	window.seat.repeat.stop();
 	window.seat.keys.forget_held_keys();
+	window.seat.composed_keys = {};
 	window.handler.focus_changed(false);
 }
 
@@ -146,15 +152,30 @@ fn void on_key(void* data, WlKeyboard* self, uint serial, uint time, uint key, u
 	Seat* seat = &window.seat;
 	bool pressed = state == wl::WL_KEYBOARD_KEY_STATE_PRESSED;
 	if (pressed) seat.input_serial = serial;
+	bool ours = key < seat.composed_keys.len;
 	if (!pressed)
 	{
 		seat.repeat.release(key);
+		if (ours && seat.composed_keys[key])
+		{
+			// The program has not seen it being pressed.
+			seat.composed_keys[key] = false;
+			return;
+		}
 	}
 	else if (seat.keys.repeats(key))
 	{
 		seat.repeat.press(key, clock::now());
 	}
 	KeyEvent event = seat.keys.translate(key, pressed);
+	Composition composition = pressed ? seat.keys.compose(&event) : NOTHING;
+	if (composition != NOTHING)
+	{
+		seat.repeat.stop();
+		if (ours) seat.composed_keys[key] = true;
+		if (composition == FINISHED) window.handler.text_entered(seat.keys.composer.text());
+		return;
+	}
 	window.handler.key_event(&event);
 }
 

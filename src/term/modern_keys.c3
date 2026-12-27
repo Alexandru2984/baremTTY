@@ -214,20 +214,23 @@ fn void Terminal.encode_modern_key(&self, KeyEvent* event, char flags, DString* 
 	if (more || with_text) out.append_char(';');
 	if (more) out.appendf("%d", modifiers + 1);
 	if (action > 1) out.appendf(":%d", action);
-	if (with_text)
-	{
-		char separator = ';';
-		while (text.len)
-		{
-			sz size = text.len;
-			Char32? c = conv::utf8_to_char32(text.ptr, &size);
-			if (catch c) break;
-			out.appendf("%c%d", separator, (uint)c);
-			separator = ':';
-			text = text[size..];
-		}
-	}
+	if (with_text) append_code_points(text, out);
 	out.append_char(code.final);
+}
+
+<* The third field of an escape code. *>
+fn void append_code_points(String text, DString* out) @private
+{
+	char separator = ';';
+	while (text.len)
+	{
+		sz size = text.len;
+		Char32? c = conv::utf8_to_char32(text.ptr, &size);
+		if (catch c) break;
+		out.appendf("%c%d", separator, (uint)c);
+		separator = ':';
+		text = text[size..];
+	}
 }
 
 <* Whether the old encoding is kept for a key as long as only other enhancements are in use. *>

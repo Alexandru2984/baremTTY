@@ -23,7 +23,7 @@ PROTOCOLS     := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)
 
 # Extensions, by the names of their files. libwayland itself has the interfaces of the core.
 EXTENSIONS := xdg-shell xdg-decoration-unstable-v1 viewporter fractional-scale-v1 presentation-time \
-              primary-selection-unstable-v1
+              primary-selection-unstable-v1 text-input-unstable-v3
 BINDINGS := $(GENERATED)/wayland.c3 $(foreach name,$(EXTENSIONS),$(GENERATED)/$(name).c3 $(GENERATED)/$(name)-protocol.c)
 
 ASM_OBJECTS  := $(NATIVE)/cpu_features.o $(NATIVE)/fill_rect.o $(NATIVE)/blend_rect.o $(NATIVE)/blend_mask.o
@@ -178,7 +178,7 @@ $(GENERATED)/wayland.c3: $(WAYLAND_XML) $(TOOLS)/wayland_bindings
 	$(TOOLS)/wayland_bindings $< $@
 
 vpath %.xml $(addprefix $(PROTOCOLS)/,stable/xdg-shell stable/viewporter stable/presentation-time \
-	staging/fractional-scale unstable/xdg-decoration unstable/primary-selection)
+	staging/fractional-scale unstable/xdg-decoration unstable/primary-selection unstable/text-input)
 
 $(GENERATED)/%.c3: %.xml $(TOOLS)/wayland_bindings
 	@mkdir -p $(GENERATED)

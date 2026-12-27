@@ -86,6 +86,13 @@ interface WindowHandler
 	*>
 	fn void preferred_size(Scale scale, bool decorated, int* width, int* height);
 	fn void key_event(KeyEvent* event);
+	<* Text that is not the work of a single key. Only valid during the call. *>
+	fn void text_entered(String text);
+	<*
+	 An input method shows unfinished text, or an empty one when it is done. The caret is between
+	 `begin` and `end`, in bytes, or hidden if they are -1. Between different ones the text is marked.
+	*>
+	fn void preedit_changed(String text, int begin, int end);
 	fn void pointer_event(PointerEvent* event);
 	fn void focus_changed(bool focused);
 	<* The answer to a paste request. `text` comes from another program and is only valid during the call. *>
@@ -114,6 +121,8 @@ struct WindowOptions
 	ZString app_id;
 	<* Do not ask the compositor for a title bar and borders. *>
 	bool undecorated;
+	<* Accept text from input methods. *>
+	bool input_method;
 	<* Frames per second, 0 for as many as the display shows. *>
 	int frame_limit;
 	<* Keep the times of all frames, see Window.frames. *>
