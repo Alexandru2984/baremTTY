@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Runs inside of a terminal and measures how fast it takes in output.
 
-usage: measure.py RESULT_FILE START_TIME REPETITIONS FILE...
+usage: measure.py RESULT_FILE START_TIME REPETITIONS raw|cooked FILE...
 
 Every file is written to the terminal and followed by a request for the cursor position. The time
 ends with the answer, that is when the terminal has interpreted everything before it. What it has
 drawn until then is not known. Each file is written once more in advance, which is not counted.
+
+In the mode "cooked" the kernel processes the output like that of most programs. It hands over every
+line by itself then, and is slower than most terminals.
 """
 import json
 import os
@@ -14,11 +17,15 @@ import termios
 import time
 import tty
 
-result_path, started, repetitions, files = sys.argv[1], float(sys.argv[2]), int(sys.argv[3]), sys.argv[4:]
+result_path, started, repetitions, mode, files = sys.argv[1], float(sys.argv[2]), int(sys.argv[3]), sys.argv[4], sys.argv[5:]
 startup = time.time() - started
 terminal = os.open("/dev/tty", os.O_RDWR)
 before = termios.tcgetattr(terminal)
 tty.setraw(terminal)
+if mode == "cooked":
+    attributes = termios.tcgetattr(terminal)
+    attributes[1] |= termios.OPOST | termios.ONLCR
+    termios.tcsetattr(terminal, termios.TCSANOW, attributes)
 
 
 def send(data):

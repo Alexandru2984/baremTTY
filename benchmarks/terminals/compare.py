@@ -7,6 +7,7 @@ usage: compare.py [OPTION...] [NAME=]COMMAND...
   --rounds=N        every terminal is started this often, in another order each time (3)
   --repetitions=N   times each file is written per round, after one that is not counted (3)
   --megabytes=N     size of each file (10)
+  --cooked          with the processing of line ends by the kernel, as for most programs
   --startups=N      measure only the time until the first answer, with N starts each
   --json=FILE       write every single value, the versions and the system
 
@@ -88,13 +89,13 @@ def memory_of_all(terminal, session):
     return result
 
 
-def start(session, command, files, repetitions):
+def start(session, command, files, repetitions, mode="raw"):
     """One start of a terminal, from its creation to the end of the measurement in it."""
     result = session.directory / "result.json"
     result.unlink(missing_ok=True)
     memory = {}
     started = time.time()
-    measure = [sys.executable, "-I", str(HERE / "measure.py"), str(result), repr(started), str(repetitions), *files]
+    measure = [sys.executable, "-I", str(HERE / "measure.py"), str(result), repr(started), str(repetitions), mode, *files]
     with open(session.directory / "log", "w") as log:
         terminal = session.start([*command, *measure], stdout=log, stderr=log, start_new_session=True)
     while not result.exists():
@@ -144,7 +145,7 @@ def outliers(values):
     return sum(value < low - margin or value > high + margin for value in values)
 
 
-def compare(commands, rounds, repetitions, megabytes, record):
+def compare(commands, rounds, repetitions, megabytes, mode, record):
     order = random.Random(4)
     with tempfile.TemporaryDirectory(prefix="workloads.", dir=os.environ.get("BENCH_DIR")) as directory:
         files = workloads(Path(directory), megabytes * 1_000_000)
@@ -153,13 +154,13 @@ def compare(commands, rounds, repetitions, megabytes, record):
                 print(f"\rround {number + 1} of {rounds}: {name:20}", end="", file=sys.stderr, flush=True)
                 try:
                     with Session() as session:
-                        entry = start(session, commands[name], files, repetitions)
+                        entry = start(session, commands[name], files, repetitions, mode)
                 except (RuntimeError, OSError) as error:
                     entry = {"error": str(error)}
                 record["runs"].append({"terminal": name, "round": number, **entry})
         print("\r" + " " * 50 + "\r", end="", file=sys.stderr)
     names = [Path(file).name for file in files]
-    print(f"MB/s, median and range of the middle half of {rounds} x {repetitions} runs with {megabytes} MB each")
+    print(f"MB/s, median and range of the middle half of {rounds} x {repetitions} runs with {megabytes} MB each, {mode}")
     print(f"{'':12} {'size':>8} " + " ".join(f"{name:>17}" for name in names) + f" {'outliers':>9} {'failed':>7}")
     good = {name: [run for run in record["runs"] if run["terminal"] == name and "error" not in run] for name in commands}
     for name, runs in good.items():
@@ -221,11 +222,13 @@ def compare_startups(commands, count, record):
 
 def main():
     numbers = {"rounds": 3, "repetitions": 3, "megabytes": 10, "startups": 0}
-    commands, output = {}, None
+    commands, output, mode = {}, None, "raw"
     for argument in sys.argv[1:]:
         option, _, value = argument.removeprefix("--").partition("=")
         if argument.startswith("--") and option in numbers:
             numbers[option] = int(value)
+        elif argument == "--cooked":
+            mode = "cooked"
         elif argument.startswith("--json="):
             output = value
         elif argument.startswith("--write-workloads="):
@@ -242,12 +245,12 @@ def main():
             commands[name] = shlex.split(command)
     if not commands:
         raise SystemExit(__doc__)
-    record = {"system": system(), "options": numbers, "terminals": {name: {"command": " ".join(command).replace(str(Path.home()), "~"), "version": version_of(command)}
+    record = {"system": system(), "options": numbers | {"mode": mode}, "terminals": {name: {"command": " ".join(command).replace(str(Path.home()), "~"), "version": version_of(command)}
                                                                     for name, command in commands.items()}, "runs": []}
     if numbers["startups"]:
         compare_startups(commands, numbers["startups"], record)
     else:
-        compare(commands, numbers["rounds"], numbers["repetitions"], numbers["megabytes"], record)
+        compare(commands, numbers["rounds"], numbers["repetitions"], numbers["megabytes"], mode, record)
     if output:
         Path(output).write_text(json.dumps(record))
 

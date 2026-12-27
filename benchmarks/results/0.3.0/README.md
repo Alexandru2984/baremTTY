@@ -7,6 +7,7 @@ summaries. Times are in the unit that the name of a value says, or in ms.
 | File | Command |
 |---|---|
 | `terminals.json` | `compare.py --rounds=5 --repetitions=3 --megabytes=10`, all terminals |
+| `terminals-cooked.json` | `compare.py --cooked --rounds=3 --repetitions=2 --megabytes=4`, all terminals, version 0.3.0 of 2026-12-27, processor at about half the speed |
 | `startups.json` | `compare.py --startups=20`, all terminals |
 | `parser.txt` | `baremtty-bench-parser`, three rounds taking turns |
 | `latency-rates.json`, `latency-cat.json`, `latency-load.json` | `frames.py latency` with `--echo=kernel`, `cat` and `load` |

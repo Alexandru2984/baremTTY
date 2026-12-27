@@ -44,8 +44,9 @@ Throughput in MB/s for 10 MB of output in a window of 1920x1200 pixels, on a Ryz
 | kitty 0.45.0 | 102 | 52 | 103 | 96 | 8 | 322 ms | 156 MiB |
 | Ptyxis 50.1 (VTE) | 166 | 94 | 61 | 122 | 47 | 336 ms | 141 MiB |
 
-These numbers say how fast output is taken in, which hardly matters in daily work, and not how smooth a
-terminal is. They come from one machine and a compositor without a screen. Ghostty is the fastest with plain
+These numbers say how fast output is taken in, and not how smooth a terminal is. The output of ordinary programs is
+much slower, since the kernel then handles [every line by itself](docs/benchmarks.md#with-the-line-ends-of-ordinary-programs):
+about 76 MB/s of plain text in the first four alike. They come from one machine and a compositor without a screen. Ghostty is the fastest with plain
 text. [Benchmarks](docs/benchmarks.md) has the method, the variation, the limits, and measurements of input
 latency and frame pacing.
 

@@ -71,6 +71,32 @@ Memory is the proportional set size (PSS), with the resident set size (RSS) in p
 kitty and Ptyxis draw on the GPU: they load its drivers, which explains much of their memory and start, and
 part of their work is not in the CPU time. baremTTY and foot draw on the CPU.
 
+### With the line ends of ordinary programs
+
+In the table above the kernel passes the output on as it is, so that it shows the terminals. Full-screen
+programs do the same. For the output of `ls`, `cat` or a compiler the kernel has to put a carriage return
+before every line end, and it hands over each line by itself. That is slower than most terminals:
+
+| `--cooked`, MB/s | plain | colored | unicode | screen | short_lines | CPU time |
+|---|--:|--:|--:|--:|--:|--:|
+| baremTTY 0.3.0 | 76 | **166** | **118** | **211** | 5.0 | **2.4 s** |
+| baremTTY 0.2.0 | 75 | 143 | 108 | 197 | 5.1 | **2.4 s** |
+| Ghostty | 76 | 56 | 97 | 73 | 5.1 | 4.9 s |
+| foot | 76 | 140 | 54 | 169 | 5.9 | 4.9 s |
+| Alacritty | **77** | 87 | 73 | 118 | **6.1** | 2.7 s |
+| kitty | 71 | 28 | 59 | 50 | 5.0 | 6.1 s |
+| Ptyxis | 41 | 41 | 17 | 59 | 4.8 | 4.2 s |
+
+- With plain text and short lines all but Ptyxis are about the same: this is the speed of the kernel. So the
+  501 MB/s from above **cannot be seen in ordinary use**. `seq 1000000` takes 0.5 to 0.6 s in baremTTY, Ghostty,
+  foot and Alacritty.
+- These are medians of 3 rounds with 2 runs and 4 MB each, from 2026-12-27. The processor saved energy then and ran at
+  about half the speed, so only compare them with each other, not with the first table.
+
+A script that writes full screens of `█` and `░` without a pause got rid of 4900 per second in baremTTY, 6000 in
+Ghostty, 4400 in Alacritty and 2000 in foot. baremTTY showed 119 of them per second at 165 Hz. Such a number says
+how fast a terminal reads, not how many pictures there are.
+
 ### Method
 
 `benchmarks/terminals/compare.py` starts each terminal in a sway of its own with a window of 1920x1200 pixels.
@@ -104,6 +130,7 @@ say when the last frame was drawn.
 ```sh
 benchmarks/terminals/compare.py --rounds=5 --repetitions=3 --megabytes=10 --json=results.json \
     "build/release/baremtty -e" "foot" "alacritty -e"
+benchmarks/terminals/compare.py --cooked --rounds=3 --repetitions=2 --megabytes=4 "build/release/baremtty -e" "foot"
 benchmarks/terminals/compare.py --startups=20 "build/release/baremtty -e" "foot"
 ```
 
