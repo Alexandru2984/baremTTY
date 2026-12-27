@@ -13,7 +13,7 @@ change as earlier ones are finished.
 | later | | XCB backend, Vulkan, advanced UI, agent workspaces |
 | 1.0 | Daily driver candidate | stable enough to replace another terminal |
 
-0.1 to 0.3 are finished, and what is done of 0.4 is in the [changelog](../CHANGELOG.md) too.
+0.1 to 0.4 are finished; the [changelog](../CHANGELOG.md) says what they contain.
 
 Known weaknesses:
 

@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
+
+### Added
 
 - **Typing:** dead keys, the Compose key with the sequences of the locale or of `~/.XCompose`, and input methods
   with their unfinished text at the cursor. [Details](docs/terminal.md#characters-that-take-several-keys)
@@ -8,15 +10,25 @@
 - **Drag and drop:** files dragged into the window become paths on the command line, with everything escaped that a
   shell would misunderstand. Text works too. [Details](docs/terminal.md#clipboard)
 - **Another window** with Ctrl+Shift+N, in the directory of the program that runs in the first one.
+- **Tests:** Vim, Neovim, Zsh, Fish and SSH, a GNOME Shell without a screen (`make test-gnome`), and one window in constant use
+  for hours (`make everyday`). [Details](docs/benchmarks.md#hours-of-ordinary-use)
+- The comparison of terminals can also measure output with the line ends of ordinary programs.
+
+### Changed
+
 - **Smoother under load:** a program that writes without a pause no longer costs frames. At 165 Hz about 165 frames per
   second are shown instead of 110 to 125, and output is taken in as fast as before if frames are small.
-- **Fixed:** where the kernel edits the line, as in `cat` or a prompt for a password, Backspace removed a single byte of
-  characters like `ț` and `世`. It removes the whole character now, also over SSH.
-- **Fixed:** Alt was lost in Alt+Shift+Tab.
-- Vim, Neovim, Zsh, Fish and SSH are tested. [Details](docs/compatibility.md)
 - Pressing Ctrl+Shift+F11 again before the compositor has answered takes the first press back.
-- `make test-gnome` tests the window in a GNOME Shell without a screen.
-- The comparison of terminals can also measure output with the line ends of ordinary programs.
+
+### Fixed
+
+- Where the kernel edits the line, as in `cat` or a prompt for a password, Backspace removed a single byte of
+  characters like `ț` and `世`. It removes the whole character now, also over SSH.
+- Alt was lost in Alt+Shift+Tab.
+
+### Known limitations
+
+See [README](README.md#limitations).
 
 ## 0.3.0
 

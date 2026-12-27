@@ -13,13 +13,13 @@ ECMA-48, xterm or any DEC terminal.
 | Question | Answer | Meaning |
 |---|---|---|
 | `CSI c` (DA1) | `CSI ? 62 ; 22 c` | a VT220 with colors; `; 52` is added if programs may write to the clipboard |
-| `CSI > c` (DA2) | `CSI > 1 ; 300 ; 0 c` | a VT220, and the version: 300 is 0.3.0 |
-| `CSI > q` (XTVERSION) | `DCS > \| baremTTY(0.3.0) ST` | name and version |
+| `CSI > c` (DA2) | `CSI > 1 ; 400 ; 0 c` | a VT220, and the version: 400 is 0.4.0 |
+| `CSI > q` (XTVERSION) | `DCS > \| baremTTY(0.4.0) ST` | name and version |
 | `TERM_PROGRAM`, `TERM_PROGRAM_VERSION` | `baremTTY` | the same in the environment |
 
 Until 0.2.0 the second answer was that of xterm 354, which was not true. Programs hardly use it.
 Known to us is Vim, which turns on the modern mouse protocol if the version is at least 277, the
-version of xterm that introduced it. The number of 0.3.0 happens to be larger.
+version of xterm that introduced it. The numbers since 0.3.0 happen to be larger.
 
 `TERM` is `xterm-256color`, because this entry exists everywhere, also on machines reached by SSH. It
 describes some things that baremTTY lacks, see [Terminfo](#terminfo), of which only blinking text is
