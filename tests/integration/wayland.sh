@@ -1083,8 +1083,11 @@ run() {
     "$1"
 }
 
+# Some scenarios measure time, which says nothing if too many run at once.
+limit=$((2 * $(nproc)))
 pids=()
 for scenario in "${scenarios[@]}"; do
+    while [ "$(jobs -rp | wc -l)" -ge "$limit" ]; do sleep 0.1; done
     (run "$scenario") 2>"$work/$scenario.err" &
     pids+=($!)
 done
