@@ -738,6 +738,30 @@ def windows(d):
     d.run("cd")
 
 
+def tabs(d):
+    """Work in several tabs at the same time, looked at in any order."""
+    count = d.rng.randrange(1, 5)
+    for i in range(count):
+        d.press("leftctrl", "leftshift", "t")
+        time.sleep(0.5)
+        d.type(f"seq {d.rng.randrange(1000, 300000)}; echo {i} >tab{i}.txt; sleep 0.{d.rng.randrange(1, 9)}; seq 3; echo end >end{i}.txt\n")
+    d.press("leftalt", "1")
+    d.run("ls -la --color=always /etc")
+    for _ in range(d.rng.randrange(8)):
+        d.press(*d.rng.choice([("leftctrl", "tab"), ("leftctrl", "leftshift", "tab"), ("leftctrl", "pageup"), ("leftalt", str(d.rng.randrange(1, 6)))]))
+        d.pause(0, 0.2)
+    for i in range(count):
+        d.file(f"tab{i}.txt", f"{i}\n")
+        d.file(f"end{i}.txt", "end\n")
+    for i in range(count):
+        d.press("leftalt", "2")
+        d.type(f"echo {i} >closed{i}.txt; exit\n")
+        d.file(f"closed{i}.txt", f"{i}\n")
+        time.sleep(0.2)
+    d.press("leftalt", "1")
+    time.sleep(0.2)
+
+
 def composing(d):
     subprocess.run(["wtype", "-s", "200", "printf %s ", "-k", "dead_acute", "-k", "e", "-k", "Multi_key", "-k", "minus", "-k", "greater", "日本ț", " >composed.txt", "-k", "Return", "-s", "100"],
                    env=d.session.environment, check=True, timeout=20)
@@ -813,7 +837,7 @@ def idling(d):
 
 NEEDS = {vim: ["vim"], neovim: ["nvim"], pagers: ["less"], monitors: ["top"], multiplexer: ["tmux"], versions: ["git"], nano: ["nano"], ssh: ["/usr/sbin/sshd", "ssh"], composing: ["wtype"]}
 ACTIVITIES = [commands, pipelines, floods, mistakes, garbage, agent, colors, characters, vim, neovim, pagers, monitors, multiplexer, versions, python, nano, ssh, other_shells, jobs, resizing, zooming,
-              fullscreen, history, searching, remembering, copying, pasting, dropping, windows, composing, hidden, scales, screens, frozen, idling]
+              fullscreen, history, searching, remembering, copying, pasting, dropping, windows, tabs, composing, hidden, scales, screens, frozen, idling]
 
 
 def without_scroll_bar(picture):

@@ -28,6 +28,8 @@ struct View
 	int height;
 	<* Without the own title bar. *>
 	bool bare;
+	<* Several ones need a bar even then. *>
+	int tab_count;
 
 	int cell_width;
 	int cell_height;
@@ -35,7 +37,7 @@ struct View
 	int rows;
 	int left;
 	int top;
-	<* 0 if the compositor draws the title bar or the window fills the screen. *>
+	<* Of the title bar or the tabs. 0 if the compositor draws a title or the window fills the screen, and there is one tab. *>
 	int title_height;
 	<* The number of the link to be underlined, 0 for none. *>
 	uint hovered_link;
@@ -118,7 +120,7 @@ fn void? View.size_for(&self, Scale scale, bool bare, int columns, int rows, int
 	int cells_wide = (int)(((long)columns * self.cell_width * platform::SCALE_UNIT + parts - 1) / parts);
 	int cells_high = (int)(((long)rows * self.cell_height * platform::SCALE_UNIT + parts - 1) / parts);
 	*width = cells_wide + 2 * self.padding + BAR_WIDTH;
-	*height = cells_high + 2 * self.padding + (bare ? 0 : TITLE_BAR_HEIGHT);
+	*height = cells_high + 2 * self.padding + (bare && self.tab_count < 2 ? 0 : TITLE_BAR_HEIGHT);
 }
 
 <* Computes the geometry for a frame. Returns whether anything is different. *>
@@ -138,12 +140,30 @@ fn bool? View.layout(&self, FrameInfo* info)
 	self.width = width;
 	self.height = height;
 	self.bare = bare;
-	self.title_height = bare ? 0 : math::min(scale.pixels(TITLE_BAR_HEIGHT), height);
+	self.arrange();
+	return true;
+}
+
+<* Sets the number of tabs. Returns whether that changes the geometry. *>
+fn bool View.show_tabs(&self, int count)
+{
+	int before = self.title_height;
+	self.tab_count = count;
+	// Without a size there was no frame yet.
+	if (self.width) self.arrange();
+	return self.title_height != before;
+}
+
+<* Divides the window. *>
+fn void View.arrange(&self)
+{
+	Scale scale = self.scale;
+	self.title_height = self.bare && self.tab_count < 2 ? 0 : math::min(scale.pixels(TITLE_BAR_HEIGHT), self.height);
 	int margin = scale.pixels(self.padding);
 	self.left = margin;
 	self.top = self.title_height + margin;
-	self.columns = math::max((width - 2 * margin - scale.pixels(BAR_WIDTH)) / self.cell_width, 1);
-	self.rows = math::max((height - self.top - margin) / self.cell_height, 1);
+	self.columns = math::max((self.width - 2 * margin - scale.pixels(BAR_WIDTH)) / self.cell_width, 1);
+	self.rows = math::max((self.height - self.top - margin) / self.cell_height, 1);
 	if (self.foreground.len < self.columns)
 	{
 		mem::free(self.foreground);
@@ -151,7 +171,6 @@ fn bool? View.layout(&self, FrameInfo* info)
 		self.foreground = mem::new_array(uint, self.columns);
 		self.background = mem::new_array(uint, self.columns);
 	}
-	return true;
 }
 
 <* The area of some rows of cells. *>

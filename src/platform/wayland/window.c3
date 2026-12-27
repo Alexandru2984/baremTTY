@@ -118,7 +118,7 @@ struct Window
 	bool chained;
 }
 
-const int MAX_WATCHED = 4;
+const int MAX_WATCHED = 96;
 
 <*
  Connects to the compositor named by WAYLAND_DISPLAY and creates the window. It becomes
@@ -783,7 +783,7 @@ fn void on_toplevel_configure(void* data, XdgToplevel* toplevel, int width, int 
 
 fn void on_toplevel_close(void* data, XdgToplevel* toplevel) @private
 {
-	((Window*)data).request_close();
+	((Window*)data).handler.close_requested();
 }
 
 <* Announces the usable area before the first configure, so that the window does not open larger. *>

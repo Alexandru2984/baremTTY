@@ -103,9 +103,43 @@ were used for it are not reported, nor are their releases.
 the bytes. The intended differences are listed there; most are releases of Enter, Tab and Backspace
 together with modifiers, which the text of the protocol excludes and kitty reports.
 
-Keys that the terminal uses itself never reach the program, nor do their releases: Ctrl+Shift+C, V, F, N and F11,
+Keys that the terminal uses itself never reach the program, nor do their releases: Ctrl+Shift+C, V, F, N, T, W and F11,
 Ctrl with +, - and 0, Shift+Insert, and Shift with Page Up, Page Down, Home and End while the normal
-screen is shown.
+screen is shown. With more than one tab there are also Alt+1 to 9, and Ctrl with Tab, Page Up and Page Down.
+
+## Tabs
+
+A window can have up to 32 tabs, each with a program and a history of its own.
+
+| Key or mouse | Effect |
+|---|---|
+| Ctrl+Shift+T, the button with the plus | a new tab with the shell, in the current directory |
+| Ctrl+Tab, Ctrl+Page Down; wheel over the tabs | the next tab |
+| Ctrl+Shift+Tab, Ctrl+Page Up | the previous one |
+| Alt+1 to 9 | the tab with this number. The keypad does not count |
+| Ctrl+Shift+Page Up, Ctrl+Shift+Page Down; dragging | move the tab |
+| Ctrl+Shift+W, the cross, middle button | close the tab, and the window with the last one |
+
+The mark at the end of a hidden tab tells what has happened there since it was last seen:
+
+| Mark | Meaning |
+|---|---|
+| gray ring | the program is printing something |
+| blue dot | it has printed something, and then nothing for three seconds: it may be done, or wait for an answer |
+| yellow dot and name | it has rung the bell (BEL), which many programs can be told to do when they need somebody |
+
+A tab has the title that its program has set. Without one it shows the program and its directory, or the directory alone if
+the shell waits for a command.
+
+If something other than the shell runs in a tab, closing it takes a second time; the first one says what runs. The same is
+true for a window with several tabs. The programs then receive SIGHUP. The window also closes when the program in the
+last tab ends. With `-e COMMAND` the command runs in the first tab, the others have the shell, and the exit status is that of
+the command if it has ended.
+
+Where the compositor draws no title bar, the tabs are in that of baremTTY and take no room from the text. Elsewhere, and in
+fullscreen, they get a line of their own as soon as there are two. A hidden terminal keeps its size, and its program learns
+about a new one when it is shown again. With a full history of 10 000 lines each tab needs 16 bytes for every cell of the
+width: 15 MiB with 100 columns.
 
 ## Search
 

@@ -9,11 +9,11 @@ change as earlier ones are finished.
 | 0.2 | Terminal foundation | PTY, shell, escape sequence parser, screen grid, key encoding, selection and copying, font fallback |
 | 0.3 | Correctness and compatibility | grapheme clusters, shaping, ligatures, color emoji, keyboard protocol, links, settings, fractional scales, fuzzing, latency and pacing measurements |
 | 0.4 | Everyday use | dead keys, compose sequences, input methods, search in the history, dragging files, all frames under load, tests with editors, shells and SSH, long runs |
-| 0.5 | GPU rendering | OpenGL through EGL, next to the software renderer |
+| 0.5 | Several programs, GPU rendering | tabs; OpenGL through EGL, next to the software renderer |
 | later | | XCB backend, Vulkan, advanced UI, agent workspaces |
 | 1.0 | Daily driver candidate | stable enough to replace another terminal |
 
-0.1 to 0.4 are finished; the [changelog](../CHANGELOG.md) says what they contain.
+0.1 to 0.4 are finished; the [changelog](../CHANGELOG.md) says what they contain, and what is done of 0.5.
 
 Known weaknesses:
 

@@ -45,6 +45,8 @@ fn void Terminal.control(&self, char c)
 	if (c >= '\b' && c <= '\r') self.last.valid = false;
 	switch (c)
 	{
+		case '\a':
+			self.bell = true;
 		case '\b':
 			self.move_columns(-1);
 		case '\t':
@@ -60,7 +62,7 @@ fn void Terminal.control(&self, char c)
 		case 0x0F:
 			self.cursor.charset = 0;
 		default:
-			break; // BEL among others
+			break;
 	}
 }
 

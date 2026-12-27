@@ -4,7 +4,7 @@ baremTTY is a single-threaded program. Dependencies point downwards only:
 
 ```
 bt                      src/main.c3              command line, exit status
-bt::app                 src/app/                 terminal window: drawing, input, options
+bt::app                 src/app/                 terminal window: tabs, drawing, input, options
 bt::demo                src/demo/                demonstration of the renderer (--demo, --frame-test)
 bt::platform::wayland   src/platform/wayland/    window, buffers, seat, input methods, outputs, clipboard, dragging
 bt::platform            src/platform/platform.c3 interface between application and backend
@@ -23,8 +23,8 @@ bt::wl                  generated + client.c3    libwayland bindings
 
 `bt::gfx`, `bt::text`, `bt::term`, `bt::pty` and `bt::input` know nothing about Wayland, and
 `bt::term` neither reads files nor draws. The application implements `WindowHandler` (`draw`,
-`key_event`, `text_entered`, `preedit_changed`, `pointer_event`, `focus_changed`, `text_pasted`, `uris_dropped`,
-`descriptor_ready`, `timer_expired`) and never sees a protocol object.
+`key_event`, `text_entered`, `preedit_changed`, `pointer_event`, `focus_changed`, `close_requested`, `text_pasted`,
+`uris_dropped`, `descriptor_ready`, `timer_expired`) and never sees a protocol object.
 
 ## Terminal
 
@@ -47,6 +47,15 @@ Answers to queries collect in `reply`, which the application sends back.
 - **Search** walks over the ring line by line from a given place and goes on at the other end. It compares the code
   points in the cells, follows wrapped lines, and keeps no index: output would make one invalid all the time.
 - **Widths** and clusters come from tables generated from the data of Unicode, not from the C library.
+
+## Tabs
+
+A `Tab` has all that belongs to one program: `Terminal`, `Pty`, the open search. The window has one `View`, whose fonts and
+glyphs they share, and shows one tab. The numbers of the frames, by which a buffer knows what it lacks, go on in the next
+terminal where the last one was (`Terminal.continue_from()`).
+
+Hidden programs are read as well, in shorter turns, so they never wait for somebody to look. A closed tab leaves its pidfd
+behind until its program has ended, because somebody has to collect the status.
 
 ## Program and pseudoterminal
 

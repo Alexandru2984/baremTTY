@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text takes_drops opens_windows scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text takes_drops opens_windows opens_tabs clicks_tabs marks_tabs sizes_hidden_tabs asks_before_closing keeps_no_zombies scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing leaks_no_tabs draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -241,6 +241,208 @@ opens_windows() {
     sleep 0.3
     kill -0 "$app_pid" || fail 'the first window has gone with the second'
     type_keys -M ctrl d -m ctrl
+    finish
+}
+
+# start_tabs [options...]: starts the terminal with a shell that writes its input to the file in.N, where N counts the
+# shells, and its directory to dir.N.
+start_tabs() {
+    printf '#!/bin/sh\nn=$(ls "%s" | grep -c ^dir)\npwd >"%s/dir.$n"; printf "\\033]2;shell $n\\007"\n[ $n = 0 ] && cd /usr\nexec cat >"%s/in.$n"\n' "$PWD" "$PWD" "$PWD" >shell
+    chmod +x shell
+    start_app --set=shell.program="$PWD/shell" "$@"
+    expect_file dir.0 "$PWD"
+}
+new_tab() { type_keys -M ctrl -M shift t -m shift -m ctrl; sleep 0.2; }
+title() { swaymsg -t get_tree | grep -qF "\"name\": \"${1//\//\\\/}\"" || fail "the title is not '$1'"; }
+
+opens_tabs() {
+    start_tabs
+    type_keys a -k Return
+    new_tab
+    expect_file dir.1 /usr # where the first one has gone in the meantime
+    title 'shell 1'
+    type_keys b -k Return
+    new_tab
+    type_keys c -k Return -M ctrl -k Tab -m ctrl # from the last to the first
+    title 'shell 0'
+    type_keys 1 -k Return -M ctrl -M shift -k Tab -m shift -m ctrl 3 -k Return -M ctrl -k Prior -m ctrl 2 -k Return
+    type_keys -M alt 1 -m alt 1 -k Return -M alt 3 -m alt 3 -k Return -M alt 9 -m alt 3 -k Return
+    # The third one goes to the left, so the first one is in the middle.
+    type_keys -M ctrl -M shift -k Prior -m shift -m ctrl -M alt 3 -m alt 2 -k Return -M alt 2 -m alt 3 -k Return
+    sleep 0.2
+    expect_file in.0 "$(printf 'a\n1\n1')"
+    expect_file in.1 "$(printf 'b\n2\n2')"
+    expect_file in.2 "$(printf 'c\n3\n3\n3\n3')"
+    type_keys -M ctrl d -m ctrl # the next one takes its place
+    title 'shell 1'
+    type_keys -M ctrl d -m ctrl
+    title 'shell 0'
+    # A single one leaves the keys to the program.
+    type_keys -M alt 1 -m alt -k Return
+    expect_file in.0 "$(printf 'a\n1\n1\n\0331')"
+    type_keys -M ctrl d -m ctrl
+    finish
+    expect tabs 1
+}
+
+clicks_tabs() {
+    start_tabs --title-bar
+    attach_pointer
+    cursor 20 17 # the button with the plus
+    click
+    wait_for test -s dir.1
+    # Tabs of 220 pixels, and then the button again.
+    expect_pixel 100 25 1a2029
+    expect_pixel 300 25 10141a
+    cursor 460 17
+    click
+    wait_for test -s dir.2
+    sleep 0.1
+    title 'shell 2'
+    cursor 100 17
+    click
+    title 'shell 0'
+    expect_pixel 100 25 10141a
+    expect_pixel 300 25 1a2029
+    # Dragged behind the others.
+    button press
+    cursor 300 17
+    cursor 600 17
+    button release
+    expect_pixel 600 25 10141a
+    title 'shell 0'
+    scroll -1
+    title 'shell 2'
+    scroll 1
+    title 'shell 0'
+    type_keys x -k Return
+    expect_file in.0 x
+    # The shell waits in `cat`, so the first click only asks.
+    cursor 207 17
+    expect_pixel 200 10 c94f4f # around the cross under the pointer
+    click
+    click
+    sleep 0.2
+    title 'shell 0'
+    cursor 100 17
+    for _ in 1 2; do button 'press middle'; button 'release middle'; done
+    sleep 0.2
+    title 'shell 0'
+    expect_pixel 600 5 1a2029 # a single title again
+    type_keys y -k Return
+    expect_file in.0 "$(printf 'x\ny')"
+    window kill
+    finish
+    expect tabs 1
+}
+
+marks_tabs() {
+    # Every shell waits until it may go on.
+    printf 'go() { while [ ! -e "%s/go.$1" ]; do sleep 0.05; done; }\n' "$PWD" >rc
+    HOME=$PWD ENV=$PWD/rc start_app --set=shell.program=/bin/sh
+    title baremTTY
+    new_tab
+    type_keys 'cd /usr/share; go 2; seq 3' -k Return
+    new_tab
+    type_keys 'cd /; go 3; printf \\a' -k Return
+    new_tab
+    type_keys 'go 4; while sleep 0.1; do echo; done' -k Return -M alt 1 -m alt
+    # The marks are 13 pixels from the ends of tabs of 220 pixels.
+    for x in 427 647 867; do expect_pixel "$x" 17 1a2029 && expect_pixel $((x - 4)) 17 1a2029; done
+    touch go.2 go.3 go.4
+    sleep 0.5
+    for x in 427 867; do expect_pixel "$x" 17 1a2029 && expect_pixel $((x - 4)) 17 9aa6b6; done # a ring: they work
+    expect_pixel 647 17 e5b454
+    sleep 3
+    expect_pixel 427 17 4fa3e0
+    expect_pixel 647 17 e5b454
+    expect_pixel 863 17 9aa6b6
+    title '~'
+    type_keys -M alt 2 -m alt
+    title share
+    type_keys -M alt 3 -m alt
+    title /
+    type_keys 'sleep 100' -k Return
+    sleep 0.3
+    title 'sleep · /'
+    type_keys -M alt 1 -m alt
+    expect_pixel 427 17 1a2029
+    expect_pixel 647 17 1a2029
+    window kill
+    sleep 0.2
+    window kill # programs run, so the first time only asks
+    finish
+}
+
+# Hidden terminals keep their size until they are shown.
+sizes_hidden_tabs() {
+    # There is also a signal when only the size in pixels changes.
+    printf '#!/bin/sh\nsize() { new=$(stty size); [ "$new" = "$old" ] || echo "$new" >>"$0.$$"; old=$new; }\ntrap size WINCH; size; while :; do sleep 0.05; done\n' >size
+    chmod +x size
+    start_app --set=shell.program="$PWD/size"
+    wait_for test -n "$(ls size.*)"
+    local first second
+    first=$(ls size.*)
+    expect_file "$first" '30 100'
+    new_tab
+    for second in size.*; do [ "$second" = "$first" ] || break; done
+    expect_file "$second" '28 100' # it never had another one
+    window 'resize set 500 400'
+    sleep 0.3
+    expect_file "$first" '30 100'
+    expect_file "$second" "$(printf '28 100\n19 52')"
+    type_keys -M alt 1 -m alt
+    sleep 0.2
+    expect_file "$first" "$(printf '30 100\n19 52')"
+    window kill
+    finish
+}
+
+asks_before_closing() {
+    # What runs notices that it is closed.
+    printf '#!/bin/sh\nset -m\nsh -c '"'trap \"echo ended >>$PWD/ended; exit\" HUP; echo started >>$PWD/started; while :; do sleep 0.05; done'"'\n' >shell
+    chmod +x shell
+    started() { [ "$(wc -l <started)" = "$1" ]; }
+    ended() { [ "$(wc -l <ended)" = "$1" ]; }
+    start_app --set=shell.program="$PWD/shell"
+    new_tab
+    new_tab
+    wait_for started 3
+    type_keys -M ctrl -M shift w -m shift -m ctrl
+    sleep 0.2
+    [ ! -e ended ] || fail 'the first time ended it'
+    expect_pixel 9 530 3b4656 # the question in the last row
+    type_keys a # is another answer
+    expect_pixel 9 530 10141a
+    type_keys -M ctrl -M shift w -m shift -m ctrl
+    sleep 0.2
+    [ ! -e ended ] || fail 'the question was forgotten'
+    type_keys -M ctrl -M shift w -m shift -m ctrl
+    wait_for ended 1
+    window kill
+    sleep 0.3
+    kill -0 "$app_pid" || fail 'the window was closed at once'
+    window kill
+    finish
+    wait_for ended 3
+}
+
+# Programs may take their time to end, also after their tab is gone.
+keeps_no_zombies() {
+    printf '#!/bin/sh\ntrap "sleep 0.7; exit" HUP; while :; do sleep 0.05; done\n' >slow
+    chmod +x slow
+    start_app --set=shell.program="$PWD/slow"
+    children() { [ "$(wc -w <"/proc/$app_pid/task/$app_pid/children")" = "$1" ]; }
+    for _ in 1 2 3; do new_tab; done
+    wait_for children 4
+    for _ in 1 2 3; do type_keys -M ctrl -M shift w -m shift -m ctrl; done
+    wait_for children 1
+    descriptors=$(ls "/proc/$app_pid/fd" | wc -l)
+    new_tab
+    type_keys -M ctrl -M shift w -m shift -m ctrl
+    wait_for children 1
+    [ "$(ls "/proc/$app_pid/fd" | wc -l)" = "$descriptors" ] || fail 'descriptors stay open'
+    window kill
     finish
 }
 
@@ -765,6 +967,26 @@ leaks_nothing() {
     grep -q finished source.log || fail 'nothing was dropped'
     window kill
     finish
+}
+
+# One tab ends on its own, one is closed, and one with an open search is left for the end.
+leaks_no_tabs() {
+    command -v valgrind >/dev/null || { echo "  valgrind is not installed" >&2; exit 77; }
+    printf '#!/bin/sh\nseq 300; printf "\\033]2;t\\a"; read _\n' >shell
+    chmod +x shell
+    wrapper="valgrind --quiet --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite"
+    start_app --title-bar --set=shell.program="$PWD/shell"
+    for _ in 1 2 3; do new_tab; sleep 0.5; done
+    type_keys -M ctrl d -m ctrl
+    sleep 0.3
+    type_keys -M ctrl -M shift w -m shift -m ctrl
+    sleep 0.3
+    type_keys -M ctrl -M shift f -m shift -m ctrl 29
+    type_keys -M alt 1 -m alt
+    sleep 0.3
+    window kill
+    finish
+    expect tabs 2
 }
 
 # ---- Scenarios: the demonstration of milestone 0.1 ----

@@ -122,6 +122,8 @@ struct Terminal
 	char[MAX_TITLE] title_buffer;
 	sz title_length;
 	bool title_changed;
+	<* The program wants attention. The application resets it. *>
+	bool bell;
 	<* To be written to the program. *>
 	DString reply;
 	<* What the program is told about the terminal. *>
@@ -273,6 +275,13 @@ fn void Terminal.refresh_row(&self, int row)
 fn void Terminal.touch_all(&self) @inline
 {
 	self.all_changed = self.frame;
+}
+
+<* The window has shown another terminal so far, whose next frame would have had this number. *>
+fn void Terminal.continue_from(&self, ulong frame)
+{
+	self.frame = math::max(self.frame, frame);
+	self.touch_all();
 }
 
 <* Whether a buffer that was last drawn in `frame` lacks a change of this row. *>

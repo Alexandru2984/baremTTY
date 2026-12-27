@@ -24,7 +24,7 @@ TITLE_BAR, BACKGROUND, RED, GREEN = "1a2029", "10141a", "ff0010", "00ff10"
 # A prompt of two lines, as many use it.
 PROMPT = r"\n\[\e[38;2;255;0;16m\]████\[\e[m\]\n\[\e[38;2;0;255;16m\]██\[\e[m\] "
 # Key codes of Linux.
-CTRL, SHIFT, F11, ENTER = 29, 42, 87, 28
+CTRL, SHIFT, F11, ENTER, PAGE_UP = 29, 42, 87, 28, 104
 LETTERS = {letter: 16 + i for i, letter in enumerate("qwertyuiop")} | {letter: 30 + i for i, letter in enumerate("asdfghjkl")} | {letter: 44 + i for i, letter in enumerate("zxcvbnm")}
 
 
@@ -191,6 +191,26 @@ def counts_quick_presses(gnome):
     terminal.close()
 
 
+def opens_tabs(gnome):
+    """They share the title bar, so that the window and the text stay where they are."""
+    Path(".bashrc").write_text(f"PS1='{PROMPT}'\n")
+    terminal = Terminal(gnome)
+    wait_for(lambda: shows_prompt(gnome), "the prompt")
+    left, top = (int(gnome.window(f"w.get_frame_rect().{name}")) for name in "xy")
+    look = lambda: [gnome.picture().at(left + x, top + 25) for x in (110, 330)]
+    before = gnome.picture().find(RED)
+    gnome.press(CTRL, SHIFT, LETTERS["t"])
+    wait_for(lambda: look() == [TITLE_BAR, BACKGROUND], "the second tab")
+    wait_for(lambda: gnome.picture().find(RED) == before, "its prompt")
+    gnome.press(CTRL, PAGE_UP)
+    wait_for(lambda: look() == [BACKGROUND, TITLE_BAR], "the first tab")
+    gnome.press(CTRL, PAGE_UP)
+    gnome.press(CTRL, LETTERS["d"])
+    wait_for(lambda: look() == [TITLE_BAR, TITLE_BAR], "a single tab")
+    assert shows_prompt(gnome), "no prompt in the first tab"
+    terminal.close()
+
+
 def types(gnome):
     terminal = Terminal(gnome, "sh", "-c", "read -r line; echo \"$line\" >typed; read -r _")
     gnome.type("hello")
@@ -225,7 +245,7 @@ def takes_text_from_input_methods(gnome):
     terminal.close()
 
 
-SCENARIOS = [draws_its_title_bar, keeps_the_prompt, counts_quick_presses, types, takes_text_from_input_methods]
+SCENARIOS = [draws_its_title_bar, opens_tabs, keeps_the_prompt, counts_quick_presses, types, takes_text_from_input_methods]
 
 
 def main():

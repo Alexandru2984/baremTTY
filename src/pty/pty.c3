@@ -118,9 +118,10 @@ fn ZString default_shell()
  Starts a program in a terminal of the given size.
 
  @param [in] arguments : "The program, looked up in $PATH, and its arguments; empty for the shell"
+ @param directory : "Where it starts, if this exists. Otherwise and if it is empty, in that of this process"
  @return? SPAWN_FAILED : "The reason was logged"
 *>
-fn Pty? spawn(String[] arguments, int columns, int rows, String term, String version) => @pool()
+fn Pty? spawn(String[] arguments, int columns, int rows, String term, String version, String directory = "") => @pool()
 {
 	// Everything is prepared before the fork. The child only makes system calls.
 	ZString[] list = mem::temp_array(ZString, math::max(arguments.len, (sz)1) + 1);
@@ -134,6 +135,7 @@ fn Pty? spawn(String[] arguments, int columns, int rows, String term, String ver
 	}
 	ZString terminal_version = version.zstr_tcopy();
 	ZString terminal_name = term.zstr_tcopy();
+	ZString start = directory.zstr_tcopy();
 	// Reports a failed exec. A successful one closes it.
 	CInt[2] status;
 	if (pipe2(&status, O_CLOEXEC) != 0) return spawn_error("pipe2", libc::errno())~;
@@ -148,7 +150,11 @@ fn Pty? spawn(String[] arguments, int columns, int rows, String term, String ver
 		libc::close(status[1]);
 		return spawn_error("forkpty", error)~;
 	}
-	if (!pid) run_child(list.ptr, terminal_name, terminal_version, status[1]);
+	if (!pid)
+	{
+		if (start[0]) chdir(start);
+		run_child(list.ptr, terminal_name, terminal_version, status[1]);
+	}
 
 	libc::close(status[1]);
 	defer libc::close(status[0]);
@@ -310,6 +316,17 @@ fn void Pty.flush(&self)
 <* Whether the program started first, usually the shell, is the one that receives input. *>
 fn bool Pty.in_foreground(&self) => tcgetpgrp(self.master) == self.pid;
 
+<* The name of the program that receives input, at most 15 bytes of anything. Empty if it cannot be found out. *>
+fn String Pty.program(&self, Allocator allocator) => @pool()
+{
+	char[16] name;
+	CInt descriptor = open_file(string::tformat("/proc/%d/comm", tcgetpgrp(self.master)).zstr_tcopy(), O_CLOEXEC);
+	if (descriptor < 0) return "";
+	defer libc::close(descriptor);
+	sz length = libc::read((Fd)descriptor, &name, name.len);
+	return length > 1 ? ((String)name[:length - 1]).copy(allocator) : "";
+}
+
 <*
  The working directory of the program that receives input, or else of the one started first. Empty if neither can
  be read, for example because they belong to another user.
@@ -345,12 +362,22 @@ fn bool Pty.ended(&self)
 	return true;
 }
 
-<* Hangs up: a program that still runs receives SIGHUP. *>
-fn void Pty.close(&self)
+<*
+ A program that still runs receives SIGHUP. It may take its time to end or ignore this, and somebody has to collect its
+ status in the end: `process` and ended() can still be used, everything else but close() can not.
+*>
+fn void Pty.hang_up(&self)
 {
 	if (self.master > 0) libc::close(self.master);
-	if (self.process > 0) libc::close(self.process);
+	self.master = 0;
 	if (!self.ended()) kill(self.pid, SIGHUP);
 	self.queue.free();
+}
+
+<* Hangs up without waiting for the end of the program. *>
+fn void Pty.close(&self)
+{
+	self.hang_up();
+	if (self.process > 0) libc::close(self.process);
 	*self = {};
 }

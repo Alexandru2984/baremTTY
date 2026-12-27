@@ -23,7 +23,7 @@ fn void read_until(Pty* pty, DString* out, String expected)
 }
 
 module bt::tests::pty @test;
-import std::core::test, std::net::os, libc;
+import std::core::test, std::net::os, std::time, libc;
 import bt::pty @public;
 
 fn void a_program_runs_in_a_terminal_of_the_right_size()
@@ -171,4 +171,44 @@ fn void a_missing_program_is_reported()
 {
 	Pty? pty = pty::spawn({ "/does/not/exist" }, 80, 24, "xterm-256color", "1");
 	test::@error(pty, pty::SPAWN_FAILED);
+}
+
+fn void a_program_starts_in_a_directory()
+{
+	foreach (directory : (String[2]) { "/usr", "/no such directory" })
+	{
+		Pty pty = pty::spawn({ "sh", "-c", "pwd; echo end" }, 80, 24, "xterm-256color", "1", directory)!!;
+		defer pty.close();
+		DString out;
+		out.init(mem);
+		defer out.free();
+		read_until(&pty, &out, "end");
+		test::eq(out.str_view().starts_with("/usr\r\n"), directory == "/usr");
+	}
+}
+
+fn void the_program_has_a_name()
+{
+	Pty pty = pty::spawn({ "sh", "-c", "echo ready; exec sleep 5" }, 80, 24, "xterm-256color", "1")!!;
+	defer pty.close();
+	Clock start = clock::now();
+	String name;
+	while (name != "sleep" && (long)start.to_now() < 2_000_000_000) name = pty.program(tmem);
+	test::eq(name, "sleep");
+}
+
+fn void the_status_is_collected_after_hanging_up()
+{
+	Pty pty = pty::spawn({ "sh", "-c", "trap 'sleep 0.1; exit 5' HUP; echo ready; while :; do sleep 0.02; done" }, 80, 24, "xterm-256color", "1")!!;
+	defer pty.close();
+	DString out;
+	out.init(mem);
+	defer out.free();
+	read_until(&pty, &out, "ready");
+	pty.hang_up();
+	test::eq(pty.ended(), false);
+	Posix_pollfd[1] wait = {{ .fd = pty.process, .events = os::POLLIN }};
+	test::eq(os::poll(&wait, 1, 2000), 1);
+	test::eq(pty.ended(), true);
+	test::eq(pty.exit_status, 5);
 }

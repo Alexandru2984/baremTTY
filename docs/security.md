@@ -12,7 +12,7 @@ somewhere. This page lists what baremTTY does about it, and what it does not.
 | Read the clipboard | never |
 | Open something | never. Links open after Ctrl and a click, only `http`, `https` and `mailto`, without a shell |
 | Make the terminal type | only fixed answers to questions, listed in [Terminal protocols](terminal.md#questions). The title cannot be asked for, and answers never contain text that the program has sent |
-| Change the title | up to 255 bytes without control characters |
+| Change the title | up to 255 bytes without control characters. It is also the name of the tab |
 | Use memory | bounded, see below |
 
 Pasted text loses its control characters, including the end marker of the bracketed paste mode and

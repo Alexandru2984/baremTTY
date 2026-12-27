@@ -516,3 +516,36 @@ fn void resizing_loses_no_text()
 		after.free(mem);
 	}
 }
+
+fn void the_bell_is_remembered()
+{
+	Terminal t;
+	t.init(8, 2, 0);
+	defer t.free();
+	// This one only ends a title.
+	t.feed("a\e]2;title\a");
+	test::eq(t.bell, false);
+	t.feed("b\ac");
+	test::eq(t.bell, true);
+	test::eq(t.cursor.x, 3);
+}
+
+fn void a_terminal_continues_the_frames_of_another()
+{
+	Terminal a, b;
+	a.init(4, 2, 0);
+	defer a.free();
+	b.init(4, 2, 0);
+	defer b.free();
+	ulong drawn;
+	for (int i = 0; i < 5; i++) drawn = a.drawn();
+	b.drawn();
+	test::eq(b.changed_since(0, drawn), false);
+	b.continue_from(a.frame);
+	for (int row = 0; row < 2; row++) test::eq(b.changed_since(row, drawn), true);
+	drawn = b.drawn();
+	test::eq(b.changed_since(0, drawn), false);
+	// Back in the first one, whose own number is lower now.
+	a.continue_from(b.frame);
+	test::eq(a.changed_since(1, drawn), true);
+}

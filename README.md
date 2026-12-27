@@ -23,6 +23,8 @@ rendering.
   are drawn to fit the cell.
 - **Typing:** dead keys, the Compose key and [input methods](docs/terminal.md#characters-that-take-several-keys).
 - **Search** in everything the window still remembers, while you type.
+- **Tabs** for several shells or agents in one window. A mark shows which of the hidden ones are working, have become
+  quiet or have rung the bell. [Details](docs/terminal.md#tabs)
 - **Selection and clipboard:** select by dragging, double click (word) or triple click (line), copy and
   paste, also with the middle button. Files dragged into the window become paths. A click in the command line moves the cursor of the shell there.
 - **Window:** native Wayland, whole and fractional scales, fullscreen, a title bar of its own where the
@@ -57,7 +59,7 @@ limits, and measurements of input latency and frame pacing.
 - Wayland on x86-64 Linux only. No X11, no GPU renderer.
 - Only the first seat is used. Input methods were tested with that of GNOME only.
 - No bidirectional layout: Arabic and Hebrew appear from left to right and unjoined.
-- No tabs or images. Blinking text is steady.
+- No split windows or images. Blinking text is steady.
 - Ligatures are off by default. Emoji fonts in the formats SVG and COLR version 1 are not supported.
 - `TERM` is `xterm-256color`; the terminfo entry of baremTTY is [optional](docs/terminal.md#terminfo).
 - The current versions of agents for programming [were not tested](docs/compatibility.md#matrix) with this version, nor
@@ -87,6 +89,8 @@ make install                        # into ~/.local, with a desktop entry
 | Drag, double click, triple click | select characters, words, lines |
 | Click in the command line | move the cursor of the shell there |
 | Ctrl+click | open the link under the pointer |
+| Ctrl+Shift+T, Ctrl+Shift+W | open and close a [tab](docs/terminal.md#tabs) |
+| Ctrl+Tab, Ctrl+Shift+Tab, Alt+1 to 9 | go to another tab |
 | Ctrl+Shift+N | another window with the same options, in the current directory |
 | Ctrl+Shift+F11 | fullscreen |
 | Shift with the mouse | select even if the program uses the mouse |

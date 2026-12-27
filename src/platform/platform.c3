@@ -95,6 +95,8 @@ interface WindowHandler
 	fn void preedit_changed(String text, int begin, int end);
 	fn void pointer_event(PointerEvent* event);
 	fn void focus_changed(bool focused);
+	<* The user wants to close the window, which is done with Window.request_close(). *>
+	fn void close_requested();
 	<* The answer to a paste request. `text` comes from another program and is only valid during the call. *>
 	fn void text_pasted(String text);
 	<* Files or addresses were dragged into the window. `list` is a `text/uri-list` and only valid during the call. *>

@@ -129,6 +129,8 @@ fn void Demo.focus_changed(&self, bool focused) @dynamic
 	self.window.request_redraw();
 }
 
+fn void Demo.close_requested(&self) @dynamic => self.window.request_close();
+
 fn void Demo.key_event(&self, KeyEvent* event) @dynamic
 {
 	if (!event.pressed) return;

@@ -136,7 +136,11 @@ def main():
         command, done = session.directory / "command", session.directory / "done"
         os.mkfifo(command)
         keyboard = VirtualKeyboard("us", session.environment)
-        process = session.start([terminal, "--no-config", "--diagnostics", "-e", sys.executable, "-I", __file__, "--child", str(session.directory)],
+        # Of further tabs: a full history, and the end at Ctrl+D.
+        shell = session.directory / "shell"
+        shell.write_text("#!/bin/sh\nseq -f 'line %0100.f' 12000\nread _\n")
+        shell.chmod(0o700)
+        process = session.start([terminal, "--no-config", "--diagnostics", f"--set=shell.program={shell}", "-e", sys.executable, "-I", __file__, "--child", str(session.directory)],
                                 stderr=open(session.directory / "messages", "w"))
         pid = process.pid
 
@@ -183,6 +187,15 @@ def main():
                 if other.wait(5) != 0:
                     failures.append(f"a window ended with {other.returncode}")
 
+        def tabs():
+            """Three more tabs, closed again."""
+            for _ in range(3):
+                keys("leftctrl", "leftshift", "t")
+                time.sleep(0.2)
+            for _ in range(3):
+                keys("leftctrl", "d")
+                time.sleep(0.1)
+
         def screenshot():
             tell("picture")
             return subprocess.run(["grim", "-t", "ppm", "-"], env=session.environment, capture_output=True, check=True).stdout
@@ -213,7 +226,7 @@ def main():
             for step, load in {
                 "lines": lambda: tell(f"lines {seed}"), "characters": lambda: tell("characters"), "sequences": lambda: tell("sequences"),
                 "alternate": lambda: tell("alternate"), "noise": lambda: tell(f"noise {seed}"), "zoom": zoom, "paste": paste,
-                "resizes": lambda: resizes(seed),
+                "tabs": tabs, "resizes": lambda: resizes(seed),
             }.items():
                 load()
                 cycle[step] = memory_of(pid)
