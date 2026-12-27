@@ -96,9 +96,10 @@ fn void nothing_is_inherited()
 		libc::unsetenv("KITTY_WINDOW_ID");
 		libc::unsetenv("TMUX");
 	}
-	const CInt SIGUSR1 = 10;
-	void* before = pty::set_signal(SIGUSR1, (void*)(uptr)1); // SIG_IGN
-	defer pty::set_signal(SIGUSR1, before);
+	// SIGUSR1 and those that the C library keeps for itself.
+	CInt[3] ignored = { 10, 32, 33 };
+	foreach (number : ignored) pty::set_signal(number, (void*)(uptr)1); // SIG_IGN
+	defer foreach (number : ignored) pty::set_signal(number, null);
 	CInt[2] leaked;
 	pty::pipe2(&leaked, 0); // not even closed on exec
 	defer libc::close(leaked[0]);

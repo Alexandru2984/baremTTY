@@ -44,7 +44,16 @@ extern fn CInt sigprocmask(CInt how, void* set, void* old) @private;
 extern fn CInt getuid() @private;
 extern fn CInt tcgetpgrp(CInt fd) @private;
 extern fn CInt ioctl_size(CInt fd, CULong request, WindowSize* size) @cname("ioctl") @private;
-extern fn void* set_signal(CInt number, void* action) @cname("signal") @private;
+extern fn CLong system_call(CLong number, ...) @cname("syscall") @private;
+
+<* What the kernel does with a signal, on x86-64. This is not the struct sigaction of the C library. *>
+struct SignalAction @private
+{
+	void* handler;
+	CULong flags;
+	void* restorer;
+	ulong mask;
+}
 
 <* The part of struct passwd that comes before pw_shell in glibc and musl on x86-64. *>
 struct Passwd @private
@@ -166,6 +175,17 @@ fn void run_child(ZString* arguments, ZString term, ZString version, CInt status
 	CInt error = libc::errno();
 	libc::write((Fd)status, &error, CInt::size);
 	_exit(127);
+}
+
+<*
+ Ignores a signal or, with null, restores its default action. The function of the C library refuses the
+ signals 32 and 33, but its posix_spawn leaves them ignored where the kernel or a sandbox has no clone3.
+*>
+fn void set_signal(CInt number, void* action) @private
+{
+	const CLong RT_SIGACTION = 13;
+	SignalAction change = { .handler = action };
+	system_call(RT_SIGACTION, (CLong)number, &change, null, (CLong)ulong::size);
 }
 
 <* Removes what the program should not inherit. Only makes system calls, for use after a fork. *>

@@ -33,7 +33,8 @@
 
 - Input that a program does not read is limited to 32 MiB instead of growing without end.
 - Pasted text cannot contain control characters of 8 bits.
-- Programs do not inherit ignored signals and variables that belong to another terminal.
+- Programs do not inherit ignored signals, not even those of the C library, and variables that belong to another
+  terminal.
 - The scroll bar stayed where it was when the width of the window changed and the history did not.
 - Memory of Fontconfig is released at the end.
 
