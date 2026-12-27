@@ -105,6 +105,9 @@ def check(dump, name, home):
     program = command.split()[0]
     if not shutil.which(program):
         return "SKIPPED", "not installed"
+    # Small images of a system have the program, but no pages.
+    if program == "man" and not os.path.exists(subprocess.run(["man", "-w", "bash"], capture_output=True, text=True).stdout.strip()):
+        return "SKIPPED", "there is no page about bash"
     server = f"baremtty-app-{os.getpid()}-{abs(hash(name))}"
     record = home / f"record-{abs(hash(name))}"
     environment = {"HOME": str(home), "PATH": os.environ["PATH"], "TERM": "xterm-256color", "LANG": "C.UTF-8", "SHELL": "/bin/sh", "PS1": "$ ", "LESSHISTFILE": "-",

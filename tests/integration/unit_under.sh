@@ -7,8 +7,15 @@ tool=${1:?usage: unit_under.sh qemu|valgrind <testrun>}
 tests=${2:?usage: unit_under.sh qemu|valgrind <testrun>}
 log=$(dirname "$tests")/$tool.log
 
+# The tests can only reset the signals 32 and 33 if QEMU has not inherited them ignored, which happens if the
+# kernel or a sandbox has no clone3, see set_signal in src/pty/pty.c3.
+reset_signals='import ctypes, os, sys
+for number in 32, 33:
+    ctypes.CDLL(None).syscall(13, number, bytes(32), None, 8)
+os.execvp(sys.argv[1], sys.argv[1:])'
+
 case $tool in
-    qemu) program=qemu-x86_64 command=(qemu-x86_64 -cpu Nehalem "$tests") ;;
+    qemu) program=qemu-x86_64 command=(python3 -c "$reset_signals" qemu-x86_64 -cpu Nehalem "$tests") ;;
     valgrind) program=valgrind command=(valgrind --error-exitcode=9 "$tests") ;;
     *) echo "unknown tool: $tool" >&2 && exit 2 ;;
 esac

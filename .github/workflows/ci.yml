@@ -21,7 +21,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     # The distribution that baremTTY is developed on. Older ones have other versions of the libraries.
-    container: ubuntu:26.04
+    container:
+      image: ubuntu:26.04
+      # sway keeps the screen there, and the default of 64 MB is not enough.
+      options: --shm-size=1g
     timeout-minutes: 30
     steps:
       - name: Install packages
@@ -31,7 +34,7 @@ jobs:
             ca-certificates curl git gcc make nasm pkg-config python3 shellcheck \
             libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev \
             fonts-dejavu-core fonts-noto-color-emoji fonts-noto-cjk \
-            sway grim wtype wl-clipboard dbus-daemon tmux ncurses-bin valgrind qemu-user procps xkb-data desktop-file-utils less nano htop
+            sway grim wtype wl-clipboard dbus-daemon tmux ncurses-bin valgrind qemu-user procps xkb-data desktop-file-utils less nano htop btop whiptail gdb
       - uses: actions/checkout@v4
       - name: Install the C3 compiler
         run: |
