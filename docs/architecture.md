@@ -6,7 +6,7 @@ baremTTY is a single-threaded program. Dependencies point downwards only:
 bt                      src/main.c3              command line, exit status
 bt::app                 src/app/                 terminal window: drawing, input, options
 bt::demo                src/demo/                demonstration of the renderer (--demo, --frame-test)
-bt::platform::wayland   src/platform/wayland/    window, buffers, seat, outputs, clipboard, primary selection
+bt::platform::wayland   src/platform/wayland/    window, buffers, seat, input methods, outputs, clipboard, dragging
 bt::platform            src/platform/platform.c3 interface between application and backend
 bt::term                src/term/                screen, history, control sequences, key encoding
 bt::config              src/config/              settings file
@@ -23,8 +23,8 @@ bt::wl                  generated + client.c3    libwayland bindings
 
 `bt::gfx`, `bt::text`, `bt::term`, `bt::pty` and `bt::input` know nothing about Wayland, and
 `bt::term` neither reads files nor draws. The application implements `WindowHandler` (`draw`,
-`key_event`, `pointer_event`, `focus_changed`, `text_pasted`, `descriptor_ready`, `timer_expired`)
-and never sees a protocol object.
+`key_event`, `text_entered`, `preedit_changed`, `pointer_event`, `focus_changed`, `text_pasted`, `uris_dropped`,
+`descriptor_ready`, `timer_expired`) and never sees a protocol object.
 
 ## Terminal
 
@@ -44,16 +44,20 @@ Answers to queries collect in `reply`, which the application sends back.
 - **Wrapping again.** Lines remember whether the text continues in the next one. A new width joins
   and divides them again, and the cursor stays on its character. The alternate screen is cropped.
 - **Selection** refers to lines by a number that stays valid while the screen scrolls.
+- **Search** walks over the ring line by line from a given place and goes on at the other end. It compares the code
+  points in the cells, follows wrapped lines, and keeps no index: output would make one invalid all the time.
 - **Widths** and clusters come from tables generated from the data of Unicode, not from the C library.
 
 ## Program and pseudoterminal
 
 `pty::spawn()` starts the program with `TERM=xterm-256color`. An error of `exec` comes back through
-a pipe, so that a missing program is reported instead of an empty window. The end of the program is
+a pipe, so that a missing program is reported instead of an empty window. The kernel is told that the input is
+UTF-8, because it edits the line for programs that do not do so themselves. The end of the program is
 noticed through a pidfd. Input that the kernel does not accept at once waits in a queue.
 
-The application reads for at most 4 ms before it returns to the event loop, so a program that
-writes without end blocks neither the keyboard nor drawing. Between two frames the screen may
+The application reads for at most 4 ms before it returns to the event loop, and less if the compositor has sent
+something, which it looks for every 0.1 ms. So a program that writes without end blocks neither the keyboard nor
+drawing. After events of the compositor the program is served next, so neither can keep the other waiting. Between two frames the screen may
 change any number of times; only the last state is drawn. A program can hold back drawing with
 synchronized output (mode 2026) for up to 150 ms.
 
@@ -102,12 +106,20 @@ recorded; the [frame log](benchmarks.md) follows a key from its arrival to that 
   another event, using the rate and delay sent by the compositor. It is given the time instead of
   reading the clock. The keymap decides which keys repeat, and losing the focus stops it. After a
   stall, missed repetitions are skipped.
+- **Dead keys and Compose** are handled by libxkbcommon. The sequences of the locale take about 2 ms to load, so this
+  happens at the first key that could begin one, unless the user has a file of their own. Keys that were used up
+  reach neither the terminal nor the key repeat, and neither do their releases.
+- **Input methods** use `text-input-unstable-v3`. Unfinished text belongs to the application, not to the screen: it
+  is drawn over the row of the cursor and changes no cell. The compositor is told where the cursor is after
+  every frame in which it moved.
 - **Pasting** is asynchronous. `request_paste()` hands the write end of a pipe to the owner of the
   clipboard, and the event loop reads the other end in pieces. An owner that never delivers cannot
   block the window. More than 16 MiB are refused. The text is untrusted: control characters are
   removed before it reaches the program, also those that would end a bracketed paste.
 - **The primary selection** is filled when the mouse selects text and pasted with the middle button, by the
   same code with another protocol object.
+- **Dragged** text and files arrive through the same pipe as a paste. `term::append_uris()` turns a list of files into
+  arguments for a shell.
 - **Copying** works the other way: `copy_text()` offers a copy of the text, and the event loop
   writes it to whoever asks without waiting for them.
 - **Scrolling** is reported in whole wheel steps, or in logical pixels by touch pads.

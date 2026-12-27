@@ -19,6 +19,9 @@ Pasted text loses its control characters, including the end marker of the bracke
 the C1 control characters. Line breaks stay, so text pasted into a shell **without** bracketed paste
 mode runs at each line break.
 
+Names of files dragged into the window can be chosen by somebody else too, for example in an unpacked archive. Every
+character with a meaning for a shell gets a backslash, and names with control characters are left out.
+
 ## Limits
 
 | | |

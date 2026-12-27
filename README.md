@@ -21,10 +21,12 @@ rendering.
 - **Text:** any monospace font through Fontconfig, FreeType and HarfBuzz, bold and italic, color emoji,
   optional ligatures, and other fonts for missing characters. Lines, blocks, Braille and Powerline separators
   are drawn to fit the cell.
+- **Typing:** dead keys, the Compose key and [input methods](docs/terminal.md#characters-that-take-several-keys).
+- **Search** in everything the window still remembers, while you type.
 - **Selection and clipboard:** select by dragging, double click (word) or triple click (line), copy and
-  paste, also with the middle button. A click in the command line moves the cursor of the shell there.
+  paste, also with the middle button. Files dragged into the window become paths. A click in the command line moves the cursor of the shell there.
 - **Window:** native Wayland, whole and fractional scales, fullscreen, a title bar of its own where the
-  compositor adds none (GNOME). Only rows that changed are drawn, and an idle window uses no CPU time.
+  compositor adds none (GNOME), another window in the same directory. Only rows that changed are drawn, and an idle window uses no CPU time.
 - **[Settings](docs/configuration.md)** in one small file.
 - **Safety:** output is treated as [untrusted](docs/security.md). Programs cannot read the clipboard, writing to
   it has to be allowed, and nothing is opened without a click. The parser is fuzzed.
@@ -46,9 +48,9 @@ Throughput in MB/s for 10 MB of output in a window of 1920x1200 pixels, on a Ryz
 
 These numbers say how fast output is taken in, and not how smooth a terminal is. The output of ordinary programs is
 much slower, since the kernel then handles [every line by itself](docs/benchmarks.md#with-the-line-ends-of-ordinary-programs):
-about 76 MB/s of plain text in the first four alike. They come from one machine and a compositor without a screen. Ghostty is the fastest with plain
-text. [Benchmarks](docs/benchmarks.md) has the method, the variation, the limits, and measurements of input
-latency and frame pacing.
+about 76 MB/s of plain text in the first four alike. They come from one machine and a compositor without a
+screen. Ghostty is the fastest with plain text. [Benchmarks](docs/benchmarks.md) has the method, the variation, the
+limits, and measurements of input latency and frame pacing.
 
 ## Limitations
 
