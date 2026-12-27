@@ -2,7 +2,7 @@
   // Build through the Makefile: it assembles the NASM sources and generates the
   // Wayland bindings listed below before it invokes c3c.
   "langrev": "1",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "authors": [ "Alexandru2984" ],
   "warnings": [ "no-unused" ],
   "build-dir": "build/obj",
