@@ -10,6 +10,8 @@ const int LINES_PER_WHEEL_STEP @private = 3;
 
 <* Output is processed for at most this long before other events get their turn. *>
 const long READ_SLICE @private = 4_000_000;
+<* In the meantime the compositor is asked this often whether it wants something, like the next frame. *>
+const long EVENT_INTERVAL @private = 100_000;
 <* A program that announces a frame has to finish it within this time, in milliseconds. *>
 const long SYNCHRONIZED_LIMIT @private = 150;
 const long AUTOSCROLL_INTERVAL @private = 40;
@@ -365,16 +367,20 @@ fn void TerminalApp.read_output(&self)
 	// As much as the kernel queues, so that the program can go on writing during feed().
 	char[65536] buffer @noinit;
 	Clock start = clock::now();
+	long next_look = EVENT_INTERVAL;
 	bool changed;
-	do
+	while (true)
 	{
 		char[] data = self.pty.read(&buffer);
 		if (!data.len) break;
 		terminal.feed(data);
 		self.bytes_read += data.len;
 		changed = true;
+		long passed = (long)start.to_now();
+		if (passed < next_look) continue;
+		if (passed >= READ_SLICE || self.window.has_events()) break;
+		next_look = passed + EVENT_INTERVAL;
 	}
-	while ((long)start.to_now() < READ_SLICE);
 
 	if (terminal.reply.len())
 	{

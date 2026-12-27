@@ -54,6 +54,8 @@ struct Window
 	Clipboard clipboard;
 	PrimarySelection primary;
 	TextInput text_input;
+	<* Events of the display were read last time, and nothing else was done. *>
+	bool served_display;
 	bool wants_text_input;
 	Output[MAX_OUTPUTS] outputs;
 
@@ -432,6 +434,9 @@ fn void? Window.wait_for_events(&self)
 		wl::wl_display_cancel_read(self.display);
 	}
 	if (ready <= 0) return;
+	// Often the compositor wants a frame. Everything else can take a while, so it has to wait, but not twice.
+	self.served_display = descriptors[0].revents & os::POLLIN && !self.served_display;
+	if (self.served_display) return;
 	if (descriptors[1].revents) self.receive_paste();
 	for (int i = 0; i < MAX_TRANSFERS; i++)
 	{
@@ -441,6 +446,13 @@ fn void? Window.wait_for_events(&self)
 	{
 		if (entry.revents) self.handler.descriptor_ready(entry.fd);
 	}
+}
+
+<* Whether the compositor has sent something. For long work, which should be interrupted then. *>
+fn bool Window.has_events(&self)
+{
+	Posix_pollfd[1] display = {{ .fd = wl::wl_display_get_fd(self.display), .events = os::POLLIN }};
+	return os::poll(&display, 1, 0) > 0;
 }
 
 <* Milliseconds until something has to be done without an event, -1 if there is nothing. *>

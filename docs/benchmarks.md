@@ -94,8 +94,9 @@ before every line end, and it hands over each line by itself. That is slower tha
   about half the speed, so only compare them with each other, not with the first table.
 
 A script that writes full screens of `█` and `░` without a pause got rid of 4900 per second in baremTTY, 6000 in
-Ghostty, 4400 in Alacritty and 2000 in foot. baremTTY showed 119 of them per second at 165 Hz. Such a number says
-how fast a terminal reads, not how many pictures there are.
+Ghostty, 4400 in Alacritty and 2000 in foot. baremTTY 0.3.0 showed 119 of them per second at 165 Hz. Such a number
+says how fast a terminal reads, not how many pictures there are. Later versions let the compositor interrupt the
+reading: they show 165 per second and get rid of 4300.
 
 ### Method
 

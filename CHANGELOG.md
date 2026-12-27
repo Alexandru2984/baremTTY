@@ -4,6 +4,8 @@
 
 - **Typing:** dead keys, the Compose key with the sequences of the locale or of `~/.XCompose`, and input methods
   with their unfinished text at the cursor. [Details](docs/terminal.md#characters-that-take-several-keys)
+- **Smoother under load:** a program that writes without a pause no longer costs frames. At 165 Hz about 165 frames per
+  second are shown instead of 110 to 125, and output is taken in as fast as before if frames are small.
 - Pressing Ctrl+Shift+F11 again before the compositor has answered takes the first press back.
 - `make test-gnome` tests the window in a GNOME Shell without a screen.
 - The comparison of terminals can also measure output with the line ends of ordinary programs.
