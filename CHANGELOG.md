@@ -7,6 +7,9 @@
 - **Search** in the screen and the history with Ctrl+Shift+F. [Details](docs/terminal.md#search)
 - **Smoother under load:** a program that writes without a pause no longer costs frames. At 165 Hz about 165 frames per
   second are shown instead of 110 to 125, and output is taken in as fast as before if frames are small.
+- **Fixed:** where the kernel edits the line, as in `cat` or a prompt for a password, Backspace removed a single byte of
+  characters like `ț` and `世`. It removes the whole character now, also over SSH.
+- Vim, Neovim, Zsh, Fish and SSH are tested. [Details](docs/compatibility.md)
 - Pressing Ctrl+Shift+F11 again before the compositor has answered takes the first press back.
 - `make test-gnome` tests the window in a GNOME Shell without a screen.
 - The comparison of terminals can also measure output with the line ends of ordinary programs.

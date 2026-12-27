@@ -98,6 +98,31 @@ Ghostty, 4400 in Alacritty and 2000 in foot. baremTTY 0.3.0 showed 119 of them p
 says how fast a terminal reads, not how many pictures there are. Later versions let the compositor interrupt the
 reading: they show 165 per second and get rid of 4300.
 
+### One thread or two
+
+baremTTY reads and interprets on one thread. Whether a second one that only reads would pay was measured in December
+2026 before writing it, on the computer above in power-saving mode. In a flood of raw output the time was divided like
+this (180 MB each, 210x65 cells):
+
+| | plain | colored | unicode | screen | short_lines |
+|---|--:|--:|--:|--:|--:|
+| Reading | 117 ms | 103 ms | 109 ms | 154 ms | 108 ms |
+| Interpreting | 260 ms | 444 ms | 564 ms | 262 ms | 846 ms |
+| Drawing | 23 ms | 29 ms | 57 ms | 37 ms | 21 ms |
+
+A small C program then emptied a pseudoterminal with one or two threads and spent a fixed time on every KB (medians
+of 7 runs, MB/s):
+
+| Work per KB | raw, one thread | two | line ends of ordinary programs, one thread | two |
+|---|--:|--:|--:|--:|
+| 0.9 µs | 549 | 929 | 184 | 172 |
+| 1.5 µs | 422 | 666 | 193 | 171 |
+| 4.5 µs | 189 | 226 | 154 | 182 |
+
+So raw floods would gain at most the time for reading, a tenth to a half. The output of ordinary programs is limited by
+the kernel: there the ranges of both overlap. For that, locks between reading, the screen and the window are not
+worth it. Gathering several reads of about 4 KB before interpreting them was 9 to 18 % slower than doing it at once.
+
 ### Method
 
 `benchmarks/terminals/compare.py` starts each terminal in a sway of its own with a window of 1920x1200 pixels.

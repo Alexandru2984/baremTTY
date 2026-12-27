@@ -17,7 +17,7 @@ change as earlier ones are finished.
 
 Known weaknesses:
 
-- Ghostty takes in plain text faster (see [benchmarks](benchmarks.md)). baremTTY reads and interprets on
-  one thread, taking turns; reading on a second one is the next thing to try.
-- Vim, Neovim, Zsh, Fish and SSH were not tested (see [compatibility](compatibility.md)).
+- Ghostty takes in plain text faster, if the kernel does not process it (see [benchmarks](benchmarks.md)). A second
+  thread for reading [would not help ordinary programs](benchmarks.md#one-thread-or-two).
+- Plugins and themes of editors and shells were not tested (see [compatibility](compatibility.md)).
 - Memory that became free after zooming with a full history is kept for later use.

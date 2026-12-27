@@ -18,7 +18,7 @@ them: each was used through a few of its functions, not all.
 
 ## Matrix
 
-Measured with 0.3.0 on Ubuntu 26.04.
+Measured on Ubuntu 26.04 with 0.3.0; Vim, Neovim, Zsh, Fish and SSH later, see the [changelog](../CHANGELOG.md).
 
 | Program | Compared with tmux | In a window | By hand |
 |---|---|---|---|
@@ -37,11 +37,12 @@ Measured with 0.3.0 on Ubuntu 26.04.
 | Claude Code | imitated output only, see below | no | 0.2.0, by the owner: first functions |
 | OpenCode | imitated output only | no | 0.2.0, by the owner: first functions |
 | Codex CLI | imitated output only | no | **not checked** |
-| SSH | **not checked** | no | no |
-| Vim, Neovim, Zsh, Fish | **not checked**, not installed on the test machine | no | no |
+| Vim 9.1, Neovim 0.11 | inserting, splitting, searching, indenting, syntax colors, `世界` and emoji | typing, mouse, wheel, pasting, Ctrl and Shift with special keys; Neovim tells Ctrl+I from Tab | no |
+| Zsh 5.9, Fish 4.2 | history search, menu of completions | editing a command with `ß` and `世`, history, Ctrl+C | no |
+| SSH (OpenSSH 10.2) | no | size and resizing, `TERM`, Backspace after `世`, exit status; both ends on one machine | no |
 
-The commands for Vim, Neovim, Zsh and Fish are in `tests/integration/applications.py` and run as soon as
-the programs are installed.
+Vim and Neovim ran with `-u NONE`, Zsh with `-f` and Fish with `--no-config`: plugins and themes were not tried.
+The tests are skipped if a program is not installed.
 
 **Agents for programming** are never started by the tests: that would need an account, could cost money
 and would touch their configuration. Instead the test prints what such programs typically print, written

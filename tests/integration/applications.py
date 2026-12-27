@@ -47,6 +47,9 @@ for i in range(40):
 w("\r\n\x1b[<u\x1b[?25h\x1b[?1004l\x1b[?2004l"); sys.stdout.flush()
 """
 
+EDITING = [["ihello", "Escape", "yyp", "3p"], [":set number", "Enter"], [":split", "Enter"], ["dd", "u"], [":edit repository/file.c", "Enter", ":syntax on", "Enter"],
+           ["C-d", "C-d", "C-u"], ["/größe2", "Enter", "n"], ["Oé 世界 👩\u200d👩\u200d👧 x", "Escape"], ["V", "5j", ">"], [":vsplit", "Enter", "C-w", "l", "G"], [":only", "Enter", "zz", "10x"]]
+
 # Name: the command, then keys for `tmux send-keys`, each group followed by a comparison. The last
 # number is how many seconds without output mean that the program is ready, if not 0.3.
 APPLICATIONS = {
@@ -56,10 +59,11 @@ APPLICATIONS = {
     "less": ("less /etc/services", [[], ["Space", "Space"], ["b", "/tcp", "Enter"], ["n", "G"], ["g", "100", "g"]]),
     "man": ("man bash", [[], ["Space", "j", "j"], ["/HISTORY", "Enter"]]),
     "nano": ("nano sample.txt", [["one two", "Enter", "three wörld 世界", "Enter"], ["Up", "Up", "End", " more"], ["C-w", "three", "Enter"], ["C-k", "C-u", "C-u"], ["C-g"]]),
-    "vim": ("vim -u NONE sample.txt", [["ihello", "Escape", "yyp", "3p"], [":set number", "Enter"], [":split", "Enter"], ["dd", "u"]]),
-    "nvim": ("nvim -u NONE sample.txt", [["ihello", "Escape", "yyp", "3p"], [":set number", "Enter"], [":split", "Enter"], ["dd", "u"]]),
-    "zsh": ("zsh -f", [["echo hello", "Enter"], ["ls /etc | head", "Enter"], ["C-r", "hel"]]),
-    "fish": ("fish --no-config", [["echo hello", "Enter"], ["ls /etc | head", "Enter"]]),
+    "vim": ("vim -u NONE sample.txt", EDITING),
+    "nvim": ("nvim -u NONE sample.txt", EDITING),
+    "zsh": ("zsh -f", [["echo hello", "Enter"], ["ls /etc | head", "Enter"], ["C-r", "hel"], ["C-c", "autoload -U compinit; compinit -D; zstyle ':completion:*' menu select", "Enter"],
+                         ["ls /etc/s", "Tab", "Tab"], ["Down", "Right"], ["C-c", "print -P '%F{red}größe%f 世界'", "Enter"]]),
+    "fish": ("fish --no-config", [["echo hello", "Enter"], ["ls /etc | head", "Enter"], ["ls /etc/s", "Tab"], ["Tab", "Down"], ["Escape", "C-u", "echo 'größe 世界'", "Enter"], ["ec"]]),
     # These stand still, or the numbers would change all the time.
     "htop": ("htop --delay=100", [["F2"], ["Down", "Down", "Right"], ["Escape", "F1"]]),
     "top": ("top -d 100", [["h"]]),

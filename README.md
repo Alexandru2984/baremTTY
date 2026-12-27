@@ -58,8 +58,8 @@ latency and frame pacing.
 - No tabs, drag and drop or images. Blinking text is steady.
 - Ligatures are off by default. Emoji fonts in the formats SVG and COLR version 1 are not supported.
 - `TERM` is `xterm-256color`; the terminfo entry of baremTTY is [optional](docs/terminal.md#terminfo).
-- Vim, Neovim, Zsh, Fish, SSH and the current versions of agents for programming
-  [were not tested](docs/compatibility.md#matrix) with this version.
+- The current versions of agents for programming [were not tested](docs/compatibility.md#matrix) with this version, nor
+  were plugins of editors and shells.
 
 ## Build and run
 

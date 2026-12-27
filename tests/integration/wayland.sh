@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -220,6 +220,100 @@ sends_modern_keys() {
     # The answer to the question about the flags comes first.
     expect_file keys "$(printf '\033[?7u\033[27u\033[27;1:3ua\033[97;1:3u\033[97:65;6u\033[97:65;6:3u\033[1089::99;5u\033[1089::99;5:3u')"
     expect_file old "$(printf '\t\033[A' | head -c 3)"
+}
+
+# Typing, mouse, pasting and special keys in an editor. The text begins in the first cell.
+edits_in() {
+    command -v "$1" >/dev/null || { echo "  $1 is not installed" >&2; exit 77; }
+    export HOME=$PWD
+    seq -f 'line %g' 60 >text
+    printf 'pasted 1\n\tpasted 2' | wl-copy
+    start_app -e "$1" -u NONE -i NONE -c 'set nocp mouse=a noswapfile' -c 'nnoremap <C-Right> A right<Esc>' "${@:2}" text
+    sleep 0.3
+    type_keys 'ié世 ' -k Escape
+    attach_pointer
+    point_at 3 4
+    click
+    sleep 0.1
+    type_keys 'x' -M ctrl -k Right -m ctrl -M shift -k F5 -m shift -k Down 'S' -M ctrl -M shift v -m shift -m ctrl
+    sleep 0.3
+    type_keys -k Escape
+    scroll 5
+    sleep 0.2
+    point_at 0 0
+    click
+    sleep 0.1
+}
+
+edits_in_vim() {
+    edits_in vim -c 'nnoremap <S-F5> A F5<Esc>'
+    type_keys 'D:wq' -k Return
+    finish
+    [ "$(head -n 7 text)" = "$(printf 'é世 line 1\nline 2\nline 3\nline 4\nlin 5 right F5\npasted 1\n\tpasted 2')" ] || fail "$(head -n 8 text | cat -A)"
+    [ "$(grep -c '^$' text)" = 1 ] || fail 'the wheel and a click did not get to a later line'
+}
+
+# It can tell Ctrl+I from Tab only with the keyboard protocol. Shift+F5 is F17 in the terminfo entry of xterm.
+edits_in_nvim() {
+    edits_in nvim -c 'nnoremap <F17> A F5<Esc>' -c 'nnoremap <Tab> A tab<Esc>' -c 'nnoremap <C-i> A ctrl-i<Esc>'
+    type_keys 'D' -k Tab -M ctrl i -m ctrl ':wq' -k Return
+    finish
+    [ "$(head -n 7 text)" = "$(printf 'é世 line 1\nline 2\nline 3\nline 4\nlin 5 right F5\npasted 1\n\tpasted 2')" ] || fail "$(head -n 8 text | cat -A)"
+    [ "$(grep -c '^ tab ctrl-i$' text)" = 1 ] || fail "$(grep -n tab text | cat -A)"
+}
+
+# Keys for editing a command, in the middle of characters of different widths. Zsh binds neither Home nor End.
+uses_shell() {
+    command -v "$1" >/dev/null || { echo "  $1 is not installed" >&2; exit 77; }
+    export HOME=$PWD
+    start_app -e "$@"
+    sleep 0.5
+    type_keys 'echo größe 世界 end >resul' -M ctrl ad -m ctrl 'e' -M ctrl e -m ctrl 't' -k Left -k Left -k Right -k Return
+    expect_file result 'größe 世界 end'
+    type_keys 'echo again >second' -k Return
+    expect_file second again
+    type_keys -k Up -k Up -k BackSpace -k BackSpace -k BackSpace -k BackSpace -k BackSpace -k BackSpace 'third' -k Return
+    expect_file third 'größe 世界 end'
+    type_keys 'sleep 100' -k Return
+    sleep 0.2
+    type_keys -M ctrl c -m ctrl
+    sleep 0.1
+    type_keys 'exit 3' -k Return
+    finish 3
+}
+
+uses_zsh() { uses_shell zsh -f; }
+uses_fish() { uses_shell fish --no-config; }
+
+# A server for this connection only, with keys of its own. Neither side reads the files of the user or asks an agent.
+works_over_ssh() {
+    local server=/usr/sbin/sshd
+    [ -x "$server" ] || { echo '  sshd is not installed' >&2; exit 77; }
+    ssh-keygen -q -t ed25519 -N '' -f host || fail 'cannot make a key'
+    ssh-keygen -q -t ed25519 -N '' -f key || fail 'cannot make a key'
+    echo "server $(cat host.pub)" >known
+    printf '%s\n' "HostKey $PWD/host" "AuthorizedKeysFile $PWD/key.pub" "SetEnv HOME=$PWD" 'StrictModes no' 'UsePAM no' 'PasswordAuthentication no' \
+        'KbdInteractiveAuthentication no' 'PermitUserRC no' 'PidFile none' >sshd_config
+    cat >remote.sh <<'EOF'
+trap 'stty size >resized' WINCH
+stty size >size
+echo $TERM >term
+read -r line
+echo "$line" >typed
+until [ -s resized ]; do sleep 0.1; done
+exit 4
+EOF
+    start_app -e ssh -t -F none -i key -o IdentityAgent=none -o IdentitiesOnly=yes -o UserKnownHostsFile="$PWD/known" -o GlobalKnownHostsFile=/dev/null \
+        -o StrictHostKeyChecking=yes -o ProxyCommand="$server -i -f $PWD/sshd_config -E $PWD/sshd.log" "$(id -un)@server" \
+        "cd '$PWD' && exec bash --norc remote.sh"
+    expect_file size '30 100'
+    expect_file term xterm-256color
+    # The line is edited by the kernel of the other side, which has to know that the text is UTF-8.
+    type_keys 'größ世' -k BackSpace 'e' -k Return
+    expect_file typed größe
+    window 'resize set 500 400'
+    expect_file resized '21 52'
+    finish 4
 }
 
 # Only a click together with Ctrl opens a link, and only if a browser is meant to handle it.
