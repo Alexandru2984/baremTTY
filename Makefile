@@ -36,7 +36,7 @@ C3C_FLAGS := --threads 4
 vpath %.asm asm/x86_64 asm/x86_64/framebuffer tests/native
 
 .PHONY: all dev release install uninstall install-terminfo clean \
-        test test-debug test-optimized test-wayland test-tmux test-terminfo test-applications test-gnome test-fallback test-memory test-hardening test-resources soak fuzz \
+        test test-debug test-optimized test-wayland test-tmux test-terminfo test-applications test-gnome test-fallback test-memory test-hardening test-resources soak everyday fuzz \
         bench bench-parser bench-render bench-latency bench-pacing bench-idle bench-build
 
 all: dev
@@ -95,6 +95,10 @@ test-resources: release
 MINUTES ?= 10
 soak: release
 	tests/integration/resources.py --minutes=$(MINUTES) $(BUILD)/release/baremtty
+
+# One window, used like a person would for that long. A file build/everyday/stop ends it after the current round.
+everyday: release
+	tests/integration/everyday.py --minutes=$(MINUTES) $(BUILD)/release/baremtty
 
 # Fuzzing with AddressSanitizer and coverage: first everything that ever failed, then every target for
 # FUZZ_SECONDS. What reaches new code is kept in build/fuzz/corpus for the next time.

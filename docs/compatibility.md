@@ -56,6 +56,7 @@ synchronized output and the keyboard protocol. It says nothing about what a cert
 - Blinking text is steady. Images (Sixel, Kitty, iTerm2) are not shown.
 - `modifyOtherKeys` of xterm does not exist. Programs that ask for the keyboard protocol of kitty get
   combinations such as Shift+Enter; with others Shift+Enter is Enter.
+- Drag and drop was tried by the owner with the file manager of GNOME, and in the tests with a source of their own.
 - Input methods cannot change text that a program already has. They were tested with that of GNOME only, not
   with a real IBus or Fcitx.
 - Programs cannot write to the clipboard until [OSC 52 is allowed](terminal.md#clipboard). Inside

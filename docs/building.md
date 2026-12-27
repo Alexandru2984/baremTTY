@@ -76,6 +76,7 @@ adds the optional [terminfo entry](terminal.md#terminfo).
 | `make test-hardening` | position independence, stack, RELRO, canaries | readelf |
 | `make test-resources` | memory, files, threads and wake-ups under load | as `test-wayland` |
 | `make soak MINUTES=60` | the same, repeated for a given time | as `test-wayland` |
+| `make everyday MINUTES=60` | one window in constant use: commands, editors, tmux, SSH, floods, copying, dragging, other screens; every result is checked | as `test-wayland`; what is not installed is left out |
 | `make fuzz FUZZ_SECONDS=60` | nine targets with AddressSanitizer, see [Security](security.md#testing) | GCC with libasan, python3 |
 
 Tests whose tools are missing say so and do not pass silently. The units need no display.
