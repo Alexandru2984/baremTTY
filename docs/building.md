@@ -76,7 +76,7 @@ adds the optional [terminfo entry](terminal.md#terminfo).
 | `make test-hardening` | position independence, stack, RELRO, canaries | readelf |
 | `make test-resources` | memory, files, threads and wake-ups under load | as `test-wayland` |
 | `make soak MINUTES=60` | the same, repeated for a given time | as `test-wayland` |
-| `make everyday MINUTES=60` | one window in constant use: commands, editors, tmux, SSH, floods, copying, dragging, other screens; every result is checked | as `test-wayland`; what is not installed is left out |
+| `make everyday MINUTES=60` | one window in constant use: commands, editors, tmux, SSH, floods, copying, dragging, other screens; every result is checked. `--history=keep` for the script never clears the history | as `test-wayland`; what is not installed is left out |
 | `make fuzz FUZZ_SECONDS=60` | nine targets with AddressSanitizer, see [Security](security.md#testing) | GCC with libasan, python3 |
 
 Tests whose tools are missing say so and do not pass silently. The units need no display.
@@ -98,10 +98,9 @@ do not depend on installed ones.
 `bench-idle`, see [Benchmarks](benchmarks.md).
 
 **Continuous integration** is described in `.github/workflows/ci.yml`. It runs the tests above except for
-`test-resources` and `soak`, no benchmarks, and does not assume AVX2. Its first run on GitHub, for `2a4df70`,
-failed: Docker refuses `clone3`, and then programs start with two ignored signals that the terminal did not
-reset. The corrected steps all pass in a local container of the same image, started with `--shm-size=1g`;
-GitHub has not run them yet.
+`test-resources`, `test-gnome`, `soak` and `everyday`, no benchmarks, and does not assume AVX2. All steps passed on
+GitHub for the first time with `f79677b`. To run them in a local container of the same image, start it with
+`--shm-size=1g`.
 
 ### Checks by hand
 
