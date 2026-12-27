@@ -1,0 +1,155 @@
+ok   memory of its own after the start                         13.46 MiB  (limit 18)
+ok   resident memory after the start                           20.81 MiB  (limit 30)
+ok   threads                                                    1.00      (limit 1)
+ok   open files after the start                                 6.00      (limit 8)
+round 1 after    5 s: 77.3 MiB, 60.6 without frames, 6 files
+round 2 after   10 s: 78.9 MiB, 60.8 without frames, 6 files
+round 3 after   14 s: 72.9 MiB, 60.8 without frames, 6 files
+round 4 after   19 s: 73.8 MiB, 61.2 without frames, 6 files
+round 5 after   24 s: 75.1 MiB, 60.4 without frames, 6 files
+round 6 after   29 s: 73.5 MiB, 60.4 without frames, 6 files
+round 7 after   33 s: 78.6 MiB, 60.4 without frames, 6 files
+round 8 after   38 s: 74.2 MiB, 60.4 without frames, 6 files
+round 9 after   43 s: 76.6 MiB, 61.0 without frames, 6 files
+round 10 after   48 s: 78.5 MiB, 60.4 without frames, 6 files
+round 11 after   53 s: 75.2 MiB, 60.6 without frames, 6 files
+round 12 after   57 s: 73.5 MiB, 60.4 without frames, 6 files
+round 13 after   62 s: 75.8 MiB, 60.8 without frames, 6 files
+round 14 after   67 s: 71.9 MiB, 60.4 without frames, 6 files
+round 15 after   72 s: 78.4 MiB, 60.4 without frames, 6 files
+round 16 after   76 s: 76.1 MiB, 60.4 without frames, 6 files
+round 17 after   81 s: 75.3 MiB, 60.4 without frames, 6 files
+round 18 after   86 s: 77.1 MiB, 60.4 without frames, 6 files
+round 19 after   91 s: 74.9 MiB, 60.4 without frames, 6 files
+round 20 after   96 s: 79.4 MiB, 60.4 without frames, 6 files
+round 21 after  101 s: 76.5 MiB, 60.4 without frames, 6 files
+round 22 after  106 s: 74.1 MiB, 60.4 without frames, 6 files
+round 23 after  110 s: 78.0 MiB, 60.4 without frames, 6 files
+round 24 after  115 s: 77.1 MiB, 60.4 without frames, 6 files
+round 25 after  120 s: 74.0 MiB, 60.4 without frames, 6 files
+round 26 after  125 s: 75.5 MiB, 60.4 without frames, 6 files
+round 27 after  130 s: 77.3 MiB, 60.4 without frames, 6 files
+round 28 after  135 s: 77.8 MiB, 60.4 without frames, 6 files
+round 29 after  139 s: 77.3 MiB, 60.4 without frames, 6 files
+round 30 after  144 s: 79.4 MiB, 60.4 without frames, 6 files
+round 31 after  149 s: 77.2 MiB, 60.4 without frames, 6 files
+round 32 after  154 s: 78.2 MiB, 60.4 without frames, 6 files
+round 33 after  159 s: 74.3 MiB, 60.4 without frames, 6 files
+round 34 after  163 s: 78.9 MiB, 60.4 without frames, 6 files
+round 35 after  168 s: 75.5 MiB, 60.4 without frames, 6 files
+round 36 after  173 s: 78.8 MiB, 60.4 without frames, 6 files
+round 37 after  178 s: 77.3 MiB, 60.4 without frames, 6 files
+round 38 after  183 s: 75.1 MiB, 60.4 without frames, 6 files
+round 39 after  187 s: 77.7 MiB, 60.4 without frames, 6 files
+round 40 after  192 s: 80.9 MiB, 60.6 without frames, 6 files
+round 41 after  197 s: 79.3 MiB, 60.4 without frames, 6 files
+round 42 after  202 s: 78.0 MiB, 60.4 without frames, 6 files
+round 43 after  207 s: 78.0 MiB, 60.4 without frames, 6 files
+round 44 after  211 s: 74.2 MiB, 60.4 without frames, 6 files
+round 45 after  216 s: 74.7 MiB, 60.4 without frames, 6 files
+round 46 after  221 s: 80.0 MiB, 60.4 without frames, 6 files
+round 47 after  226 s: 85.4 MiB, 60.6 without frames, 6 files
+round 48 after  231 s: 79.5 MiB, 60.4 without frames, 6 files
+round 49 after  235 s: 78.2 MiB, 60.4 without frames, 6 files
+round 50 after  240 s: 78.6 MiB, 60.4 without frames, 6 files
+round 51 after  245 s: 78.8 MiB, 60.4 without frames, 6 files
+round 52 after  250 s: 81.2 MiB, 60.4 without frames, 6 files
+round 53 after  255 s: 76.4 MiB, 60.4 without frames, 6 files
+round 54 after  259 s: 77.6 MiB, 60.4 without frames, 6 files
+round 55 after  264 s: 78.4 MiB, 60.6 without frames, 6 files
+round 56 after  269 s: 78.5 MiB, 60.4 without frames, 6 files
+round 57 after  274 s: 77.6 MiB, 60.4 without frames, 6 files
+round 58 after  278 s: 75.0 MiB, 60.4 without frames, 6 files
+round 59 after  283 s: 76.4 MiB, 60.4 without frames, 6 files
+round 60 after  288 s: 77.3 MiB, 60.4 without frames, 6 files
+round 61 after  293 s: 81.6 MiB, 60.4 without frames, 6 files
+round 62 after  298 s: 80.2 MiB, 60.4 without frames, 6 files
+round 63 after  302 s: 78.4 MiB, 60.4 without frames, 6 files
+round 64 after  307 s: 75.2 MiB, 60.4 without frames, 6 files
+round 65 after  312 s: 74.9 MiB, 60.4 without frames, 6 files
+round 66 after  317 s: 78.7 MiB, 60.4 without frames, 6 files
+round 67 after  322 s: 75.4 MiB, 60.4 without frames, 6 files
+round 68 after  326 s: 82.4 MiB, 60.4 without frames, 6 files
+round 69 after  331 s: 75.3 MiB, 60.4 without frames, 6 files
+round 70 after  336 s: 85.4 MiB, 60.4 without frames, 6 files
+round 71 after  341 s: 80.1 MiB, 60.4 without frames, 6 files
+round 72 after  346 s: 82.4 MiB, 60.4 without frames, 6 files
+round 73 after  350 s: 79.1 MiB, 60.4 without frames, 6 files
+round 74 after  355 s: 75.8 MiB, 60.4 without frames, 6 files
+round 75 after  360 s: 78.1 MiB, 60.4 without frames, 6 files
+round 76 after  365 s: 76.7 MiB, 60.4 without frames, 6 files
+round 77 after  370 s: 77.8 MiB, 60.4 without frames, 6 files
+round 78 after  374 s: 76.8 MiB, 60.4 without frames, 6 files
+round 79 after  379 s: 76.8 MiB, 60.4 without frames, 6 files
+round 80 after  384 s: 77.1 MiB, 60.4 without frames, 6 files
+round 81 after  389 s: 78.4 MiB, 60.4 without frames, 6 files
+round 82 after  394 s: 78.3 MiB, 60.4 without frames, 6 files
+round 83 after  398 s: 78.1 MiB, 60.4 without frames, 6 files
+round 84 after  403 s: 85.5 MiB, 60.4 without frames, 6 files
+round 85 after  408 s: 78.2 MiB, 60.4 without frames, 6 files
+round 86 after  413 s: 74.8 MiB, 60.4 without frames, 6 files
+round 87 after  418 s: 81.8 MiB, 60.4 without frames, 6 files
+round 88 after  422 s: 78.0 MiB, 60.4 without frames, 6 files
+round 89 after  427 s: 77.9 MiB, 60.4 without frames, 6 files
+round 90 after  432 s: 77.7 MiB, 60.4 without frames, 6 files
+round 91 after  437 s: 75.4 MiB, 60.4 without frames, 6 files
+round 92 after  441 s: 80.0 MiB, 60.4 without frames, 6 files
+round 93 after  446 s: 87.8 MiB, 60.4 without frames, 6 files
+round 94 after  451 s: 78.1 MiB, 60.4 without frames, 6 files
+round 95 after  456 s: 76.5 MiB, 60.4 without frames, 6 files
+round 96 after  461 s: 77.9 MiB, 60.4 without frames, 6 files
+round 97 after  465 s: 78.6 MiB, 60.4 without frames, 6 files
+round 98 after  470 s: 78.2 MiB, 60.4 without frames, 6 files
+round 99 after  475 s: 77.9 MiB, 60.4 without frames, 6 files
+round 100 after  480 s: 79.5 MiB, 60.4 without frames, 6 files
+round 101 after  485 s: 80.8 MiB, 60.4 without frames, 6 files
+round 102 after  489 s: 76.4 MiB, 60.4 without frames, 6 files
+round 103 after  494 s: 81.3 MiB, 60.4 without frames, 6 files
+round 104 after  499 s: 75.3 MiB, 60.4 without frames, 6 files
+round 105 after  504 s: 80.5 MiB, 60.6 without frames, 6 files
+round 106 after  509 s: 77.9 MiB, 60.4 without frames, 6 files
+round 107 after  513 s: 79.6 MiB, 60.4 without frames, 6 files
+round 108 after  518 s: 78.0 MiB, 60.4 without frames, 6 files
+round 109 after  523 s: 80.1 MiB, 60.4 without frames, 6 files
+round 110 after  528 s: 77.7 MiB, 60.4 without frames, 6 files
+round 111 after  533 s: 79.8 MiB, 60.4 without frames, 6 files
+round 112 after  537 s: 78.8 MiB, 60.4 without frames, 6 files
+round 113 after  542 s: 81.6 MiB, 60.4 without frames, 6 files
+round 114 after  547 s: 76.3 MiB, 60.4 without frames, 6 files
+round 115 after  552 s: 79.0 MiB, 60.4 without frames, 6 files
+round 116 after  557 s: 80.4 MiB, 60.4 without frames, 6 files
+round 117 after  561 s: 77.4 MiB, 60.4 without frames, 6 files
+round 118 after  566 s: 80.6 MiB, 60.4 without frames, 6 files
+round 119 after  571 s: 77.8 MiB, 60.4 without frames, 6 files
+round 120 after  576 s: 86.6 MiB, 60.4 without frames, 6 files
+round 121 after  581 s: 81.2 MiB, 60.4 without frames, 6 files
+round 122 after  585 s: 80.0 MiB, 60.4 without frames, 6 files
+round 123 after  590 s: 77.4 MiB, 60.4 without frames, 6 files
+round 124 after  595 s: 79.7 MiB, 60.4 without frames, 6 files
+round 125 after  600 s: 80.0 MiB, 60.4 without frames, 6 files
+round 126 after  605 s: 79.1 MiB, 60.4 without frames, 6 files
+ok   pictures that differ from the first one                    0.00      (limit 0)
+ok   children that nobody has waited for                        0.00      (limit 0)
+ok   memory of its own after lines, at most                    75.17 MiB  (limit 100)
+ok   memory of its own after characters, at most               75.17 MiB  (limit 100)
+ok   memory of its own after sequences, at most                75.17 MiB  (limit 100)
+ok   memory of its own after alternate, at most                75.17 MiB  (limit 100)
+ok   memory of its own after noise, at most                    75.17 MiB  (limit 100)
+ok   memory of its own after zoom, at most                    107.23 MiB  (limit 140)
+ok   memory of its own after paste, at most                   107.23 MiB  (limit 140)
+ok   memory of its own after resizes, at most                  87.82 MiB  (limit 100)
+ok     growth after lines since the second round                0.00 MiB  (limit 4)
+ok     growth after characters since the second round           0.00 MiB  (limit 4)
+ok     growth after sequences since the second round            0.00 MiB  (limit 4)
+ok     growth after alternate since the second round            0.00 MiB  (limit 4)
+ok     growth after noise since the second round                0.00 MiB  (limit 4)
+ok     growth after zoom since the second round                 0.00 MiB  (limit 4)
+ok     growth after paste since the second round                0.00 MiB  (limit 4)
+ok     growth after resizes since the second round              0.00 MiB  (limit 4)
+ok   most resident memory ever                                159.71 MiB  (limit 210)
+ok   memory moved to swap                                       0.00 MiB  (limit 0)
+ok   open files at the end                                      6.00      (limit 6)
+ok   threads at the end                                         1.00      (limit 1)
+ok   CPU time in 4 s without anything to do                     0.00 ms   (limit 1)
+ok   wakeups in this time                                       0.00      (limit 2)
+ok   exit status                                                0.00      (limit 0)

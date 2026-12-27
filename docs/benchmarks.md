@@ -8,6 +8,7 @@
 | Are frames shown in time? | [Frame pacing](#frame-pacing) | `make bench-pacing` |
 | What does a window cost that does nothing? | [Idle windows](#idle-windows) | `make bench-idle` |
 | How long does it take to draw a frame? | [Drawing](#drawing) | `make bench-render` |
+| Does it need more and more? | [Long runs](#long-runs) | `make soak` |
 | Is the assembly worth it? | [Rectangle kernels](#rectangle-kernels) | `make bench` |
 
 These are different things, and one number cannot stand for another: a terminal that takes in output quickly
@@ -294,6 +295,24 @@ the shell in it.
 
 A window that does not change does nothing at all: it waits without a timeout. A cursor blinks for ten seconds
 after the last key or output and then stands still, so all of its wake-ups are in the beginning.
+
+## Long runs
+
+`make soak MINUTES=10` repeats a round of 5 s: 10 MB of colored lines, more different characters, clusters and
+links than the caches keep, endless strings, 2000 changes of the screen, a million random pieces of control sequences,
+38 changes of the font size, a paste of 1 MB, 60 changes of the window size and ten more windows. After
+each round it takes a picture of the same screen.
+
+| 126 rounds in 10 minutes | After round 2 | After round 126 |
+|---|--:|--:|
+| Memory without the frames | 60.8 MiB | 60.4 MiB |
+| Private memory, with two or three frames of 8.8 MiB | 78.9 MiB | 79.1 MiB |
+| Open files, threads | 6, 1 | 6, 1 |
+
+All pictures were the same, all 1260 windows ended with status 0, and afterwards the terminal used no CPU time.
+The most resident memory was 160 MiB, with the largest font and a full history. The first run of this test
+failed. It showed that the scroll bar could be in the wrong place after a change of the width, and that clusters
+were cut although there was room for them again; both are corrected. Runs of several hours have **not** been made.
 
 ## Drawing
 
