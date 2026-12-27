@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -62,7 +63,7 @@ APPLICATIONS = {
     "vim": ("vim -u NONE sample.txt", EDITING),
     "nvim": ("nvim -u NONE sample.txt", EDITING),
     "zsh": ("zsh -f", [["echo hello", "Enter"], ["ls /etc | head", "Enter"], ["C-r", "hel"], ["C-c", "autoload -U compinit; compinit -D; zstyle ':completion:*' menu select", "Enter"],
-                         ["ls /etc/s", "Tab", "Tab"], ["Down", "Right"], ["C-c", "print -P '%F{red}größe%f 世界'", "Enter"]]),
+                         ["ls /etc/s", "Tab", "Tab"], ["Down", "Right"], ["C-c", "print -P '%F{red}größe%f 世界'", "Enter"]], 1),
     "fish": ("fish --no-config", [["echo hello", "Enter"], ["ls /etc | head", "Enter"], ["ls /etc/s", "Tab"], ["Tab", "Down"], ["Escape", "C-u", "echo 'größe 世界'", "Enter"], ["ec"]]),
     # These stand still, or the numbers would change all the time.
     "htop": ("htop --delay=100", [["F2"], ["Down", "Down", "Right"], ["Escape", "F1"]]),
@@ -71,6 +72,7 @@ APPLICATIONS = {
     "tmux": ("tmux -L inner -f /dev/null new-session 'bash --norc --noprofile'", [["C-b", "%"], ["echo right", "Enter"], ["C-b", '"', "seq 40", "Enter"], ["C-b", "Left"]]),
     "git log": ("git -C repository log --graph --stat -p --color=always", [[], ["Space"], ["G"]]),
     "git add -p": ("git -C repository add -p", [["?"], ["y"]]),
+    "tabs": ("printf 'a\\tb\\n世界\\tc\\n1234567\\t|\\n'; read _", [[]]),
     "whiptail": ("whiptail --title Menü --menu Choose 20 60 10 1 one 2 two 3 dröi", [[], ["Down", "Down"]]),
     "gdb": ("gdb -q -nx -tui -ex 'layout asm' /bin/true", [["help", "Enter"], ["C-l"]]),
     "agent, synthetic": ("python3 -I agent.py; read _", [[]]),
@@ -96,11 +98,21 @@ def prepare(home):
 LINES = str.maketrans("`afgjklmnopqrstuvwxyz{|}~", "◆▒°±┘┐┌└┼⎺⎻─⎼⎽├┤┴┬│≤≥π≠£·")
 
 
+def without_tabs(line):
+    """tmux remembers that cells were skipped with a tab, and prints it instead of spaces."""
+    result, column = "", 0
+    for character in line:
+        width = 8 - column % 8 if character == "\t" else 0 if unicodedata.combining(character) else 2 if unicodedata.east_asian_width(character) in "WF" else 1
+        result += " " * width if character == "\t" else character
+        column += width
+    return result
+
+
 def screen_of(captured):
     """The rows of `capture-pane -e`, which marks what was drawn with the line drawing characters."""
     text = re.sub(r"\x1b\[[0-9;:]*m|\x1b\]8;[^\x1b]*\x1b\\", "", captured)
     text = re.sub(r"\x0e([^\x0f]*)\x0f?", lambda match: match[1].translate(LINES), text)
-    return [line.rstrip() for line in text.split("\n")[:ROWS]]
+    return [without_tabs(line).rstrip() for line in text.split("\n")[:ROWS]]
 
 
 def check(dump, name, home):
