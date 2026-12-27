@@ -248,7 +248,7 @@ def pacing(options):
                 print(f"{name:11} {size[0]:>4}x{size[1]:<4} {refresh or round(1000 / period):>4}  {d['median']:7.3f} {d['p95']:7.3f} {d['p99']:7.3f} {d['max']:7.3f}  {late:>7} "
                       f"{b['median']:8.3f} {b['p95']:7.3f} {b['p99']:7.3f} {b['max']:7.3f} {missed:>3}/{len(frames):<4} {gone:>4} {cpu * 100:5.1f} {memory['rss'] / 1024:5.0f} {misses:>6}", flush=True)
                 results.append({"workload": name, "refresh": refresh, "size": size, "period_ms": period, "missed": missed, "discarded": gone, "over_budget": late, "cpu": cpu,
-                                "memory": memory, "cache_hits": hits, "cache_misses": misses, "draw": d, "between": b, "draw_ms": draw, "between_ms": between, "reports": reports})
+                                "memory": memory, "cache_hits": hits, "cache_misses": misses, "draw": d, "between": b if between else None, "draw_ms": draw, "between_ms": between, "reports": reports})
     return results
 
 

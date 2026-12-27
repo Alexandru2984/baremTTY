@@ -1,0 +1,42 @@
+== round 1 0.2.0
+                     MB/s       best
+plain                1155       1187
+colored               494        500
+unicode               362        365
+screen                758        762
+short_lines           220        223
+== round 1 0.3.0
+                     MB/s       best
+plain                1093       1148
+colored               487        493
+unicode               401        407
+screen                698        701
+short_lines           217        218
+== round 2 0.2.0
+                     MB/s       best
+plain                1068       1112
+colored               501        507
+unicode               365        368
+screen                767        770
+short_lines           216        216
+== round 2 0.3.0
+                     MB/s       best
+plain                1123       1173
+colored               492        498
+unicode               397        408
+screen                688        694
+short_lines           218        220
+== round 3 0.2.0
+                     MB/s       best
+plain                1114       1172
+colored               454        505
+unicode               357        363
+screen                762        769
+short_lines           214        217
+== round 3 0.3.0
+                     MB/s       best
+plain                1105       1156
+colored               474        488
+unicode               394        398
+screen                689        696
+short_lines           215        215

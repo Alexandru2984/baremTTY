@@ -1,8 +1,23 @@
 # Benchmarks
 
-1. [Terminals compared](#terminals-compared): how fast baremTTY and others take in output
-2. [Interpretation of output](#interpretation-of-output): the same without a window
-3. [Rectangle kernels](#rectangle-kernels): assembly against C3
+| Question | Section | Command |
+|---|---|---|
+| How fast is output taken in, compared with other terminals? | [Terminals compared](#terminals-compared) | `benchmarks/terminals/compare.py` |
+| How fast is the interpretation alone? | [Interpretation of output](#interpretation-of-output) | `make bench-parser` |
+| How long does a key take to appear? | [Input latency](#input-latency) | `make bench-latency` |
+| Are frames shown in time? | [Frame pacing](#frame-pacing) | `make bench-pacing` |
+| What does a window cost that does nothing? | [Idle windows](#idle-windows) | `make bench-idle` |
+| How long does it take to draw a frame? | [Drawing](#drawing) | `make bench-render` |
+| Is the assembly worth it? | [Rectangle kernels](#rectangle-kernels) | `make bench` |
+
+These are different things, and one number cannot stand for another: a terminal that takes in output quickly
+may still react slowly to a key.
+
+**What was not measured:** the way from the key on the keyboard to the light of the screen. Everything here
+ends at the compositor. Unless it says otherwise, that compositor is sway *without a screen*, whose
+"presentation" is a timer. So these results show what the terminal needs, and whether it keeps up with a
+rate; they do not prove that a real screen with 165 or 240 Hz shows every frame. For that there is a
+[mode for your own screen](#on-your-own-screen).
 
 All were measured on 2026-12-26 on this machine:
 
@@ -12,16 +27,417 @@ All were measured on 2026-12-26 on this machine:
 | Memory | 30 GiB usable |
 | System | Ubuntu 26.04, Linux 7.0.0-48, mains power, `amd-pstate-epp` driver, governor `powersave` |
 | Transparent huge pages | `madvise`, so the buffers use 4 KiB pages |
+| Compositor | sway 1.11, headless, compositing on the GPU |
 | Compiler | c3c 0.8.7 (LLVM 23.1.6), `-O3`, baseline x86-64 |
 | Assembler | NASM 3.01 |
 
-A desktop session was running and the load average was between 0.5 and 1. The frequency was not
-fixed.
+A desktop session was running and the load average was between 0.5 and 1. The frequency was not fixed, and
+sleeping cores need time to wake up. That shows most where little happens, as with single keys.
+
+The raw results are in `benchmarks/results/0.3.0`, with every single value. They are those of commit `329b416`; later
+ones changed nothing that is measured here.
 
 ## Terminals compared
 
-MB/s (10^6 bytes per second), median of 5 repetitions with 10 MB each. The percentage is the
-largest deviation of a repetition from the median.
+MB/s (10^6 bytes per second). Median of 15 runs with 10 MB each, and the range of the middle half of them.
+
+| | plain | colored | unicode | screen | short_lines |
+|---|--:|--:|--:|--:|--:|
+| baremTTY 0.3.0 | 501 (388–555) | 346 (327–347) | 288 (275–295) | 441 (428–443) | 190 (186–195) |
+| baremTTY 0.2.0 | 543 (511–560) | 344 (330–355) | 274 (264–279) | 431 (420–441) | 189 (186–198) |
+| Ghostty 1.4.0 | 634 (598–643) | 118 (117–118) | 237 (232–243) | 115 (113–117) | 44 (43–44) |
+| foot 1.25.0 | 277 (259–281) | 275 (268–283) | 108 (106–110) | 345 (332–353) | 33 (33–34) |
+| Alacritty 0.16.1 | 139 (126–141) | 166 (163–167) | 139 (135–140) | 233 (228–241) | 157 (155–163) |
+| kitty 0.45.0 | 102 (102–103) | 52 (51–52) | 103 (103–103) | 96 (93–98) | 8 (8–8) |
+| Ptyxis 50.1, VTE 0.84.0 | 166 (133–172) | 94 (93–96) | 61 (57–62) | 122 (120–126) | 47 (46–49) |
+
+- **Ghostty is the fastest with plain text.**
+- baremTTY has the highest medians in the other four. With Unicode text the distance to Ghostty is small.
+- Compared with 0.2.0, plain text is 8 % slower by the median, with overlapping ranges; the others are within
+  5 %. The release build checks array bounds now, and characters are combined into clusters.
+
+| | First answer, median (p95) | CPU time | Memory at the start | after all output | Peak RSS | Threads |
+|---|--:|--:|--:|--:|--:|--:|
+| baremTTY 0.3.0 | 15 (17) ms | 0.67 s | 7 (18) MiB | 42 (55) MiB | 55 MiB | 1 |
+| baremTTY 0.2.0 | 16 (17) ms | 0.69 s | 7 (18) MiB | 42 (54) MiB | 54 MiB | 1 |
+| Ghostty | 231 (235) ms | 3.54 s | 107 (187) MiB | 167 (249) MiB | 269 MiB | 40 |
+| foot | 18 (19) ms | 3.58 s | 11 (24) MiB | 55 (70) MiB | 70 MiB | 33 |
+| Alacritty | 94 (119) ms | 1.41 s | 63 (122) MiB | 118 (178) MiB | 189 MiB | 4 |
+| kitty | 322 (339) ms | 7.22 s | 83 (146) MiB | 156 (220) MiB | 227 MiB | 2 |
+| Ptyxis | 336 (358) ms | 2.56 s | 111 (201) MiB | 141 (235) MiB | 255 MiB | 15 |
+
+Memory is the proportional set size (PSS), with the resident set size (RSS) in parentheses. Ghostty, Alacritty,
+kitty and Ptyxis draw on the GPU: they load its drivers, which explains much of their memory and start, and
+part of their work is not in the CPU time. baremTTY and foot draw on the CPU.
+
+### Method
+
+`benchmarks/terminals/compare.py` starts each terminal in a sway of its own with a window of 1920x1200 pixels.
+Inside, `measure.py` writes a file to the terminal, followed by a request for the cursor position. The time
+ends when the answer arrives, that is when the terminal has interpreted everything before it. It does not
+say when the last frame was drawn.
+
+| Data | Content |
+|---|---|
+| plain | lines of 1 to 20 words, numbers and paths |
+| colored | words, each with a style and one of 256 colors |
+| unicode | lines of 60 Latin, Cyrillic, Greek, Chinese, Japanese, Korean and box characters |
+| screen | cursor movements, 24-bit colors and words, as from a full-screen program |
+| short_lines | `y` and a line end |
+
+- **Order:** five rounds. In each, all terminals run once in random order, with three measured runs of each
+  kind of data after one that is not counted. So a slower phase of the machine hits all of them.
+- **Settings:** the defaults with two exceptions. The font is DejaVu Sans Mono with 15 pixels, only Ptyxis uses
+  the one it chooses itself. foot and kitty were set to the 10 000 lines of history that baremTTY has, the
+  others keep what is their default. No setting of baremTTY was changed.
+- **Builds:** Alacritty, foot, kitty and Ptyxis are the packages of Ubuntu. Ghostty is a package from a PPA and
+  reports the build mode `.fast`.
+- **First answer:** from the creation of the process to the first answer of the terminal, median and 95th percentile
+  of 20 starts. That includes the start of Python, about 10 ms, for all alike.
+- **CPU time** is that of the terminal and its helpers for a whole round, without the compositor and the GPU.
+- **Memory** is the median over the rounds, without the program inside the terminal. The history of 10 000
+  lines is full afterwards.
+- No run failed. 17 of 525 runs were outliers, more than 1.5 times the middle half away from it. They are
+  included.
+
+```sh
+benchmarks/terminals/compare.py --rounds=5 --repetitions=3 --megabytes=10 --json=results.json \
+    "build/release/baremtty -e" "foot" "alacritty -e"
+benchmarks/terminals/compare.py --startups=20 "build/release/baremtty -e" "foot"
+```
+
+### Limits
+
+- What was drawn in between is not checked. Terminals skip frames under load, and they should.
+- No ordinary program writes hundreds of megabytes per second. Differences at this level matter for
+  accidental floods of output, not for daily work.
+- The terminals do not do the same: they differ in the size of the history, in the handling of clusters and in
+  features such as images and ligatures.
+- The windows have the same size in pixels, but title bars and cell sizes lead to slightly different numbers
+  of rows and columns.
+- One machine, and a compositor without a screen instead of that of a desktop.
+
+## Interpretation of output
+
+`make bench-parser` feeds the same kinds of data, 20 MB each, to the terminal core alone: no
+pseudoterminal, no window, 210x65 cells, 10 000 lines of history, 64 KiB at a time. The program prints the
+median of 9 repetitions after one that is not counted; these are the medians of three such runs, taking turns
+between the two versions, in MB/s.
+
+| | 0.2.0 | 0.3.0 | |
+|---|--:|--:|--:|
+| plain | 1114 | 1105 | −1 % |
+| colored | 494 | 487 | −1 % |
+| unicode | 362 | 397 | +10 % |
+| screen | 762 | 689 | −10 % |
+| short_lines | 216 | 217 | 0 % |
+
+Both were built with the same compiler and flags, except that 0.3.0 checks array bounds and contracts, which
+0.2.0 did not do in its release build. These checks cost 5 to 10 % with data full of control sequences. They
+stay, because a mistake in the parser should end the program and not corrupt its memory. In a whole
+terminal the difference disappears behind the work of the kernel and the pseudoterminal, see the table above.
+
+Unicode text is faster although characters are now combined into clusters: the properties of a character
+come from one table without branches, and pairs of characters that can never join are recognized first.
+
+## Input latency
+
+`make bench-latency` types with a virtual keyboard and follows every key through the terminal. The log of the
+frames (`--frame-log=FILE`) has the times:
+
+| Stage | From | To |
+|---|---|---|
+| delivery | the test sends the key to the compositor | the terminal receives it |
+| encode, write | | the bytes are in the pseudoterminal |
+| program | | the terminal has read the answer. This is the time of the kernel and of the program, not of the terminal |
+| interpret | | the screen contains the character |
+| wait | | the compositor is ready for a frame, drawing starts |
+| draw | | the pixels are in the buffer |
+| commit | | the compositor has been told |
+| present | | the time that the compositor reports for the frame (`wp_presentation`) |
+
+"Terminal" is the sum of the stages that are its own: all but delivery, program and present. 1920x1200
+pixels, 100 keys at each rate, echoed by the line discipline of the kernel; the last two rows have 150.
+Milliseconds.
+
+| | Terminal, median | p95 | p99 | max | Sent to presented, median | p95 | p99 | max |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| 60 Hz | 0.03 | 0.14 | 0.23 | 0.29 | 0.31 | 0.91 | 1.11 | 1.21 |
+| 120 Hz | 0.03 | 0.09 | 0.14 | 0.15 | 0.28 | 0.48 | 0.55 | 1.51 |
+| 144 Hz | 0.08 | 0.18 | 0.21 | 0.26 | 0.86 | 1.16 | 1.92 | 2.59 |
+| 165 Hz | 0.08 | 0.16 | 0.20 | 0.26 | 0.90 | 3.49 | 5.38 | 6.31 |
+| 240 Hz | 0.03 | 0.07 | 0.08 | 0.13 | 0.41 | 1.09 | 5.41 | 6.12 |
+| 165 Hz, echoed by `cat` | 0.06 | 0.17 | 0.19 | 0.27 | 0.74 | 1.17 | 1.27 | 1.71 |
+| 165 Hz, while a program writes a line per ms | 2.42 | 5.69 | 6.01 | 6.02 | 9.03 | 11.91 | 12.02 | 12.32 |
+
+The stages at 165 Hz, echoed by the kernel:
+
+| | delivery | encode, write | program | interpret | wait | draw | commit | present |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| median | 0.298 | 0.020 | 0.056 | 0.009 | 0.001 | 0.027 | 0.025 | 0.414 |
+| p95 | 0.339 | 0.022 | 0.099 | 0.014 | 0.002 | 0.101 | 0.037 | 2.987 |
+| max | 0.417 | 0.026 | 0.190 | 0.033 | 0.006 | 0.200 | 0.046 | 5.868 |
+
+- Alone the terminal needs less than 0.1 ms for a key by the median, whatever the rate, and never needed more
+  than 0.3 ms. The medians differ mostly because a processor core that slept for a while is slow at first.
+- "Sent to presented" is so short because sway shows a frame at once after a pause. A real screen adds up to
+  one refresh.
+- **Under load** a frame is usually on its way already. The next one has to wait for the compositor, and is
+  shown one refresh later: 1.5 refreshes on average. This waiting is what "terminal" contains there; the work
+  itself remains at 0.2 ms.
+- Under load some keys take up to 5 ms before the terminal receives them. That is sway, which composites the
+  busy window on the GPU in the meantime: with `--software` no key took longer than 0.3 ms.
+
+0.2.0 has no log of its frames, so there is nothing to compare with.
+
+## Frame pacing
+
+`make bench-pacing` runs a program for a few seconds that changes the screen all the time, and looks at every
+frame. A frame is *missed* if the time between two presentations is more than 1.5 refreshes although there was
+something to draw. The budget is the time between two refreshes.
+
+**The timer of a sway without a screen only knows whole milliseconds.** It ticks every 16 ms for 60 Hz, 8 ms for
+120 Hz, 6 ms for both 144 and 165 Hz, and 4 ms for 240 Hz. The tables name the rate that was asked for and the
+period that resulted; judged is by the period.
+
+| Workload | What happens |
+|---|---|
+| scroll | lines, faster than they can be shown |
+| fullscreen | every cell changes its character and color |
+| cursor | the cursor jumps |
+| partial | a few rows change |
+| colored, unicode | scrolling text with many colors, or many scripts |
+| typing | keys are typed while a program writes |
+| resize | the window changes its size every 4 ms |
+
+**Every rate**, 1920x1200 pixels, 2.5 s each. In each cell: median and maximum of the time to draw a frame in ms, then how many refreshes were missed.
+
+| | 60 Hz (16 ms) | 120 Hz (8 ms) | 144 Hz (6 ms) | 165 Hz (6 ms) | 240 Hz (4 ms) |
+|---|--:|--:|--:|--:|--:|
+| scroll | 0.23, 0.6; 0 of 155 | 0.21, 1.2; 0 of 311 | 0.21, 1.0; 0 of 414 | 0.21, 1.1; 0 of 415 | 0.21, 1.1; 0 of 621 |
+| fullscreen | 0.54, 1.6; 0 of 155 | 0.52, 1.2; 0 of 311 | 0.52, 1.7; 0 of 414 | 0.52, 1.4; 0 of 415 | 0.43, 2.2; 0 of 621 |
+| cursor | 0.01, 0.0; 0 of 155 | 0.01, 0.0; 0 of 311 | 0.01, 0.0; 0 of 415 | 0.01, 0.0; 0 of 414 | 0.01, 0.0; 0 of 621 |
+| partial | 0.01, 0.1; 0 of 155 | 0.01, 0.0; 0 of 310 | 0.01, 0.0; 0 of 414 | 0.01, 0.1; 0 of 415 | 0.01, 0.1; 0 of 621 |
+| colored | 0.31, 0.8; 0 of 156 | 0.27, 0.8; 0 of 311 | 0.27, 0.8; 0 of 415 | 0.26, 0.8; 0 of 414 | 0.26, 0.9; 0 of 622 |
+| unicode | 0.54, 1.2; 0 of 155 | 0.52, 1.6; 0 of 310 | 0.52, 1.4; 0 of 414 | 0.52, 1.6; 0 of 414 | 0.46, 2.0; 0 of 622 |
+| resize | 0.59, 3.3; 617 of 712 discarded | 0.44, 3.1; 619 of 848 discarded | 0.50, 3.3; 613 of 852 discarded | 0.50, 3.2; 612 of 885 discarded | 0.45, 3.1; 614 of 980 discarded |
+| typing | 0.24, 1.3; 0 of 155 | 0.22, 0.6; 0 of 311 | 0.21, 1.0; 0 of 415 | 0.21, 1.2; 0 of 415 | 0.21, 0.6; 0 of 622 |
+
+**At 165 Hz in detail:**
+
+|  | Draw, median | p95 | max | Over budget | Refreshes missed | CPU | RSS |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| scroll | 0.21 | 0.60 | 1.14 | 0 | 0 of 415 | 5 % | 26 MiB |
+| fullscreen | 0.52 | 0.70 | 1.38 | 0 | 0 of 415 | 12 % | 19 MiB |
+| cursor | 0.01 | 0.01 | 0.03 | 0 | 0 of 414 | 1 % | 18 MiB |
+| partial | 0.01 | 0.03 | 0.10 | 0 | 0 of 415 | 1 % | 19 MiB |
+| colored | 0.26 | 0.39 | 0.77 | 0 | 0 of 414 | 6 % | 26 MiB |
+| unicode | 0.52 | 1.03 | 1.58 | 0 | 0 of 414 | 10 % | 31 MiB |
+| resize | 0.50 | 1.52 | 3.19 | 0 | 612 of 885 discarded | 26 % | 24 MiB |
+| typing | 0.21 | 0.47 | 1.19 | 0 | 0 of 415 | 5 % | 27 MiB |
+
+- Apart from `resize`, no frame of any rate and size took longer than its budget, and no refresh was missed (27985 frames).
+- `resize` asks for a new size up to 250 times per second. The compositor discards the frames whose size is
+  outdated when they arrive, in large windows nearly all of them, until the size stays the same. With
+  3840x2160 pixels 10 frames were over the budget too, because every size needs a new picture of
+  everything and often new memory.
+
+**Other sizes** at 165 Hz, in the same form:
+
+| | 1280x720 | 1920x1080 | 2560x1440 | 2560x1600 | 3840x2160 |
+|---|--:|--:|--:|--:|--:|
+| scroll | 0.11, 0.5; 0 of 415 | 0.19, 0.9; 0 of 415 | 0.32, 1.6; 0 of 415 | 0.36, 1.5; 0 of 414 | 0.83, 1.6; 0 of 414 |
+| fullscreen | 0.21, 0.7; 0 of 414 | 0.47, 1.2; 0 of 414 | 0.71, 2.7; 0 of 414 | 0.80, 2.6; 0 of 414 | 1.87, 3.9; 0 of 412 |
+| cursor | 0.00, 0.0; 0 of 415 | 0.01, 0.0; 0 of 414 | 0.01, 0.0; 0 of 415 | 0.01, 0.0; 0 of 414 | 0.01, 0.0; 0 of 414 |
+| partial | 0.01, 0.1; 0 of 414 | 0.01, 0.1; 0 of 414 | 0.02, 0.1; 0 of 415 | 0.02, 0.1; 0 of 415 | 0.02, 0.1; 0 of 414 |
+| colored | 0.13, 0.4; 0 of 414 | 0.24, 0.8; 0 of 415 | 0.42, 1.1; 0 of 415 | 0.50, 1.3; 0 of 414 | 1.23, 2.4; 0 of 415 |
+| unicode | 0.29, 0.9; 0 of 414 | 0.47, 1.4; 0 of 415 | 0.69, 2.0; 0 of 414 | 0.75, 1.8; 0 of 414 | 1.27, 2.5; 0 of 415 |
+| resize | 0.31, 1.6; 624 of 963 discarded | 0.49, 2.9; 618 of 899 discarded | 1.18, 4.5; 579 of 593 discarded | 0.90, 4.5; 592 of 593 discarded | 1.54, 7.1; 448 of 449 discarded |
+| typing | 0.10, 0.6; 0 of 415 | 0.19, 1.2; 0 of 414 | 0.31, 1.7; 0 of 414 | 0.34, 2.0; 0 of 413 | 0.83, 2.7; 0 of 415 |
+
+**Compared with 0.2.0.** Its frames can only be counted and the time to draw them is known. Two runs each, taking
+turns, at 165 Hz with 1920x1200 pixels, 2 s per workload; median and 95th percentile in ms:
+
+| | 0.2.0 | CPU | 0.3.0 | CPU |
+|---|--:|--:|--:|--:|
+| scroll | 0.52 (0.90), 0.51 (0.79) | 11, 10 % | 0.21 (0.30), 0.21 (0.28) | 5, 5 % |
+| fullscreen | 1.53 (2.06), 1.53 (1.97) | 28, 28 % | 0.52 (0.81), 0.52 (0.80) | 12, 12 % |
+| cursor | 0.00 (0.01), 0.01 (0.01) | 1, 1 % | 0.01 (0.01), 0.01 (0.01) | 1, 1 % |
+| partial | 0.02 (0.04), 0.02 (0.04) | 1, 1 % | 0.01 (0.03), 0.01 (0.03) | 1, 1 % |
+| colored | 0.69 (1.27), 0.68 (1.12) | 14, 13 % | 0.26 (0.58), 0.27 (0.42) | 6, 6 % |
+| unicode | 0.98 (1.63), 0.91 (1.41) | 19, 17 % | 0.52 (0.99), 0.52 (0.68) | 11, 10 % |
+| resize | 0.83 (1.92), 0.46 (1.49) | 30, 28 % | 0.40 (1.32), 0.64 (1.81) | 24, 27 % |
+| typing | 0.52 (0.82), 0.52 (1.46) | 10, 14 % | 0.21 (0.88), 0.21 (0.64) | 7, 6 % |
+
+### On your own screen
+
+```sh
+make release
+make bench-pacing FRAMES=--live
+make bench-latency FRAMES=--live      # type into the window, then close it
+```
+
+opens windows of baremTTY in the running session and reports the times of its compositor. The results depend on
+the screen and on what else is running. Nobody has done this for 0.3.0 yet.
+
+## Idle windows
+
+`make bench-idle FRAMES="--seconds=60"`, at 165 Hz. CPU time and wake-ups come from the kernel, for the terminal and
+the shell in it.
+
+| | CPU time | Wake-ups | RSS | PSS | Threads | Open files |
+|---|--:|--:|--:|--:|--:|--:|
+| with the focus | 0.0 ms | 0 | 18.8 MiB | 6.8 MiB | 1 | 6 |
+| with the focus and a blinking cursor | 2.6 ms | 28 | 18.8 MiB | 6.7 MiB | 1 | 6 |
+| without the focus | 0.0 ms | 0 | 18.8 MiB | 6.8 MiB | 1 | 6 |
+| on a hidden workspace | 0.0 ms | 0 | 18.7 MiB | 6.8 MiB | 1 | 6 |
+
+A window that does not change does nothing at all: it waits without a timeout. A cursor blinks for ten seconds
+after the last key or output and then stands still, so all of its wake-ups are in the beginning.
+
+## Drawing
+
+`make bench-render` draws whole screens into memory, without a compositor. Median in milliseconds per frame,
+pinned to one core. C3 is the reference and never chosen by itself.
+
+| | C3, 1920x1200 | SSE2, 1920x1200 | AVX2, 1920x1200 | C3, 3840x2160 scale 2 | SSE2, 3840x2160 scale 2 | AVX2, 3840x2160 scale 2 |
+|---|--:|--:|--:|--:|--:|--:|
+| empty | 0.29 | 0.08 | 0.07 | 0.90 | 0.59 | 0.53 |
+| half full, one color | 1.19 | 0.28 | 0.24 | 4.18 | 1.12 | 0.89 |
+| full, one color | 2.46 | 0.55 | 0.45 | 8.38 | 1.79 | 1.32 |
+| full, many colors | 2.46 | 0.55 | 0.45 | 9.06 | 2.32 | 1.67 |
+| full, many scripts | 3.56 | 1.27 | 1.12 | 11.72 | 4.35 | 3.71 |
+
+Ordinary frames are cheaper, because only rows that changed are drawn.
+
+The kernels for text (`blend_mask`) were written after a profile showed 77 % of all instructions and 94 % of all
+mispredicted branches of a frame in the C3 loop that blends a glyph. A version without branches that the
+compiler vectorizes was slower than that loop. AVX-512 was not tried: drawing takes a tenth of the budget at
+165 Hz, so a wider vector has little to win.
+
+## Rectangle kernels
+
+Speed of the assembly, measured with `taskset -c 6 make bench`.
+
+### Summary
+
+- **Text:** blending a glyph with AVX2 is 2.8 to 3.6 times as fast as the C3 reference, with SSE2 1.6 to 1.9 times.
+- **Blend:** at framebuffer sizes SSE2 is 2.7 times and AVX2 5.5 times as fast as the C3 reference, although LLVM
+  vectorizes the reference too.
+- **Fill:** the assembly brings next to nothing for large rectangles. LLVM vectorizes the C3 loop, all
+  three versions reach about the same bandwidth, and the differences of -3 % to +11 % are partly within
+  the variation between runs. For a rectangle the size of a character cell SSE2 is *slower* than C3, and AVX2
+  1.3 to 1.4 times as fast.
+
+### Methodology
+
+- The program is `benchmarks/kernels/main.c3`. It calls the kernels through the same `KernelSet` as
+  the application, on one thread, pinned to one core by `taskset`.
+- Sizes are whole framebuffers from 640x480 to 2560x1440 with rows padded to 64 bytes, and a
+  10x20 rectangle, about one character cell, in a framebuffer 1920 pixels wide. Masks have the size of a
+  letter at scale 1 and 2.
+- A sample is the time of as many calls as fit into 250 µs, at least one, divided by their
+  number. The implementations take turns, one sample each per round. 10 warm-up rounds are
+  discarded and 101 are kept.
+- The table shows the median, the median absolute deviation relative to it (MAD), and the 95th
+  percentile. GB/s is 10^9 bytes of written pixels per second; blending also reads each of them.
+- Memory is allocated and touched before the first measurement. No allocation or output happens
+  between the two clock readings.
+- The kernel is loaded through a volatile function pointer, so the compiler can neither inline
+  nor remove a call.
+- "C3, not vectorized" is the same C3 source in a second program built with the loop and SLP
+  vectorizers switched off (`baremtty-bench-scalar` in `project.json5`). It stands in for a
+  scalar assembly version, which does not exist.
+
+### Results
+
+#### Fill
+
+| Size | Implementation | Median (µs) | MAD | p95 (µs) | GB/s | vs C3 |
+|---|---|--:|--:|--:|--:|--:|
+| cell 10x20 | C3, not vectorized | 0.027 | 0.11 % | 0.027 | 30.02 | 0.41x |
+| cell 10x20 | C3 | 0.011 | 1.36 % | 0.012 | 69.95 | 1.00x |
+| cell 10x20 | SSE2 asm | 0.014 | 0.98 % | 0.016 | 56.98 | 0.79x |
+| cell 10x20 | AVX2 asm | 0.008 | 0.80 % | 0.009 | 98.77 | 1.38x |
+| 640x480 | C3, not vectorized | 36.925 | 1.93 % | 39.504 | 33.28 | 0.22x |
+| 640x480 | C3 | 8.289 | 1.01 % | 8.779 | 148.25 | 1.00x |
+| 640x480 | SSE2 asm | 8.426 | 0.87 % | 8.751 | 145.83 | 0.98x |
+| 640x480 | AVX2 asm | 7.828 | 1.05 % | 8.011 | 156.97 | 1.06x |
+| 1280x720 | C3, not vectorized | 112.532 | 0.26 % | 134.092 | 32.76 | 0.25x |
+| 1280x720 | C3 | 28.452 | 0.36 % | 29.358 | 129.57 | 1.00x |
+| 1280x720 | SSE2 asm | 29.031 | 0.45 % | 29.683 | 126.98 | 0.98x |
+| 1280x720 | AVX2 asm | 29.326 | 0.45 % | 29.856 | 125.70 | 0.97x |
+| 1920x1080 | C3, not vectorized | 217.670 | 6.13 % | 253.607 | 38.11 | 0.30x |
+| 1920x1080 | C3 | 65.418 | 1.84 % | 68.539 | 126.79 | 1.00x |
+| 1920x1080 | SSE2 asm | 62.180 | 2.28 % | 65.056 | 133.39 | 1.05x |
+| 1920x1080 | AVX2 asm | 59.188 | 2.75 % | 63.803 | 140.14 | 1.11x |
+| 2560x1440 | C3, not vectorized | 365.918 | 0.26 % | 373.622 | 40.30 | 0.29x |
+| 2560x1440 | C3 | 105.779 | 2.17 % | 114.124 | 139.40 | 1.00x |
+| 2560x1440 | SSE2 asm | 107.182 | 2.56 % | 114.725 | 137.58 | 0.99x |
+| 2560x1440 | AVX2 asm | 102.724 | 1.21 % | 107.201 | 143.55 | 1.03x |
+
+#### Blend, alpha 0x80
+
+| Size | Implementation | Median (µs) | MAD | p95 (µs) | GB/s | vs C3 |
+|---|---|--:|--:|--:|--:|--:|
+| cell 10x20 | C3, not vectorized | 0.347 | 0.16 % | 0.365 | 2.31 | 0.26x |
+| cell 10x20 | C3 | 0.090 | 0.93 % | 0.092 | 8.87 | 1.00x |
+| cell 10x20 | SSE2 asm | 0.031 | 0.75 % | 0.031 | 25.79 | 2.90x |
+| cell 10x20 | AVX2 asm | 0.023 | 0.87 % | 0.023 | 35.55 | 3.91x |
+| 640x480 | C3, not vectorized | 531.690 | 0.83 % | 540.596 | 2.31 | 0.22x |
+| 640x480 | C3 | 118.568 | 0.52 % | 120.772 | 10.36 | 1.00x |
+| 640x480 | SSE2 asm | 43.975 | 0.46 % | 45.065 | 27.94 | 2.70x |
+| 640x480 | AVX2 asm | 21.273 | 0.65 % | 21.923 | 57.76 | 5.57x |
+| 1280x720 | C3, not vectorized | 1570.944 | 0.17 % | 2525.358 | 2.35 | 0.22x |
+| 1280x720 | C3 | 350.860 | 0.36 % | 354.637 | 10.51 | 1.00x |
+| 1280x720 | SSE2 asm | 128.411 | 0.43 % | 133.000 | 28.71 | 2.73x |
+| 1280x720 | AVX2 asm | 64.374 | 0.43 % | 66.852 | 57.27 | 5.45x |
+| 1920x1080 | C3, not vectorized | 3522.764 | 0.11 % | 3577.787 | 2.35 | 0.22x |
+| 1920x1080 | C3 | 778.624 | 0.29 % | 786.839 | 10.65 | 1.00x |
+| 1920x1080 | SSE2 asm | 284.725 | 0.61 % | 293.412 | 29.13 | 2.73x |
+| 1920x1080 | AVX2 asm | 141.256 | 0.41 % | 148.129 | 58.72 | 5.51x |
+| 2560x1440 | C3, not vectorized | 6265.281 | 0.19 % | 6895.797 | 2.35 | 0.22x |
+| 2560x1440 | C3 | 1383.170 | 0.23 % | 1395.243 | 10.66 | 1.00x |
+| 2560x1440 | SSE2 asm | 506.001 | 0.41 % | 519.126 | 29.14 | 2.73x |
+| 2560x1440 | AVX2 asm | 251.673 | 0.49 % | 261.261 | 58.59 | 5.50x |
+
+#### Blend through a mask (text)
+
+| Size | Implementation | Median (µs) | MAD | p95 (µs) | GB/s | vs C3 |
+|---|---|--:|--:|--:|--:|--:|
+| cell 9x18 | C3, not vectorized | 0.305 | 0.38 % | 0.313 | 2.13 | 0.31x |
+| cell 9x18 | C3 | 0.095 | 0.33 % | 0.096 | 6.82 | 1.00x |
+| cell 9x18 | SSE2 asm | 0.059 | 0.37 % | 0.061 | 10.93 | 1.61x |
+| cell 9x18 | AVX2 asm | 0.034 | 0.33 % | 0.034 | 19.29 | 2.79x |
+| cell 18x36 | C3, not vectorized | 1.224 | 0.39 % | 1.236 | 2.12 | 0.31x |
+| cell 18x36 | C3 | 0.383 | 0.43 % | 0.394 | 6.76 | 1.00x |
+| cell 18x36 | SSE2 asm | 0.202 | 0.47 % | 0.207 | 12.84 | 1.90x |
+| cell 18x36 | AVX2 asm | 0.107 | 0.34 % | 0.111 | 24.18 | 3.58x |
+
+### Limitations
+
+- **Absolute times depend on the clock of that moment.** The table published with 0.2.0 has times that are twice as
+  long. Its unchanged program, run again next to the present one, is as fast as this one: the processor ran at half
+  the clock then. The ratios between the implementations were the same, except for the smallest fill.
+- One machine and one microarchitecture. Nothing here predicts the results on another CPU.
+- The numbers cover the kernels alone, not presentation or latency.
+- The reference is compiled for baseline x86-64 like the rest of the program. Compiled for AVX2 it
+  would be faster; that comparison was not made.
+- The placement of a loop relative to cache lines matters here: before the kernels were aligned,
+  the SSE2 blend reached 15 GB/s in one program and 10 GB/s in the other with identical
+  instructions. The kernels now start on 64-byte boundaries, so their speed no longer depends on
+  the code linked before them. The C3 reference has no such guarantee.
+- Repeated runs of the large fills differ by several percent.
+
+## Historical results
+
+Of 0.2.0, as published with it. The method was a different one: every terminal ran once, five times in a row
+without a run to warm up. **They cannot be compared with the tables above**, which contain 0.2.0 measured
+again in the new way.
+
+<details><summary>Terminals compared with 0.2.0</summary>
+
+MB/s, median of 5 repetitions with 10 MB each. The percentage is the largest deviation from the median.
 
 | | plain | colored | unicode | screen | short_lines |
 |---|--:|--:|--:|--:|--:|
@@ -41,170 +457,4 @@ largest deviation of a repetition from the median.
 | kitty | 213x66 | 315 | 9.0 | 181 |
 | Ptyxis | 209x63 | 314 | 3.1 | 146 |
 
-- baremTTY is the fastest of the six with colored text, screen updates and short lines.
-- **Ghostty is the fastest with plain text.** The comparison of these two was made five times. The
-  medians of Ghostty were between 604 and 662 MB/s, those of baremTTY between 368 and 568 MB/s.
-- With Unicode text the median of baremTTY was 9 to 18 % above that of Ghostty in all five runs,
-  but single repetitions of Ghostty deviate by more than that.
-
-### Method
-
-`benchmarks/terminals/compare.py` starts each terminal in a headless sway of its own that
-composites on the GPU, one terminal after the other, with a window of 1920x1200 pixels. Inside,
-`measure.py` writes a file to the terminal, followed by a request for the cursor position. The time
-ends when the answer arrives, that is when the terminal has interpreted everything before it.
-
-| Data | Content |
-|---|---|
-| plain | lines of 1 to 20 words, numbers and paths |
-| colored | words, each with a style and one of 256 colors |
-| unicode | lines of 60 Latin, Cyrillic, Greek, Chinese, Japanese, Korean and box characters |
-| screen | cursor movements, 24-bit colors and words, as from a full-screen program |
-| short_lines | `y` and a line end |
-
-The data come from a fixed random seed and are the same for all. The terminals run with their
-default settings with two exceptions. The font is DejaVu Sans Mono with 15 pixels, only Ptyxis uses
-the one it chooses itself. foot and kitty were set to the 10 000 lines of history that baremTTY has,
-the others keep what is their default. Alacritty, foot, kitty and Ptyxis are the packages of Ubuntu.
-Ghostty is a package from a PPA and reports the build mode `.fast`.
-
-- "First answer" is the time from starting the terminal to its first answer, including the start of
-  Python.
-- CPU time is that of the terminal process for the whole run, without the compositor and the GPU.
-- Memory is the proportional set size of the terminal and its helpers after the run.
-
-```sh
-benchmarks/terminals/compare.py --repetitions=5 --megabytes=10 \
-    "build/release/baremtty -e" "foot" "alacritty -e"
-```
-
-### Limits
-
-- Throughput is not latency. How long a key press takes to appear, and how smooth scrolling looks,
-  was not measured.
-- What was drawn in between is not checked. Terminals skip frames under load, and they should.
-- No ordinary program writes hundreds of megabytes per second. Differences at this level matter for
-  accidental floods of output, not for daily work.
-- The windows have the same size in pixels, but title bars and cell sizes lead to slightly
-  different numbers of rows and columns.
-- One machine, and a compositor without a screen instead of that of a desktop.
-
-## Interpretation of output
-
-`make bench-parser` feeds the same kinds of data, 20 MB each, to the terminal core alone: no
-pseudoterminal, no window, 210x65 cells, 10 000 lines of history, 64 KiB at a time. MB/s, median of
-9 repetitions after one that is not counted. "Before" is commit `222c77b` measured by the same
-program.
-
-| | Before | 0.2.0 | |
-|---|--:|--:|--:|
-| plain | 665 | 1145 | 1.7x |
-| colored | 292 | 518 | 1.8x |
-| unicode | 175 | 373 | 2.1x |
-| screen | 281 | 778 | 2.8x |
-| short_lines | 39 | 230 | 5.9x |
-
-What made the difference:
-
-- A line knows how many of its cells are in use, so a line end no longer clears a whole row of
-  cells that were blank or are about to be overwritten.
-- Plain text is found eight bytes at a time.
-- A control sequence that arrives complete is read in one loop instead of one state change per
-  byte, and characters of several bytes are decoded in place.
-- Widths of characters are looked up in a table filled from `wcwidth()`.
-
-## Rectangle kernels
-
-Speed of the assembly, measured with `taskset -c 6 make bench`.
-
-### Summary
-
-- **Blend:** the assembly is clearly faster. At framebuffer sizes SSE2 is 2.7 times and AVX2 5.4
-  to 5.6 times as fast as the C3 reference, although LLVM vectorizes the reference too.
-- **Fill:** the assembly brings next to nothing for large rectangles. LLVM vectorizes the C3 loop,
-  all three versions reach about the same bandwidth, and the differences of -2 % to +8 % are
-  partly within the variation between runs. For a rectangle the size of a character cell AVX2 is
-  1.9 times as fast.
-
-### Methodology
-
-- The program is `benchmarks/kernels/main.c3`. It calls the kernels through the same `KernelSet` as
-  the application, on one thread, pinned to one core by `taskset`.
-- Sizes are whole framebuffers from 640x480 to 2560x1440 with rows padded to 64 bytes, and a
-  10x20 rectangle, about one character cell, in a framebuffer 1920 pixels wide.
-- A sample is the time of as many calls as fit into 250 µs, at least one, divided by their
-  number. The implementations take turns, one sample each per round. 10 warm-up rounds are
-  discarded and 101 are kept.
-- The table shows the median, the median absolute deviation relative to it (MAD), and the 95th
-  percentile. GB/s is 10^9 bytes of written pixels per second; blending also reads each of them.
-- Memory is allocated and touched before the first measurement. No allocation or output happens
-  between the two clock readings.
-- The kernel is loaded through a volatile function pointer, so the compiler can neither inline
-  nor remove a call.
-- "C3, not vectorized" is the same C3 source in a second program built with the loop and SLP
-  vectorizers switched off (`baremtty-bench-scalar` in `project.json5`). It stands in for a
-  scalar assembly version, which does not exist.
-
-### Results
-
-#### Fill
-
-| Size | Bytes | Implementation | Median (µs) | MAD | p95 (µs) | GB/s | vs C3 |
-|---|--:|---|--:|--:|--:|--:|--:|
-| cell 10x20 | 800 | C3, not vectorized | 0.044 | 0.16 % | 0.045 | 18.01 | 0.73x |
-| cell 10x20 | 800 | C3 | 0.032 | 0.11 % | 0.032 | 25.15 | 1.00x |
-| cell 10x20 | 800 | SSE2 asm | 0.029 | 0.06 % | 0.029 | 27.58 | 1.10x |
-| cell 10x20 | 800 | AVX2 asm | 0.017 | 0.16 % | 0.017 | 47.78 | 1.88x |
-| 640x480 | 1228800 | C3, not vectorized | 63.858 | 0.62 % | 65.566 | 19.24 | 0.26x |
-| 640x480 | 1228800 | C3 | 16.308 | 0.26 % | 17.213 | 75.35 | 1.00x |
-| 640x480 | 1228800 | SSE2 asm | 16.556 | 0.61 % | 16.968 | 74.22 | 0.99x |
-| 640x480 | 1228800 | AVX2 asm | 15.112 | 0.70 % | 15.704 | 81.31 | 1.08x |
-| 1280x720 | 3686400 | C3, not vectorized | 187.713 | 0.07 % | 193.043 | 19.64 | 0.30x |
-| 1280x720 | 3686400 | C3 | 56.118 | 0.65 % | 58.388 | 65.69 | 1.00x |
-| 1280x720 | 3686400 | SSE2 asm | 56.997 | 0.33 % | 59.023 | 64.68 | 0.98x |
-| 1280x720 | 3686400 | AVX2 asm | 57.468 | 0.25 % | 59.302 | 64.15 | 0.98x |
-| 1920x1080 | 8294400 | C3, not vectorized | 419.479 | 0.53 % | 423.547 | 19.77 | 0.30x |
-| 1920x1080 | 8294400 | C3 | 124.154 | 3.15 % | 134.583 | 66.81 | 1.00x |
-| 1920x1080 | 8294400 | SSE2 asm | 123.833 | 3.89 % | 135.785 | 66.98 | 1.00x |
-| 1920x1080 | 8294400 | AVX2 asm | 117.451 | 2.82 % | 133.390 | 70.62 | 1.06x |
-| 2560x1440 | 14745600 | C3, not vectorized | 743.118 | 0.20 % | 749.329 | 19.84 | 0.28x |
-| 2560x1440 | 14745600 | C3 | 209.304 | 2.76 % | 225.184 | 70.45 | 1.00x |
-| 2560x1440 | 14745600 | SSE2 asm | 209.334 | 2.11 % | 224.472 | 70.44 | 1.00x |
-| 2560x1440 | 14745600 | AVX2 asm | 201.379 | 2.35 % | 220.846 | 73.22 | 1.04x |
-
-#### Blend, alpha 0x80
-
-| Size | Bytes | Implementation | Median (µs) | MAD | p95 (µs) | GB/s | vs C3 |
-|---|--:|---|--:|--:|--:|--:|--:|
-| cell 10x20 | 800 | C3, not vectorized | 0.702 | 0.06 % | 0.710 | 1.14 | 0.25x |
-| cell 10x20 | 800 | C3 | 0.172 | 0.06 % | 0.176 | 4.66 | 1.00x |
-| cell 10x20 | 800 | SSE2 asm | 0.059 | 0.08 % | 0.061 | 13.56 | 2.92x |
-| cell 10x20 | 800 | AVX2 asm | 0.043 | 0.07 % | 0.045 | 18.68 | 4.00x |
-| 640x480 | 1228800 | C3, not vectorized | 1068.139 | 0.24 % | 1072.517 | 1.15 | 0.21x |
-| 640x480 | 1228800 | C3 | 225.254 | 0.39 % | 230.133 | 5.46 | 1.00x |
-| 640x480 | 1228800 | SSE2 asm | 83.537 | 0.50 % | 85.871 | 14.71 | 2.70x |
-| 640x480 | 1228800 | AVX2 asm | 40.322 | 0.74 % | 41.815 | 30.47 | 5.59x |
-| 1280x720 | 3686400 | C3, not vectorized | 3204.406 | 0.06 % | 3211.058 | 1.15 | 0.21x |
-| 1280x720 | 3686400 | C3 | 675.921 | 0.34 % | 680.190 | 5.45 | 1.00x |
-| 1280x720 | 3686400 | SSE2 asm | 247.796 | 0.57 % | 252.284 | 14.88 | 2.73x |
-| 1280x720 | 3686400 | AVX2 asm | 124.388 | 0.75 % | 127.990 | 29.64 | 5.43x |
-| 1920x1080 | 8294400 | C3, not vectorized | 7199.900 | 0.07 % | 7223.214 | 1.15 | 0.21x |
-| 1920x1080 | 8294400 | C3 | 1517.183 | 0.24 % | 1526.191 | 5.47 | 1.00x |
-| 1920x1080 | 8294400 | SSE2 asm | 555.194 | 0.43 % | 562.518 | 14.94 | 2.73x |
-| 1920x1080 | 8294400 | AVX2 asm | 276.270 | 0.62 % | 283.433 | 30.02 | 5.49x |
-| 2560x1440 | 14745600 | C3, not vectorized | 12790.633 | 0.05 % | 12822.965 | 1.15 | 0.21x |
-| 2560x1440 | 14745600 | C3 | 2694.607 | 0.23 % | 2725.505 | 5.47 | 1.00x |
-| 2560x1440 | 14745600 | SSE2 asm | 983.850 | 0.36 % | 1000.551 | 14.99 | 2.74x |
-| 2560x1440 | 14745600 | AVX2 asm | 490.683 | 0.44 % | 500.771 | 30.05 | 5.49x |
-
-### Limitations
-
-- One machine and one microarchitecture. Nothing here predicts the results on another CPU.
-- The numbers cover the kernels alone, not text, presentation or latency.
-- The reference is compiled for baseline x86-64 like the rest of the program. Compiled for AVX2 it
-  would be faster; that comparison was not made.
-- The placement of a loop relative to cache lines matters here: before the kernels were aligned,
-  the SSE2 blend reached 15 GB/s in one program and 10 GB/s in the other with identical
-  instructions. The kernels now start on 64-byte boundaries, so their speed no longer depends on
-  the code linked before them. The C3 reference has no such guarantee.
-- Repeated runs of the large fills differ by several percent.
+</details>
