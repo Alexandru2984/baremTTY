@@ -85,6 +85,7 @@ make install                        # into ~/.local, with a desktop entry
 | Drag, double click, triple click | select characters, words, lines |
 | Click in the command line | move the cursor of the shell there |
 | Ctrl+click | open the link under the pointer |
+| Ctrl+Shift+N | another window with the same options, in the current directory |
 | Ctrl+Shift+F11 | fullscreen |
 | Shift with the mouse | select even if the program uses the mouse |
 

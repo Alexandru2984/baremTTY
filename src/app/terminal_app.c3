@@ -39,6 +39,8 @@ enum Drag @private
 struct TerminalApp (WindowHandler)
 {
 	Config* config;
+	<* Options of the command line, see open_window(). *>
+	String[] arguments;
 	Window* window;
 	View view;
 	Terminal terminal;
@@ -100,7 +102,7 @@ struct TerminalApp (WindowHandler)
 fn int? run_terminal(Options* options, KernelSet kernels, Problems* problems)
 {
 	Config* config = &options.config;
-	TerminalApp app = { .config = config, .view.kernels = kernels, .layout_changed = 1, .title_changed = 1, .bar_changed = 1 };
+	TerminalApp app = { .config = config, .arguments = options.arguments, .view.kernels = kernels, .layout_changed = 1, .title_changed = 1, .bar_changed = 1 };
 	View* view = &app.view;
 	defer app.free();
 	view.load_fonts(options.font_path, config, problems)!;
@@ -636,6 +638,10 @@ fn bool TerminalApp.shortcut(&self, KeyEvent* event)
 		case 'F':
 			if (!held.shift) return false;
 			self.open_search();
+		case 'n':
+		case 'N':
+			if (!held.shift) return false;
+			self.open_window();
 		case 'v':
 		case 'V':
 			if (!held.shift) return false;
@@ -780,6 +786,37 @@ fn void open_link(String uri) @private
 		return;
 	}
 	if (catch pty::launch({ "xdg-open", uri })) log::warn("cannot open the link");
+}
+
+<* Another window with the same options, in the directory of the program that receives input. *>
+fn void TerminalApp.open_window(&self) => @pool()
+{
+	const String DELETED = " (deleted)";
+	// After an update this is the new version. Without any file left, the running one can still be started.
+	String program = pty::link_target(tmem, "/proc/self/exe");
+	if (program.ends_with(DELETED)) program = program[:program.len - DELETED.len];
+	String here = pty::link_target(tmem, "/proc/self/cwd");
+	String[] command = mem::temp_array(String, self.arguments.len + 1);
+	int count = 1;
+	foreach (argument : self.arguments)
+	{
+		// Two windows must not write the same file.
+		if (argument.starts_with("--frame-log=")) continue;
+		foreach (option : (String[2]) { "--config=", "--font=" })
+		{
+			if (!argument.starts_with(option) || argument[option.len] == '/') continue;
+			argument = string::tformat("%s%s/%s", option, here, argument[option.len..]);
+			break;
+		}
+		command[count++] = argument;
+	}
+	String directory = self.pty.directory(tmem);
+	foreach (path : (String[2]) { program, "/proc/self/exe" })
+	{
+		command[0] = path;
+		if (path.len && @ok(pty::launch(command[:count], directory))) return;
+	}
+	log::warn("cannot open another window");
 }
 
 fn bool TerminalApp.over_bar_area(&self)

@@ -103,7 +103,7 @@ were used for it are not reported, nor are their releases.
 the bytes. The intended differences are listed there; most are releases of Enter, Tab and Backspace
 together with modifiers, which the text of the protocol excludes and kitty reports.
 
-Keys that the terminal uses itself never reach the program, nor do their releases: Ctrl+Shift+C, V, F and F11,
+Keys that the terminal uses itself never reach the program, nor do their releases: Ctrl+Shift+C, V, F, N and F11,
 Ctrl with +, - and 0, Shift+Insert, and Shift with Page Up, Page Down, Home and End while the normal
 screen is shown.
 

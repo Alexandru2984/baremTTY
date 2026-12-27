@@ -46,6 +46,7 @@ extern fn CInt sigemptyset(void* set) @private;
 extern fn CInt sigprocmask(CInt how, void* set, void* old) @private;
 extern fn CInt getuid() @private;
 extern fn CInt tcgetpgrp(CInt fd) @private;
+extern fn sz readlink(ZString path, char* buffer, sz size) @private;
 extern fn CInt ioctl_size(CInt fd, CULong request, WindowSize* size) @cname("ioctl") @private;
 extern fn CInt ioctl_settings(CInt fd, CULong request, LineSettings* settings) @cname("ioctl") @private;
 extern fn CLong system_call(CLong number, ...) @cname("syscall") @private;
@@ -308,6 +309,29 @@ fn void Pty.flush(&self)
 
 <* Whether the program started first, usually the shell, is the one that receives input. *>
 fn bool Pty.in_foreground(&self) => tcgetpgrp(self.master) == self.pid;
+
+<*
+ The working directory of the program that receives input, or else of the one started first. Empty if neither can
+ be read, for example because they belong to another user.
+*>
+fn String Pty.directory(&self, Allocator allocator)
+{
+	foreach (process : (CInt[2]) { tcgetpgrp(self.master), self.pid })
+	{
+		if (process <= 0) continue;
+		String path = link_target(allocator, string::tformat("/proc/%d/cwd", process));
+		if (path.len) return path;
+	}
+	return "";
+}
+
+<* Where a symbolic link leads, empty if that cannot be read. *>
+fn String link_target(Allocator allocator, String link) => @pool()
+{
+	char[4096] target;
+	sz length = readlink(link.zstr_tcopy(), &target, target.len);
+	return length > 0 && length < target.len ? ((String)target[:length]).copy(allocator) : "";
+}
 
 <* Whether the child has ended. Only then may its exit status be collected. *>
 fn bool Pty.ended(&self)

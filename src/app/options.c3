@@ -48,6 +48,8 @@ struct Options
 	bool title_bar;
 	<* The program to run and its arguments. Empty for the shell. *>
 	String[] command;
+	<* The arguments before it as they were given, for other windows. *>
+	String[] arguments;
 }
 
 const int MAX_CHANGES @private = 64;
@@ -60,11 +62,12 @@ const int MAX_TEST_FRAMES @private = 1_000_000;
 fn Options? parse_options(String[] args, String* message)
 {
 	*message = "";
-	Options options;
+	Options options = { .arguments = args };
 	foreach (index, arg : args)
 	{
 		if (arg == "-e")
 		{
+			options.arguments = args[:index];
 			options.command = args[index + 1..];
 			if (options.command.len) return options;
 			*message = "option '-e' needs a command";

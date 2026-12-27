@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text takes_drops scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text takes_drops opens_windows scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -220,6 +220,28 @@ sends_modern_keys() {
     # The answer to the question about the flags comes first.
     expect_file keys "$(printf '\033[?7u\033[27u\033[27;1:3ua\033[97;1:3u\033[97:65;6u\033[97:65;6:3u\033[1089::99;5u\033[1089::99;5:3u')"
     expect_file old "$(printf '\t\033[A' | head -c 3)"
+}
+
+# The second window needs the settings, which are given with a relative path, and starts where the first one is now.
+opens_windows() {
+    mkdir 'a b'
+    printf '#!/bin/sh\ncd "%s/$1" && shift; pwd >>"%s/where"; exec cat\n' "$PWD" "$PWD" >shell
+    chmod +x shell
+    printf '[shell]\nprogram = "%s/shell"\narguments = ["a b"]\n' "$PWD" >config.toml
+    start_app --config=config.toml --frame-log=frames.csv
+    expect_file where "$PWD/a b"
+    sed -i 's/^cd .*; pwd/pwd/' shell
+    type_keys -M ctrl -M shift n -m shift -m ctrl
+    both_started() { [ "$(wc -l <where)" = 2 ]; }
+    wait_for both_started
+    [ "$(sort -u where | wc -l)" = 1 ] || fail "$(cat where)"
+    [ "$(swaymsg -t get_tree | grep -c '"app_id": "baremtty"')" = 2 ] || fail 'there are not two windows'
+    # Both read the same keys only if they have the focus: the new one, then the old one.
+    type_keys -M ctrl d -m ctrl
+    sleep 0.3
+    kill -0 "$app_pid" || fail 'the first window has gone with the second'
+    type_keys -M ctrl d -m ctrl
+    finish
 }
 
 # drag TYPE DATA...: drags something into the terminal from a window that lies below it.
