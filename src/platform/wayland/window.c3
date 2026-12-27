@@ -84,6 +84,9 @@ struct Window
 	bool fullscreen;
 	<* The compositor has never demanded a size. *>
 	bool free_size;
+	<* Size of the frame that the compositor knows. *>
+	int shown_width;
+	int shown_height;
 	<* See FrameInfo. *>
 	bool fixed_edges;
 	bool decorated;
@@ -513,6 +516,8 @@ fn void? Window.draw_frame(&self)
 		self.request_feedback();
 	}
 	self.surface.commit();
+	self.shown_width = self.width;
+	self.shown_height = self.height;
 	if (self.frames.enabled)
 	{
 		// Usually this happens when waiting. Errors are noticed there.
@@ -685,11 +690,21 @@ fn void on_surface_configure(void* data, XdgSurface* xdg_surface, uint serial) @
 	// Zero means that the client decides: keep the current size.
 	int width = self.pending_width > 0 ? self.pending_width : self.width;
 	int height = self.pending_height > 0 ? self.pending_height : self.height;
+	// The scale is told after the first frame. If a new size was chosen for it, the compositor may still
+	// repeat that of the frame it has. That is no demand.
+	bool resized = self.width != self.shown_width || self.height != self.shown_height;
+	bool repeated = self.free_size && resized && width == self.shown_width && height == self.shown_height
+		&& !(self.pending_fixed || self.pending_maximized || self.pending_fullscreen);
+	if (repeated)
+	{
+		width = self.width;
+		height = self.height;
+	}
 	if (self.apply_size(width, height) && self.configured) self.metrics.resizes++;
 	self.maximized = self.pending_maximized;
 	self.fixed_edges = self.pending_fixed;
 	self.fullscreen = self.pending_fullscreen;
-	if (self.pending_width > 0) self.free_size = false;
+	if (self.pending_width > 0 && !repeated) self.free_size = false;
 	self.configured = true;
 	// The acknowledged state only takes effect with the next commit, so draw even if the size
 	// did not change.

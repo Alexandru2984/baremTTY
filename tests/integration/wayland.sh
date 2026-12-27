@@ -286,7 +286,7 @@ selects_primary() {
 # At 125% and 150% the picture has the pixels of the screen, and the pointer hits the right cell.
 scales_fractionally() {
     swaymsg -q 'output HEADLESS-1 scale 1.25'
-    start_app -e sh -c 'printf "\033]52;c;aA==\007\033[14t\033[16t"; stty size >size; printf "\r\033[2J\033[H\033[41m \033[m\r\nab"; read _'
+    start_app -e sh -c 'printf "\033]52;c;aA==\007\033[14t\033[16t"; printf "\r\033[2J\033[H\033[41m \033[m\r\nab"; sleep 0.5; stty size >size; read _'
     attach_pointer
     grim -t ppm -o HEADLESS-1 full.ppm
     # Cells of 11 x 23 pixels, 10 from the edge of the window at 125,100.
@@ -328,6 +328,11 @@ fills_screen() {
     [ "$(reported resizes)" -ge 2 ] || fail 'the size of the window has not changed'
 }
 
+shows_text() {
+    grim -t ppm -s 1 -g '110,120 700x400' - >screen.ppm
+    [ "$(tail -c 840000 screen.ppm | od -An -v -tx1 -w3 | sort -u | wc -l)" -gt 5 ]
+}
+
 # Programs start in the real window, react to a key and leave with a good status.
 runs_programs() {
     export HOME=$PWD
@@ -336,9 +341,8 @@ runs_programs() {
         command -v "${program%% *}" >/dev/null || continue
         # shellcheck disable=SC2086  # the words of the command
         start_app -e $program
-        sleep 0.5
-        grim -t ppm -s 1 -g '110,120 700x400' - >"screen.ppm"
-        [ "$(tail -c 840000 screen.ppm | od -An -v -tx1 -w3 | sort -u | wc -l)" -gt 5 ] || fail "$program shows nothing"
+        wait_for shows_text
+        sleep 0.3
         type_keys "$key"
         finish
     done <<'END'
