@@ -157,6 +157,8 @@ def check(dump, name, home):
         return "PASS", f"{len(steps)} screens, {record.stat().st_size} bytes"
     finally:
         tmux("kill-server")
+        # A tmux that was itself the program under test has started a server of its own.
+        subprocess.run(["tmux", "-L", "inner", "kill-server"], env=environment, cwd=home, capture_output=True, check=False)
 
 
 def main():

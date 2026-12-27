@@ -339,6 +339,8 @@ runs_programs() {
     local program key
     while read -r key program; do
         command -v "${program%% *}" >/dev/null || continue
+        # Small images of a system have the program, but no pages.
+        [ "$program" != 'man true' ] || [ -e "$(man -w true 2>/dev/null)" ] || continue
         # shellcheck disable=SC2086  # the words of the command
         start_app -e $program
         wait_for shows_text
@@ -346,7 +348,7 @@ runs_programs() {
         type_keys "$key"
         finish
     done <<'END'
-q less /etc/services
+q less /etc/os-release
 q man true
 q htop
 q top
@@ -900,7 +902,13 @@ for scenario in "${scenarios[@]}"; do
 done
 
 # Nothing takes that long unless it hangs.
-{ sleep 90; kill "${pids[@]}"; } 2>/dev/null &
+# It must not keep the output open, or whoever reads it waits as well.
+(
+    trap 'kill $!; exit' TERM
+    sleep 90 &
+    wait
+    kill "${pids[@]}"
+) >/dev/null 2>&1 &
 watchdog=$!
 
 failed=0
