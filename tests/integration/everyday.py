@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Uses one window for a long time, as a person would, and checks what comes of it.
 
-usage: everyday.py [--minutes=N] [--seed=N] [--only=NAME,...] [--keep=DIRECTORY] PATH_TO_BAREMTTY
+usage: everyday.py [--minutes=N] [--seed=N] [--only=NAME,...] [--history=keep] [--keep=DIRECTORY] PATH_TO_BAREMTTY
 
 An interactive Bash runs in the terminal, in a private sway. A virtual keyboard and a virtual pointer do
 everything in ACTIVITIES in random order, with pauses: commands, editors, pagers, tmux, SSH, floods, random
@@ -12,9 +12,12 @@ After every command the shell has to be back at its prompt, once and with the ri
 many or too few is noticed. Files, copied text and exit statuses are compared with what they have to be.
 At the end of every round the same picture is shown and compared, and the memory is written down.
 
-DIRECTORY, by default build/everyday, gets a log, one line of measurements per round (rounds.csv), pictures of failures and a summary. After a
-failure the test goes on, unless the terminal is gone or no longer answers. A file called `stop` in DIRECTORY ends the test
-after the current round.
+Some activities clear the screen and the history, as `clear` does. With --history=keep none of them does, for
+those who never clear anything: the history is full from the beginning, and old lines only leave it at the top.
+
+DIRECTORY, by default build/everyday, gets a log, one line of measurements per round (rounds.csv), pictures of
+failures and a summary. After a failure the test goes on, unless the terminal is gone or no longer answers.
+A file called `stop` in DIRECTORY ends the test after the current round.
 """
 import csv
 import json
@@ -108,10 +111,11 @@ for _ in range(600):
 """,
     # The same every time, with a history of the same length, because it shows in the scroll bar.
     "picture.py": r"""
-w = __import__("sys").stdout.write
-w("\x1bc\x1b[3J\x1b[?25l" + "\r\n" * 300 + "\x1b[2J")
+import sys
+w = sys.stdout.write
+w("\x1bc" + "\x1b[3J" * (sys.argv[1] == "clear") + "\x1b[?25l" + "\r\n" * 300 + "\x1b[2J")
 for row in range(1, 30): w(f"\x1b[{row};{row}H\x1b[3{row % 8};4{(row + 3) % 8}mrow {row} é 世界 👍🏽 ─┼─ \x1b[4:3mcurly\x1b[m")
-__import__("sys").stdout.flush()
+sys.stdout.flush()
 input()
 w("\x1b[?25h\x1b[H\x1b[2J")
 """,
@@ -150,10 +154,13 @@ class Lost(Exception):
 class Desk:
     """The window, and the hands and eyes of whoever uses it."""
 
-    def __init__(self, session, terminal, keep, rng):
+    def __init__(self, session, terminal, keep, rng, keeps_history):
         from virtual_keyboard import VirtualKeyboard
 
         self.session, self.keep, self.rng, self.terminal = session, keep, rng, terminal
+        self.keeps_history = keeps_history
+        # Only the screen, or all that the terminal remembers.
+        self.clear = "printf '\\e[H\\e[2J'" if keeps_history else "clear"
         self.home = session.directory / "home"
         self.home.mkdir()
         for name, text in SCRIPTS.items():
@@ -618,7 +625,7 @@ def history(d):
 
 
 def searching(d):
-    d.run("clear; seq 1 9000")
+    d.run(f"{d.clear}; seq 1 9000")
     number = str(d.rng.randrange(1000, 9000))
     d.press("leftctrl", "leftshift", "f")
     d.type(number)
@@ -636,12 +643,29 @@ def searching(d):
     d.run("echo found")
 
 
+def remembering(d):
+    """What was printed long ago is still there, also after programs that use the whole screen."""
+    a, b = d.rng.randrange(10**4, 10**5), d.rng.randrange(10**4, 10**5)
+    d.run(f"echo =$(({a} * {b}))=")
+    for _ in range(3):
+        d.run(f"seq {d.rng.randrange(100, 2500)}")
+    d.type("less /etc/services\n")
+    time.sleep(0.3)
+    d.type("q")
+    d.returned("less")
+    d.press("leftctrl", "leftshift", "f")
+    d.type(f"={a * b}=")
+    time.sleep(0.2)
+    d.same("the old line", d.copy(), f"={a * b}=")
+    d.press("esc")
+
+
 def copying(d):
     """What the mouse selects is what was printed."""
     pieces = ["größe", "世界", "ț", "👍🏽", "─┼─", "e\u0301", "a b", "|", "~/x", "日本"]
     lines = [" ".join(d.rng.choice(pieces + WORDS) for _ in range(d.rng.randrange(1, 11))) for _ in range(20)]
     (d.home / "known.txt").write_text("\n".join(lines) + "\n")
-    d.run("clear; cat known.txt")
+    d.run(f"{d.clear}; cat known.txt")
     time.sleep(0.2)
     first, last = sorted(d.rng.sample(range(20), 2))
     d.mouse(d.cell(0, first), "press", d.cell(40, (first + last) // 2), d.cell(130, last), "release")
@@ -789,7 +813,16 @@ def idling(d):
 
 NEEDS = {vim: ["vim"], neovim: ["nvim"], pagers: ["less"], monitors: ["top"], multiplexer: ["tmux"], versions: ["git"], nano: ["nano"], ssh: ["/usr/sbin/sshd", "ssh"], composing: ["wtype"]}
 ACTIVITIES = [commands, pipelines, floods, mistakes, garbage, agent, colors, characters, vim, neovim, pagers, monitors, multiplexer, versions, python, nano, ssh, other_shells, jobs, resizing, zooming,
-              fullscreen, history, searching, copying, pasting, dropping, windows, composing, hidden, scales, screens, frozen, idling]
+              fullscreen, history, searching, remembering, copying, pasting, dropping, windows, composing, hidden, scales, screens, frozen, idling]
+
+
+def without_scroll_bar(picture):
+    """It tells how long the history is, which depends on what was printed."""
+    header, line = f"P6\n{WIDTH} {HEIGHT}\n255\n".encode(), WIDTH * 3
+    if not picture.startswith(header):
+        raise Failure(f"a picture that begins with {picture[:20]!r}")
+    pixels, bar = picture[len(header):], 12 * 3
+    return header + b"".join(pixels[at:at + line - bar] + bytes(bar) for at in range(0, len(pixels), line))
 
 
 def main():
@@ -812,14 +845,19 @@ def main():
             say(f"without {activity.__name__}, for want of {', '.join(missing)}")
             activities = [a for a in activities if a != activity]
 
+    if options.get("history", "clear") not in ("keep", "clear"):
+        sys.exit("--history is keep or clear")
+    keeps_history = options.get("history") == "keep"
     rng = random.Random(seed)
     done = {a.__name__: [0, 0] for a in activities}
     failures, rounds, picture, lost = [], [], None, None
     with Session(WIDTH, HEIGHT, 60, software=True) as session, open(keep / "rounds.csv", "w", buffering=1) as table:
-        desk = Desk(session, terminal, keep, rng)
+        desk = Desk(session, terminal, keep, rng, keeps_history)
+        if keeps_history:
+            desk.run("seq 20000")
         begin = time.monotonic()
         machine = system()
-        say(f"seed {seed}, {minutes:g} minutes, {len(activities)} activities, {machine['compositor']}, started {machine['date']}")
+        say(f"seed {seed}, {minutes:g} minutes, {len(activities)} activities, history {'kept' if keeps_history else 'cleared at times'}, {machine['compositor']}, started {machine['date']}")
 
         def failed(name, problem):
             failures.append({"round": len(rounds) + 1, "activity": name, "after": round(time.monotonic() - begin), "problem": str(problem)})
@@ -844,9 +882,11 @@ def main():
                 desk.keyboard.key("enter", 0)
                 desk.returned("nothing")
             desk.mouse(desk.cell(60, 35))
-            desk.type("python3 -I picture.py\n")
+            desk.type(f"python3 -I picture.py {'keep' if keeps_history else 'clear'}\n")
             time.sleep(1.2)
             now = desk.screenshot()
+            if keeps_history:
+                now = without_scroll_bar(now)
             memory = memory_of(desk.pid)
             desk.type("\n")
             desk.returned("the picture")
