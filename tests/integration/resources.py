@@ -73,8 +73,8 @@ def noise(rng):
 
 
 def picture(rng):
-    """The same every time."""
-    return ["\x1bc\x1b[?25l"] + [f"\x1b[{row};{row}H\x1b[3{row % 8};4{(row + 3) % 8}mrow {row} é 世界 👍🏽 ─┼─ \x1b[4:3mcurly\x1b[m" for row in range(1, 30)]
+    """The same every time, with a history of the same length: it shows in the scroll bar."""
+    return ["\x1bc\x1b[3J\x1b[?25l" + "\r\n" * 300 + "\x1b[2J"] + [f"\x1b[{row};{row}H\x1b[3{row % 8};4{(row + 3) % 8}mrow {row} é 世界 👍🏽 ─┼─ \x1b[4:3mcurly\x1b[m" for row in range(1, 30)]
 
 
 def swallow():
@@ -221,7 +221,7 @@ def main():
             pictures.append(screenshot())
             cycles.append(cycle)
             if minutes:
-                print(f"round {len(cycles)} after {time.monotonic() - started:4.0f} s: {cycle['resizes']['private'] / MIB:.1f} MiB, {cycle['resizes']['descriptors']} files", flush=True)
+                print(f"round {len(cycles)} after {time.monotonic() - started:4.0f} s: {cycle['resizes']['private'] / MIB:.1f} MiB, {cycle['resizes']['anonymous'] / MIB:.1f} without frames, {cycle['resizes']['descriptors']} files", flush=True)
             if cycle["resizes"]["private"] > 300 * MIB:
                 raise SystemExit("FAIL: far too much memory")
         check("pictures that differ from the first one", sum(p != pictures[0] for p in pictures), 0)
@@ -230,7 +230,11 @@ def main():
         for step, limit in limits.items():
             check(f"memory of its own after {step}, at most", max(c[step]["private"] for c in cycles) / MIB, limit, "MiB")
         for step in limits:
-            check(f"  growth after {step} since the second round", max(0, cycles[-1][step]["private"] - cycles[1][step]["private"]) / MIB, 4, "MiB")
+            # Without the buffers of the frames, of which there are two or three. The highest of the first rounds
+            # against the lowest of the last ones: a leak lifts all of them.
+            early = max(c[step]["anonymous"] for c in cycles[1:max(2, len(cycles) // 4)])
+            late = min(c[step]["anonymous"] for c in cycles[-max(1, len(cycles) // 4):])
+            check(f"  growth after {step} since the second round", max(0, late - early) / MIB, 4, "MiB")
         check("most resident memory ever", cycles[-1]["resizes"]["peak_rss"] / MIB, 210, "MiB")
         check("memory moved to swap", cycles[-1]["resizes"]["swap"] / MIB, 0, "MiB")
         check("open files at the end", cycles[-1]["resizes"]["descriptors"], start["descriptors"])

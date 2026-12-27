@@ -115,7 +115,7 @@ class Session:
 
 def memory_of(pid):
     """What the kernel says about the memory of one process, in KiB."""
-    names = {"Rss": "rss", "Pss": "pss", "Private_Clean": "private", "Private_Dirty": "private", "Swap": "swap"}
+    names = {"Rss": "rss", "Pss": "pss", "Private_Clean": "private", "Private_Dirty": "private", "Anonymous": "anonymous", "Swap": "swap"}
     result = dict.fromkeys(names.values(), 0)
     for line in Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines()[1:]:
         name, value = line.split(":")
