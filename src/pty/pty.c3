@@ -24,6 +24,9 @@ const CInt F_SETFD @private = 2;
 const CInt F_SETFL @private = 4;
 const CInt FD_CLOEXEC @private = 1;
 const CULong TIOCSWINSZ @private = 0x5414;
+const CULong TCGETS @private = 0x5401;
+const CULong TCSETS @private = 0x5402;
+const uint IUTF8 @private = 0x4000;
 const CInt SIGHUP @private = 1;
 const CInt SIGNALS @private = 64;
 const CInt WNOHANG @private = 1;
@@ -44,7 +47,20 @@ extern fn CInt sigprocmask(CInt how, void* set, void* old) @private;
 extern fn CInt getuid() @private;
 extern fn CInt tcgetpgrp(CInt fd) @private;
 extern fn CInt ioctl_size(CInt fd, CULong request, WindowSize* size) @cname("ioctl") @private;
+extern fn CInt ioctl_settings(CInt fd, CULong request, LineSettings* settings) @cname("ioctl") @private;
 extern fn CLong system_call(CLong number, ...) @cname("syscall") @private;
+
+<* How the kernel treats input and output. This is not the struct termios of the C library. *>
+struct LineSettings @private
+{
+	uint input;
+	uint output;
+	uint control;
+	uint local;
+	char discipline;
+	char[19] characters;
+}
+$assert LineSettings::size == 36;
 
 <* What the kernel does with a signal, on x86-64. This is not the struct sigaction of the C library. *>
 struct SignalAction @private
@@ -169,6 +185,14 @@ fn void run_child(ZString* arguments, ZString term, ZString version, CInt status
 		"TERMINAL_EMULATOR", "TERM_SESSION_ID", "TMUX", "TMUX_PANE", "STY",
 	};
 	foreach (name : foreign) unsetenv(name);
+
+	// Where the kernel edits the line, as for `cat`, Backspace has to remove whole characters and not bytes.
+	LineSettings settings;
+	if (ioctl_settings(0, TCGETS, &settings) == 0)
+	{
+		settings.input |= IUTF8;
+		ioctl_settings(0, TCSETS, &settings);
+	}
 
 	prepare_exec();
 	execvp(arguments[0], arguments);

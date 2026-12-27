@@ -63,6 +63,19 @@ fn void input_reaches_the_program()
 	test::eq(pty.wants_to_write(), false);
 }
 
+fn void backspace_removes_a_whole_character()
+{
+	Pty pty = pty::spawn({ "sh", "-c", "stty -echo; echo go; read -r line; echo \"<$line>\"" }, 80, 24, "xterm-256color", "1")!!;
+	defer pty.close();
+	DString out;
+	out.init(mem);
+	defer out.free();
+	read_until(&pty, &out, "go");
+	pty.write("aț世\x7f\x7fb\n");
+	read_until(&pty, &out, ">");
+	assert(out.str_view().contains("<ab>"), "%s", out.str_view());
+}
+
 fn void the_end_of_the_program_is_noticed()
 {
 	Pty pty = pty::spawn({ "true" }, 80, 24, "xterm-256color", "1")!!;
