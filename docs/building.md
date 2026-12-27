@@ -96,8 +96,10 @@ do not depend on installed ones.
 `bench-idle`, see [Benchmarks](benchmarks.md).
 
 **Continuous integration** is described in `.github/workflows/ci.yml`. It runs the tests above except for
-`test-resources` and `soak`, no benchmarks, and does not assume AVX2. It was checked for syntax only and has
-not run yet, since nothing was pushed.
+`test-resources` and `soak`, no benchmarks, and does not assume AVX2. Its first run on GitHub, for `2a4df70`,
+failed: Docker refuses `clone3`, and then programs start with two ignored signals that the terminal did not
+reset. The corrected steps all pass in a local container of the same image, started with `--shm-size=1g`;
+GitHub has not run them yet.
 
 ### Checks by hand
 
