@@ -3,7 +3,8 @@
 
 usage: compare_keys.py [--flags=N,N...] BAREMTTY OTHER [ARGUMENT...]
 
-The other command has to run the program that is appended to it. Both terminals run inside of a
+The other command has to run the program that is appended to it, and must not use keys itself:
+`kitty --config NONE -o clear_all_shortcuts=yes`. Both terminals run inside of a
 private headless sway and get the same keys from a virtual keyboard with a US layout, for each
 combination of the enhancements of the keyboard protocol.
 
@@ -14,6 +15,7 @@ Differences to kitty 0.45 that are intended:
 - Enter, Tab and Backspace never report releases unless all keys are reported, also with modifiers.
 - NumLock and CapsLock are not reported for the release of a key that produces text.
 - Pressing CapsLock reports the lock as set.
+- Ctrl and + changes the size of the text and never reaches the program.
 """
 import os
 import shutil
