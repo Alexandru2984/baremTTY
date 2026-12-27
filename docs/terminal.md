@@ -103,9 +103,31 @@ were used for it are not reported, nor are their releases.
 the bytes. The intended differences are listed there; most are releases of Enter, Tab and Backspace
 together with modifiers, which the text of the protocol excludes and kitty reports.
 
-Keys that the terminal uses itself never reach the program, nor do their releases: Ctrl+Shift+C and V,
+Keys that the terminal uses itself never reach the program, nor do their releases: Ctrl+Shift+C, V, F and F11,
 Ctrl with +, - and 0, Shift+Insert, and Shift with Page Up, Page Down, Home and End while the normal
 screen is shown.
+
+## Search
+
+Ctrl+Shift+F opens a line at the bottom, or at the top if it would cover the match. The text is looked for while it
+is typed, from the visible part towards older output:
+
+| Key | Effect |
+|---|---|
+| Enter, Up | the next older match |
+| Shift+Enter, Down | the next newer one |
+| Backspace | removes a character |
+| Ctrl+Shift+V | adds the first line of the clipboard |
+| Ctrl+Shift+C | copies the match, which is selected |
+| Esc | closes the line. The view and the selection stay |
+
+After the last match the search goes on at the other end. Capital and small letters are the same until the text
+contains a capital one; this covers the Latin, Greek and Cyrillic alphabets, without the Turkish `i`. Lines that were
+wrapped count as one, and there are no regular expressions. While the line is open, the program gets no keys, but its
+output goes on.
+
+Every change of the text searches again. If nothing is found, a million lines of 75 characters take 0.1 to 0.6 s
+(Ryzen 9 9955HX in power-saving mode, December 2026); the history has 10000 lines unless it is configured.
 
 ## Links
 

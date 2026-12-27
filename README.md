@@ -55,7 +55,7 @@ latency and frame pacing.
 - Wayland on x86-64 Linux only. No X11, no GPU renderer.
 - Only the first seat is used. Input methods were tested with that of GNOME only.
 - No bidirectional layout: Arabic and Hebrew appear from left to right and unjoined.
-- No tabs, search in the history, drag and drop or images. Blinking text is steady.
+- No tabs, drag and drop or images. Blinking text is steady.
 - Ligatures are off by default. Emoji fonts in the formats SVG and COLR version 1 are not supported.
 - `TERM` is `xterm-256color`; the terminfo entry of baremTTY is [optional](docs/terminal.md#terminfo).
 - Vim, Neovim, Zsh, Fish, SSH and the current versions of agents for programming
@@ -80,6 +80,7 @@ make install                        # into ~/.local, with a desktop entry
 | Ctrl+Shift+C, Ctrl+Shift+V or Shift+Insert | copy, paste |
 | Middle button | paste the primary selection |
 | Shift+Page Up, Shift+Page Down, Shift+Home, Shift+End, wheel, scroll bar | look at the history |
+| Ctrl+Shift+F | [search](docs/terminal.md#search) the screen and the history |
 | Ctrl+Plus, Ctrl+Minus, Ctrl+0, Ctrl+wheel | size of the text |
 | Drag, double click, triple click | select characters, words, lines |
 | Click in the command line | move the cursor of the shell there |

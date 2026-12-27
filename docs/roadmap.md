@@ -8,13 +8,14 @@ change as earlier ones are finished.
 | 0.1 | From Assembly to Pixels | window, software renderer, text, input, SIMD kernels |
 | 0.2 | Terminal foundation | PTY, shell, escape sequence parser, screen grid, key encoding, selection and copying, font fallback |
 | 0.3 | Correctness and compatibility | grapheme clusters, shaping, ligatures, color emoji, keyboard protocol, links, settings, fractional scales, fuzzing, latency and pacing measurements |
-| 0.4 | GPU rendering | OpenGL through EGL, next to the software renderer |
-| later | | XCB backend, Vulkan, search in the history, advanced UI, agent workspaces |
+| 0.4 | Everyday use | dead keys, compose sequences, input methods, search in the history, all frames under load |
+| 0.5 | GPU rendering | OpenGL through EGL, next to the software renderer |
+| later | | XCB backend, Vulkan, advanced UI, agent workspaces |
 | 1.0 | Daily driver candidate | stable enough to replace another terminal |
 
-0.1 to 0.3 are finished, see the [changelog](../CHANGELOG.md).
+0.1 to 0.3 are finished, and what is done of 0.4 is in the [changelog](../CHANGELOG.md) too.
 
-Known weaknesses of 0.3:
+Known weaknesses:
 
 - Ghostty takes in plain text faster (see [benchmarks](benchmarks.md)). baremTTY reads and interprets on
   one thread, taking turns; reading on a second one is the next thing to try.

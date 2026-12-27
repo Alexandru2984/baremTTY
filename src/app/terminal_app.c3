@@ -54,7 +54,8 @@ struct TerminalApp (WindowHandler)
 	<* The frame shown last, 0 if there was none. *>
 	ulong shown;
 	CursorLook cursor;
-	Preedit preedit;
+	InputText preedit;
+	SearchBar search;
 	Rect thumb;
 	uint background;
 
@@ -165,6 +166,7 @@ fn void TerminalApp.start_terminal(&self, Problems* problems)
 
 fn void TerminalApp.free(&self)
 {
+	self.close_search();
 	if (self.window) self.window.close();
 	if (self.pty.pid || self.pty.master) self.pty.close();
 	self.terminal.free();
@@ -242,6 +244,7 @@ fn void TerminalApp.draw(&self, Framebuffer* target, FrameInfo* info) @dynamic
 	if (self.bar_changed > self.shown) damage.add(view.bar_track());
 	// Any change of the link redraws all rows.
 	if (view.hovered_link) view.draw_status(target, terminal.link_uri(view.hovered_link));
+	if (self.search.active) self.draw_search(target);
 
 	if (self.layout_changed > self.shown)
 	{
@@ -271,7 +274,8 @@ fn void TerminalApp.tell_cursor(&self)
 	Cursor* cursor = &self.terminal.cursor;
 	int column = cursor.x;
 	if (self.preedit.active()) column = self.preedit.place(cursor.x, view.columns).caret;
-	Rect row = view.row_area(cursor.y);
+	if (self.search.active) column = self.search_caret();
+	Rect row = view.row_area(self.search.active ? self.search_row() : cursor.y);
 	double factor = view.scale.factor();
 	self.window.set_text_cursor({
 		(int)((double)(row.x + column * view.cell_width) / factor),
@@ -308,6 +312,7 @@ fn void? TerminalApp.update_layout(&self, FrameInfo* info)
 	if (!same_size)
 	{
 		terminal.resize(view.columns, view.rows);
+		self.search_resized();
 		self.drag = NOTHING;
 	}
 	self.pty.resize(view.columns, view.rows, view.columns * view.cell_width, view.rows * view.cell_height);
@@ -317,6 +322,15 @@ fn void? TerminalApp.update_layout(&self, FrameInfo* info)
 fn void TerminalApp.find_changes(&self)
 {
 	Terminal* terminal = &self.terminal;
+	SearchBar* search = &self.search;
+	self.view.matches = {};
+	if (search.active)
+	{
+		// Any output can add or remove some.
+		search.visible_count = terminal.visible_matches(&search.needle, search.visible);
+		self.view.matches = search.visible[:search.visible_count];
+		terminal.touch_all();
+	}
 	CursorLook cursor = {
 		.visible = !terminal.modes.hide_cursor && !self.blinked_off && !self.preedit.active() && terminal.cursor.y + terminal.view < terminal.rows,
 		.focused = self.focused,
@@ -527,6 +541,12 @@ fn void TerminalApp.key_event(&self, KeyEvent* event) @dynamic
 		self.own_key = 0;
 		return;
 	}
+	if (self.search.active && !event.is_modifier())
+	{
+		if (event.pressed) self.own_key = event.code;
+		self.search_key(event);
+		return;
+	}
 	long received = (long)clock::now();
 	DString bytes;
 	bytes.init(mem);
@@ -538,6 +558,11 @@ fn void TerminalApp.key_event(&self, KeyEvent* event) @dynamic
 <* From a dead key and a letter, or a compose sequence. *>
 fn void TerminalApp.text_entered(&self, String text) @dynamic
 {
+	if (self.search.active)
+	{
+		self.enter_search_text(text);
+		return;
+	}
 	long received = (long)clock::now();
 	DString bytes;
 	bytes.init(mem);
@@ -548,6 +573,11 @@ fn void TerminalApp.text_entered(&self, String text) @dynamic
 
 fn void TerminalApp.preedit_changed(&self, String text, int begin, int end) @dynamic
 {
+	if (self.search.active)
+	{
+		self.show_search(text, begin, end);
+		return;
+	}
 	self.preedit.set(text, begin, end, self.terminal.ambiguous_width);
 	if (self.preedit.active()) self.scroll_view(-self.terminal.view);
 	self.terminal.refresh_row(self.terminal.cursor.y);
@@ -602,6 +632,10 @@ fn bool TerminalApp.shortcut(&self, KeyEvent* event)
 		case 'C':
 			if (!held.shift) return false;
 			self.copy_selection();
+		case 'f':
+		case 'F':
+			if (!held.shift) return false;
+			self.open_search();
 		case 'v':
 		case 'V':
 			if (!held.shift) return false;
@@ -650,6 +684,11 @@ fn void TerminalApp.copy_selection(&self, bool primary = false)
 
 fn void TerminalApp.text_pasted(&self, String text) @dynamic
 {
+	if (self.search.active)
+	{
+		self.enter_search_text(text);
+		return;
+	}
 	DString bytes;
 	bytes.init(mem);
 	defer bytes.free();

@@ -1,16 +1,16 @@
 <*
- Text that an input method is still working on. It is shown over the row of the cursor, underlined,
- but belongs neither to the screen nor to the program before it is finished.
+ A short text that is being entered and belongs to the terminal itself, not to the program: what an
+ input method is still working on, and what is searched for.
 *>
 module bt::app;
 import std::math @norecurse, std::core::string::conv;
 import bt::gfx, bt::term, bt::text, bt::unicode;
 
-<* Input methods send a few words. Whatever is longer than this is not shown. *>
-const int MAX_PREEDIT @private = 256;
+<* A few words. Whatever is longer than this is not shown. *>
+const int MAX_INPUT_TEXT @private = 256;
 
 <* One grapheme cluster. *>
-struct PreeditPart @private
+struct TextPart @private
 {
 	int first;
 	int count;
@@ -19,29 +19,29 @@ struct PreeditPart @private
 	bool marked;
 }
 
-struct Preedit
+struct InputText
 {
-	uint[MAX_PREEDIT] codepoints;
-	PreeditPart[MAX_PREEDIT] parts;
+	uint[MAX_INPUT_TEXT] codepoints;
+	TextPart[MAX_INPUT_TEXT] parts;
 	int part_count;
 	int codepoint_count;
 	<* The number of parts before the caret, -1 if it is hidden. *>
 	int caret;
 }
 
-fn bool Preedit.active(&self) => self.part_count > 0;
+fn bool InputText.active(&self) => self.part_count > 0;
 
 <*
  @param begin : "Where the marked text or the caret is, in bytes of the text, -1 for nowhere"
 *>
-fn void Preedit.set(&self, String text, int begin, int end, int ambiguous_width)
+fn void InputText.set(&self, String text, int begin, int end, int ambiguous_width)
 {
 	self.part_count = 0;
 	self.codepoint_count = 0;
 	self.caret = -1;
 	Segmenter segmenter;
 	int offset;
-	while (text.len && self.codepoint_count < MAX_PREEDIT)
+	while (text.len && self.codepoint_count < MAX_INPUT_TEXT)
 	{
 		sz size = text.len;
 		Char32? decoded = conv::utf8_to_char32(text.ptr, &size);
@@ -58,7 +58,7 @@ fn void Preedit.set(&self, String text, int begin, int end, int ambiguous_width)
 		self.codepoints[self.codepoint_count++] = codepoint;
 		if (self.part_count && segmenter.joins(class))
 		{
-			PreeditPart* last = &self.parts[self.part_count - 1];
+			TextPart* last = &self.parts[self.part_count - 1];
 			last.count++;
 			if (codepoint == 0xFE0F) last.width = 2;
 			continue;
@@ -75,7 +75,7 @@ fn void Preedit.set(&self, String text, int begin, int end, int ambiguous_width)
 }
 
 <* Where the preedit goes in a row of `columns`, so that its end or the caret can be seen. *>
-struct PreeditPlace
+struct TextPlace
 {
 	<* The first part that is shown. *>
 	int first;
@@ -84,11 +84,11 @@ struct PreeditPlace
 	int caret;
 }
 
-fn PreeditPlace Preedit.place(&self, int cursor, int columns)
+fn TextPlace InputText.place(&self, int cursor, int columns)
 {
 	int total;
 	foreach (&part : self.parts[:self.part_count]) total += part.width;
-	PreeditPlace place = { .column = math::clamp(columns - total, 0, cursor) };
+	TextPlace place = { .column = math::clamp(columns - total, 0, cursor) };
 	int last = self.caret < 0 ? self.part_count : self.caret;
 	int before;
 	foreach (&part : self.parts[:last]) before += part.width;
@@ -98,21 +98,25 @@ fn PreeditPlace Preedit.place(&self, int cursor, int columns)
 	return place;
 }
 
-fn void View.draw_preedit(&self, Framebuffer* target, Terminal* terminal, Preedit* preedit)
+<* How a text looks. *>
+struct TextLook
 {
-	Rect area = gfx::clip(self.row_area(terminal.cursor.y), target.width, target.height);
-	if (!area.width) return;
-	Framebuffer strip = { &target.row(area.y)[area.x], area.width, area.height, target.stride };
-	Canvas canvas = { &strip, self.kernels };
-	uint color = terminal.palette.foreground;
-	PreeditPlace place = preedit.place(terminal.cursor.x, self.columns);
+	uint color;
+	uint background;
+	uint marked;
+	uint caret;
+	bool underlined;
+}
+
+<* Draws a text into a strip that is as high as a row and `columns` wide. *>
+fn void View.draw_text(&self, Canvas* canvas, InputText* text, TextPlace place, int columns, TextLook look)
+{
 	int x = place.column;
-	foreach (&part : preedit.parts[place.first:preedit.part_count - place.first])
+	foreach (&part : text.parts[place.first:text.part_count - place.first])
 	{
-		if (x + part.width > self.columns) break;
-		uint background = part.marked ? self.selection_color : terminal.palette.background;
-		canvas.fill_rect({ x * self.cell_width, 0, part.width * self.cell_width, self.cell_height }, background);
-		uint[] codepoints = preedit.codepoints[part.first:part.count];
+		if (x + part.width > columns) break;
+		canvas.fill_rect({ x * self.cell_width, 0, part.width * self.cell_width, self.cell_height }, part.marked ? look.marked : look.background);
+		uint[] codepoints = text.codepoints[part.first:part.count];
 		Glyph* glyph;
 		if (part.count > 1)
 		{
@@ -122,12 +126,29 @@ fn void View.draw_preedit(&self, Framebuffer* target, Terminal* terminal, Preedi
 		{
 			glyph = self.font.glyph(codepoints[0], part.width, REGULAR);
 		}
-		if (glyph) self.font.draw_glyph(&canvas, glyph, x * self.cell_width, 0, color);
-		for (int i = 0; i < part.width; i++) self.underline(&canvas, x + i, 0, color);
+		if (glyph) self.font.draw_glyph(canvas, glyph, x * self.cell_width, 0, look.color);
+		if (look.underlined) for (int i = 0; i < part.width; i++) self.underline(canvas, x + i, 0, look.color);
 		x += part.width;
 	}
-	if (preedit.caret < 0) return;
+	if (text.caret < 0) return;
 	int thickness = math::max(self.scale.pixels(2), self.cell_height / 10);
-	int left = math::min(place.caret * self.cell_width, area.width - thickness);
-	canvas.fill_rect({ left, 0, thickness, self.cell_height }, terminal.palette.cursor);
+	int left = math::min(place.caret * self.cell_width, columns * self.cell_width - thickness);
+	canvas.fill_rect({ left, 0, thickness, self.cell_height }, look.caret);
+}
+
+<* Shows what an input method is working on, over the row of the cursor. *>
+fn void View.draw_preedit(&self, Framebuffer* target, Terminal* terminal, InputText* preedit)
+{
+	Rect area = gfx::clip(self.row_area(terminal.cursor.y), target.width, target.height);
+	if (!area.width) return;
+	Framebuffer strip = { &target.row(area.y)[area.x], area.width, area.height, target.stride };
+	Canvas canvas = { &strip, self.kernels };
+	TextLook look = {
+		.color = terminal.palette.foreground,
+		.background = terminal.palette.background,
+		.marked = self.selection_color,
+		.caret = terminal.palette.cursor,
+		.underlined = true,
+	};
+	self.draw_text(&canvas, preedit, preedit.place(terminal.cursor.x, self.columns), self.columns, look);
 }

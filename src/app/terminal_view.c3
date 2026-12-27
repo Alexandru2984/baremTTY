@@ -39,6 +39,8 @@ struct View
 	int title_height;
 	<* The number of the link to be underlined, 0 for none. *>
 	uint hovered_link;
+	<* What a search has found in the visible rows. *>
+	Match[] matches;
 
 	<* Colors of the row being drawn. *>
 	uint[] foreground;
@@ -405,5 +407,13 @@ fn void View.choose_colors(&self, Terminal* terminal, Cell[] cells, sz number)
 	{
 		self.foreground[x] = default_foreground;
 		self.background[x] = selected && terminal.is_selected(number, x) ? self.selection_color : default_background;
+	}
+	foreach (&match : self.matches)
+	{
+		if (number < match.start.line || number > match.end.line) continue;
+		int from = number == match.start.line ? match.start.x : 0;
+		int to = number == match.end.line ? match.end.x + 1 : self.columns;
+		uint found = blend(palette.colors[3], default_background, MATCH_OPACITY);
+		for (int x = from; x < math::min(to, self.columns); x++) if (!terminal.is_selected(number, x)) self.background[x] = found;
 	}
 }

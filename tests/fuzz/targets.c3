@@ -47,6 +47,7 @@ enum Operation : char
 	KEY,
 	SETTINGS,
 	DRAWN,
+	SEARCH,
 }
 
 <* An input is a size followed by operations: a kind, a length and that many bytes. *>
@@ -95,6 +96,8 @@ fn void run_terminal(char[] input)
 				t.cell_height = data.byte();
 			case DRAWN:
 				t.drawn();
+			case SEARCH:
+				search(&t, &data);
 		}
 		screen::check_invariants(&t);
 		check_links(&t);
@@ -102,6 +105,31 @@ fn void run_terminal(char[] input)
 		assert(t.clipboard.len() <= 1 << 20, "%d bytes for the clipboard", t.clipboard.len());
 		t.reply.clear();
 		out.clear();
+	}
+}
+
+<* Every match has to be on existing lines, and what is found has to be found again from there. *>
+fn void search(Terminal* t, Reader* data)
+{
+	char how = data.byte();
+	Point from = { t.grid.pushed + (sz)(short)data.word(), data.byte() };
+	Needle needle;
+	needle.set((String)data.data[math::min(data.position, data.data.len)..]);
+	Match match;
+	if (t.find(&needle, from, how & 1 != 0, how & 2 != 0, &match))
+	{
+		assert(t.find_line(match.start.line) && t.find_line(match.end.line), "a match is on a line that does not exist");
+		assert(!match.end.before(match.start) && match.end.x < t.columns);
+		Match again;
+		assert(t.find(&needle, match.start, true, true, &again));
+		assert(again.start.line == match.start.line && again.start.x == match.start.x);
+		if (how & 4) t.select_match(&match);
+	}
+	Match[20] visible;
+	int count = t.visible_matches(&needle, &visible);
+	foreach (&found : visible[:count])
+	{
+		assert(found.end.line >= t.grid.pushed - t.view && found.start.line < t.grid.pushed - t.view + t.rows);
 	}
 }
 
@@ -135,6 +163,13 @@ fn void generate_operations(Random* random, DString* out)
 		else
 		{
 			for (int j = 0; j < 12; j++) data.append_char((char)random.next());
+			if (operation == SEARCH)
+			{
+				// Something that has a chance to be found.
+				const String[*] COMMON = { "a", "b", " ", "0", "1", "e", "日", "\u0301", "A", "x" };
+				data.chop(4);
+				for (uint j = 0; j <= random.below(3); j++) data.append_string(COMMON[random.below(COMMON.len)]);
+			}
 		}
 		sz length = math::min(data.len(), (sz)255);
 		out.append_char((char)operation.ordinal);
@@ -395,9 +430,9 @@ fn void generate_config(Random* random, DString* out)
 {
 	const String[*] NAMES = {
 		"family", "size", "fallback", "ligatures", "color_emoji", "foreground", "palette", "style", "blink", "lines", "padding", "columns", "rows",
-		"program", "arguments", "term", "ambiguous_width", "clipboard_write", "backend", "cpu_path", "frame_limit", "frame_log", "x",
+		"program", "arguments", "term", "ambiguous_width", "input_method", "clipboard_write", "backend", "cpu_path", "frame_limit", "frame_log", "x",
 	};
-	const String[*] TABLES = { "font", "colors", "cursor", "scrollback", "window", "shell", "unicode", "security", "renderer", "diagnostics", "" };
+	const String[*] TABLES = { "font", "colors", "cursor", "scrollback", "window", "shell", "unicode", "keyboard", "security", "renderer", "diagnostics", "" };
 	const String[*] VALUES = {
 		"\"a\"", "'b'", "\"\\u00e9\"", "\"\\U0001F600\"", "\"\\", "\"", "\"\"\"", "1", "-1", "20", "1_000", "99999999999999999999", "+5", "1.5", "true", "false", "maybe",
 		"[]", "[\"a\"]", "[\"a\", 'b',]", "[ # x\n \"a\"\n]", "[", "[1]", "\"#ffffff\"", "\"bar\"", "\"wide\"", "\"auto\"", "", "# x", "{ a = 1 }",

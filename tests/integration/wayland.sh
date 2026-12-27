@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes opens_links guards_clipboard reads_settings selects_primary scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -174,6 +174,33 @@ type_on() {
 }
 
 # The keyboard protocol of kitty with two layouts. tests/integration/compare_keys.py covers all keys.
+# Matches are in the lines 40, 60 and 199 of 200, each in another column. The prompt is in the last row.
+searches() {
+    start_app -e sh -c 'i=0; while [ $i -lt 200 ]; do case $i in 40) echo "Needle";; 60) echo "$i a Needle";; 199) echo "$i a Needle";; *) echo "$i";; esac; i=$((i+1)); done; head -n 1 >typed'
+    local match=2f4c6e bar=3b4656 empty=10141a
+    type_keys -M ctrl -M shift f -m shift -m ctrl
+    expect_cell 1 29 "$bar"
+    type_keys needlex
+    expect_cell 6 28 "$empty"
+    type_keys -k BackSpace
+    expect_cell 6 28 "$match"
+    type_keys -M ctrl -M shift c -m shift -m ctrl
+    [ "$(wl-paste -n)" = Needle ] || fail "copied '$(wl-paste -n)'"
+    # Matches that were not visible are scrolled to the middle.
+    type_keys -k Return
+    expect_cell 10 15 "$match"
+    type_keys -k Return
+    expect_cell 0 15 "$match"
+    expect_cell 10 15 "$empty"
+    type_keys -M shift -k Return -m shift
+    expect_cell 10 15 "$match"
+    type_keys -k Escape
+    expect_cell 1 29 "$empty"
+    type_keys typed -k Return
+    finish
+    expect_file typed typed
+}
+
 # Dead keys and the Compose key. The sequence with → is one of the user's own.
 composes() {
     export HOME=$PWD
