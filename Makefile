@@ -36,7 +36,7 @@ C3C_FLAGS := --threads 4
 vpath %.asm asm/x86_64 asm/x86_64/framebuffer tests/native
 
 .PHONY: all dev release install uninstall install-terminfo clean \
-        test test-debug test-optimized test-wayland test-tmux test-terminfo test-applications test-fallback test-memory test-hardening test-resources soak fuzz \
+        test test-debug test-optimized test-wayland test-tmux test-terminfo test-applications test-gnome test-fallback test-memory test-hardening test-resources soak fuzz \
         bench bench-parser bench-render bench-latency bench-pacing bench-idle bench-build
 
 all: dev
@@ -73,6 +73,10 @@ test-terminfo: prepare
 test-applications: prepare
 	$(C3C) build screen-dump $(C3C_FLAGS)
 	tests/integration/applications.py $(BUILD)/test/screen-dump
+
+# In a GNOME Shell without a screen, inside of a sandbox.
+test-gnome: release
+	tests/integration/gnome.py $(BUILD)/release/baremtty
 
 # The unit tests on an emulated CPU without AVX2, and under Valgrind.
 test-fallback: test-optimized

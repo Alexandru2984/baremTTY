@@ -69,6 +69,7 @@ adds the optional [terminfo entry](terminal.md#terminfo).
 | `make test-wayland` | the release binary in headless compositors | sway, grim, wtype, wl-clipboard, python3; valgrind and qemu-user for two scenarios |
 | `make test-tmux` | random control sequences against tmux | tmux |
 | `make test-applications` | output of real programs against tmux | tmux and the programs |
+| `make test-gnome` | the release binary in a GNOME Shell without a screen: title bar, sizes, quick key presses | gnome-shell, bubblewrap, gdbus, the module `gi` of Python |
 | `make test-terminfo` | the terminfo entry | tic, infocmp |
 | `make test-fallback` | the units on an emulated CPU without AVX | qemu-user |
 | `make test-memory` | the units under Valgrind | valgrind |

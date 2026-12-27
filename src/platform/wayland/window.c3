@@ -82,6 +82,8 @@ struct Window
 	bool pending_fullscreen;
 	bool maximized;
 	bool fullscreen;
+	<* What was asked for last. The answer of the compositor takes a moment. *>
+	bool wanted_fullscreen;
 	<* The compositor has never demanded a size. *>
 	bool free_size;
 	<* Size of the frame that the compositor knows. *>
@@ -276,7 +278,8 @@ fn void Window.toggle_maximized(&self)
 
 fn void Window.toggle_fullscreen(&self)
 {
-	if (self.fullscreen)
+	self.wanted_fullscreen = !self.wanted_fullscreen;
+	if (!self.wanted_fullscreen)
 	{
 		self.toplevel.unset_fullscreen();
 	}
@@ -704,6 +707,7 @@ fn void on_surface_configure(void* data, XdgSurface* xdg_surface, uint serial) @
 	self.maximized = self.pending_maximized;
 	self.fixed_edges = self.pending_fixed;
 	self.fullscreen = self.pending_fullscreen;
+	self.wanted_fullscreen = self.fullscreen;
 	if (self.pending_width > 0 && !repeated) self.free_size = false;
 	self.configured = true;
 	// The acknowledged state only takes effect with the next commit, so draw even if the size
