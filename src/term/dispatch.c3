@@ -483,8 +483,10 @@ fn void Terminal.erase_display(&self, int what)
 			self.erase_cells(y, 0, x + 1);
 		case 2:
 			self.erase_rows(0, self.rows - 1);
+			self.expect_room();
 		case 3:
 			self.grid.clear_history();
+			self.expect_room();
 			self.view = 0;
 			self.selection = {};
 			self.touch_all();

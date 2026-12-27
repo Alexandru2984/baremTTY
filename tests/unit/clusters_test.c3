@@ -1,4 +1,19 @@
 <* Characters that consist of several code points, in the cells of the terminal. *>
+module bt::tests::clusters @private;
+import bt::term;
+
+<* More different clusters than the table holds, in 180 rows of 200. *>
+fn void fill_table(Terminal* t)
+{
+	for (int i = 0; i < 36000; i++)
+	{
+		t.print('a');
+		t.print(0x300 + (uint)i % 64);
+		t.print(0x300 + (uint)i / 64 % 64);
+		t.print(0x300 + (uint)i / 4096);
+	}
+}
+
 module bt::tests::clusters @test;
 import std::core::test, std::math;
 import bt::term @public, bt::unicode, bt::tests::screen;
@@ -234,15 +249,32 @@ fn void a_full_table_keeps_the_letters()
 	// Everything stays visible, so nothing can be dropped.
 	t.init(200, 200, 0);
 	defer t.free();
-	for (int i = 0; i < 36000; i++)
-	{
-		t.print('a');
-		t.print(0x300 + (uint)i % 64);
-		t.print(0x300 + (uint)i / 64 % 64);
-		t.print(0x300 + (uint)i / 4096);
-	}
+	fill_table(&t);
 	test::eq(t.clusters.entries.len, (sz)term::MAX_CLUSTERS);
 	test::eq(t.base_of(t.grid.line(179).at(100)), (uint)'a');
+	screen::check_invariants(&t);
+}
+
+fn void cut_clusters_are_an_exception()
+{
+	// Fills the table with clusters that are all still needed, so that collecting them was in vain.
+	Terminal t;
+	t.init(200, 20, 180);
+	defer t.free();
+	uint[1] single;
+	const String[*] EMPTYING = { "\e[2J\e[3J", "\ec\e[3J" };
+	foreach (sequence : EMPTYING)
+	{
+		fill_table(&t);
+		t.feed(sequence);
+		t.feed("\e[H\U0001F44D\U0001F3FD");
+		test::eq(t.text_of(t.grid.line(0).at(0), &single).len, 2L);
+	}
+	// Ordinary output pushes them out of the history. Long before all are gone there is room again.
+	fill_table(&t);
+	for (int i = 0; i < 100; i++) t.feed("\r\nplain");
+	t.feed("\e[H\U0001F44D\U0001F3FC");
+	test::eq(t.text_of(t.grid.line(0).at(0), &single).len, 2L);
 	screen::check_invariants(&t);
 }
 

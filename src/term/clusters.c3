@@ -28,8 +28,33 @@ struct ClusterTable
 	int used;
 	<* The first free entry plus one. *>
 	uint free;
-	<* Clusters that found no room since the last collection. *>
+	Collections collections;
+}
+
+<*
+ Decides when it is worth looking for entries that are not needed any more. That reads all cells, so
+ output that is made for this must not make it happen again and again.
+*>
+struct Collections
+{
+	<* Entries that found no room since the last collection. *>
 	int refused;
+	<* Grid.pushed at that time. *>
+	sz pushed;
+}
+
+<*
+ Whether to collect, when there is no room: the first time, after `patience` attempts in vain, or when a
+ quarter of the lines are new, which costs little compared with the output of these lines.
+*>
+fn bool Collections.due(&self, Grid* grid, int patience)
+{
+	// The numbers of lines start anew when the size changes.
+	sz pushed = grid.pushed - self.pushed;
+	bool due = self.refused % patience == 0 || pushed < 0 || pushed > (grid.limit + grid.rows) / 4;
+	if (due) *self = { .pushed = grid.pushed };
+	self.refused++;
+	return due;
 }
 
 struct ClusterEntry @private
@@ -170,18 +195,27 @@ fn uint Terminal.base_of(&self, Cell cell) @inline
 	return cell.codepoint & CLUSTER ? self.clusters.get(cell.codepoint)[0] : cell.codepoint;
 }
 
+<*
+ After the screen or the history was emptied, much may be free. Without a history it costs little to
+ look, but with one these few bytes of output would cause a lot of work.
+*>
+fn void Terminal.expect_room(&self)
+{
+	if (self.primary.history) return;
+	self.clusters.collections.refused = 0;
+	self.links.collections.refused = 0;
+}
+
 fn uint? Terminal.intern(&self, uint[] text)
 {
 	uint? number = self.clusters.intern(text);
 	if (try number) return number;
-	// Collecting reads all cells. If hardly anything becomes free, output that is made for this
-	// must not make it happen again and again.
-	if (self.clusters.refused++ % (MAX_CLUSTERS / 8) == 0)
+	if (self.clusters.collections.due(&self.primary, MAX_CLUSTERS / 8))
 	{
 		self.clusters.mark(&self.primary);
 		self.clusters.mark(&self.alternate);
 		self.clusters.sweep();
-		if (self.clusters.used < MAX_CLUSTERS * 7 / 8) self.clusters.refused = 0;
+		if (self.clusters.used < MAX_CLUSTERS * 7 / 8) self.clusters.collections.refused = 0;
 	}
 	return self.clusters.intern(text);
 }

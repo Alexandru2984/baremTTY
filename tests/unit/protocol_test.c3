@@ -187,6 +187,18 @@ fn void unused_links_make_room() => @pool()
 	assert(found > 100, "only %d links are left", found);
 }
 
+fn void links_return_when_there_is_room() => @pool()
+{
+	Terminal t;
+	t.init(100, 10, 100);
+	defer t.free();
+	// All of them are visible, so nothing can be dropped, and the last ones are not stored.
+	for (int i = 0; i < term::MAX_LINKS + 20; i++) t.feed(string::tformat("\e]8;;http://%d/\ax", i));
+	assert(!t.link_uri(t.link_at(t.cursor.x - 1, t.cursor.y)).len, "the table holds more than its maximum");
+	t.feed("\e]8;;\a\e[2J\e[3J\e[H\e]8;;http://new/\ax");
+	test::eq(t.link_uri(t.link_at(0, 0)), "http://new/");
+}
+
 // ---- Clipboard ----
 
 fn void the_clipboard_is_protected()

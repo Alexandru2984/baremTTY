@@ -33,7 +33,7 @@ struct LinkTable
 	uint[LINK_BUCKETS] buckets;
 	uint free;
 	int used;
-	long refused;
+	Collections collections;
 }
 
 fn void LinkTable.free_all(&self)
@@ -110,11 +110,10 @@ fn uint Terminal.intern_link(&self, String uri, String id)
 		}
 		else
 		{
-			// As for clusters: output made for this must not cause a collection each time.
-			if (table.refused++ % (MAX_LINKS / 8) != 0) return 0;
+			if (!table.collections.due(&self.primary, MAX_LINKS / 8)) return 0;
 			self.collect_links();
 			if (!table.free) return 0;
-			table.refused = 0;
+			table.collections.refused = 0;
 		}
 	}
 	uint number = table.free;

@@ -253,6 +253,7 @@ fn void Terminal.reset(&self)
 	self.reset_tabs();
 	self.palette = self.defaults.palette;
 	self.erase_rows(0, self.rows - 1);
+	self.expect_room();
 }
 
 // ---- Damage ----
