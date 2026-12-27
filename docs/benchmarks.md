@@ -8,7 +8,7 @@
 | Are frames shown in time? | [Frame pacing](#frame-pacing) | `make bench-pacing` |
 | What does a window cost that does nothing? | [Idle windows](#idle-windows) | `make bench-idle` |
 | How long does it take to draw a frame? | [Drawing](#drawing) | `make bench-render` |
-| Does it need more and more? | [Long runs](#long-runs) | `make soak` |
+| Does it need more and more? | [Long runs](#long-runs) | `make soak`, `make everyday` |
 | Is the assembly worth it? | [Rectangle kernels](#rectangle-kernels) | `make bench` |
 
 These are different things, and one number cannot stand for another: a terminal that takes in output quickly
@@ -20,7 +20,7 @@ ends at the compositor. Unless it says otherwise, that compositor is sway *witho
 rate; they do not prove that a real screen with 165 or 240 Hz shows every frame. For that there is a
 [mode for your own screen](#on-your-own-screen).
 
-All were measured on 2026-12-26 on this machine:
+All were measured on 2026-12-26, the [hours of ordinary use](#hours-of-ordinary-use) a day later, on this machine:
 
 | | |
 |---|---|
@@ -35,7 +35,7 @@ All were measured on 2026-12-26 on this machine:
 A desktop session was running and the load average was between 0.5 and 1. The frequency was not fixed, and
 sleeping cores need time to wake up. That shows most where little happens, as with single keys.
 
-The raw results are in `benchmarks/results/0.3.0`, with every single value. They are those of commit `329b416`; later
+The raw results are in `benchmarks/results/0.3.0`, with every single value, and those of the long runs in `0.4.0`. They are those of commit `329b416`; later
 ones changed nothing that is measured here.
 
 ## Terminals compared
@@ -365,7 +365,35 @@ each round it takes a picture of the same screen.
 All pictures were the same, all 1260 windows ended with status 0, and afterwards the terminal used no CPU time.
 The most resident memory was 160 MiB, with the largest font and a full history. The first run of this test
 failed. It showed that the scroll bar could be in the wrong place after a change of the width, and that clusters
-were cut although there was room for them again; both are corrected. Runs of several hours have **not** been made.
+were cut although there was room for them again; both are corrected.
+
+### Hours of ordinary use
+
+`make everyday MINUTES=360` uses one window like a person: a virtual keyboard and pointer do 34 or 35 things in random
+order, with pauses, and every result is checked. Among them are commands with mistakes, pipelines, Vim, Neovim, less, htop, tmux,
+Git, SSH, other shells, a million lines at once, random bytes, copying, pasting, searching, dragging files, changes of the size and
+the scale, a screen that disappears, and a terminal that is stopped for a while. Two windows ran side by side with 0.4.0,
+in a window of 1280x800 pixels:
+
+| | History cleared at times | History never cleared |
+|---|--:|--:|
+| Duration | 6 h | 5 h 37 min |
+| Rounds, things done | 161, 5635 | 147, 5292 |
+| Failures | 0 | 0 |
+| Memory without the frames, median of the first and the last quarter | 40.1, 40.5 MiB | 41.9, 42.6 MiB |
+| Most resident memory | 119 MiB | 117 MiB |
+| Open files, threads, in every round | 7, 1 | 7, 1 |
+| From Enter to the next prompt, first and last quarter | 2.2, 1.7 ms | 2.2, 1.7 ms |
+| CPU time of the terminal | 383 s | 399 s |
+
+The memory after a round was between 30 and 64 MiB, depending on what the history held. A slope over that much noise says
+little: 0.1 ± 0.7 and 0.8 ± 0.5 MiB per hour over the whole time, and nothing measurable in the second half. So similar
+output was repeated without pauses for 70 s in four more windows, by a script that was not kept, and measured after the same
+lines each time. In 1900 repetitions the memory
+stayed the same to 0.1 MiB in three of them after the first eighth, and fell in the fourth. Nothing is lost, then.
+
+What this does not show: other compositors, real hardware such as a laptop that sleeps, a history of more than 10 000 lines,
+and days instead of hours. The time to the next prompt includes the shell, and why it became shorter is unknown.
 
 ## Drawing
 

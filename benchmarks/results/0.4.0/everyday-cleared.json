@@ -1,0 +1,179 @@
+{
+  "seed": 20261227,
+  "seconds": 21637,
+  "rounds": 161,
+  "activities": 5635,
+  "machine": {
+    "date": "2026-12-27 17:52:21 +0200",
+    "cpu": "AMD Ryzen 9 9955HX 16-Core Processor",
+    "kernel": "7.0.0-48-generic",
+    "governor": "powersave",
+    "load": [
+      0.3857421875,
+      0.46337890625,
+      0.458984375
+    ],
+    "compositor": "sway version 1.11"
+  },
+  "lost": null,
+  "early": {
+    "anonymous_mib": 40.095,
+    "private_mib": 51.53,
+    "files": 7.0,
+    "threads": 1.0,
+    "answer_ms": 2.205
+  },
+  "late": {
+    "anonymous_mib": 40.545,
+    "private_mib": 45.945,
+    "files": 7.0,
+    "threads": 1.0,
+    "answer_ms": 1.69
+  },
+  "peak_rss_mib": 119.4,
+  "cpu_seconds": 383.1,
+  "done": {
+    "commands": {
+      "times": 161,
+      "failed": 0
+    },
+    "pipelines": {
+      "times": 161,
+      "failed": 0
+    },
+    "floods": {
+      "times": 161,
+      "failed": 0
+    },
+    "mistakes": {
+      "times": 161,
+      "failed": 0
+    },
+    "garbage": {
+      "times": 161,
+      "failed": 0
+    },
+    "agent": {
+      "times": 161,
+      "failed": 0
+    },
+    "colors": {
+      "times": 161,
+      "failed": 0
+    },
+    "characters": {
+      "times": 161,
+      "failed": 0
+    },
+    "vim": {
+      "times": 161,
+      "failed": 0
+    },
+    "neovim": {
+      "times": 161,
+      "failed": 0
+    },
+    "pagers": {
+      "times": 161,
+      "failed": 0
+    },
+    "monitors": {
+      "times": 161,
+      "failed": 0
+    },
+    "multiplexer": {
+      "times": 161,
+      "failed": 0
+    },
+    "versions": {
+      "times": 161,
+      "failed": 0
+    },
+    "python": {
+      "times": 161,
+      "failed": 0
+    },
+    "nano": {
+      "times": 161,
+      "failed": 0
+    },
+    "ssh": {
+      "times": 161,
+      "failed": 0
+    },
+    "other_shells": {
+      "times": 161,
+      "failed": 0
+    },
+    "jobs": {
+      "times": 161,
+      "failed": 0
+    },
+    "resizing": {
+      "times": 161,
+      "failed": 0
+    },
+    "zooming": {
+      "times": 161,
+      "failed": 0
+    },
+    "fullscreen": {
+      "times": 161,
+      "failed": 0
+    },
+    "history": {
+      "times": 161,
+      "failed": 0
+    },
+    "searching": {
+      "times": 161,
+      "failed": 0
+    },
+    "copying": {
+      "times": 161,
+      "failed": 0
+    },
+    "pasting": {
+      "times": 161,
+      "failed": 0
+    },
+    "dropping": {
+      "times": 161,
+      "failed": 0
+    },
+    "windows": {
+      "times": 161,
+      "failed": 0
+    },
+    "composing": {
+      "times": 161,
+      "failed": 0
+    },
+    "hidden": {
+      "times": 161,
+      "failed": 0
+    },
+    "scales": {
+      "times": 161,
+      "failed": 0
+    },
+    "screens": {
+      "times": 161,
+      "failed": 0
+    },
+    "frozen": {
+      "times": 161,
+      "failed": 0
+    },
+    "idling": {
+      "times": 161,
+      "failed": 0
+    },
+    "end_of_round": {
+      "times": 161,
+      "failed": 0
+    }
+  },
+  "failures": [],
+  "messages": []
+}
