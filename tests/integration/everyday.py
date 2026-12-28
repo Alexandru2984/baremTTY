@@ -85,24 +85,25 @@ for i in range(rng.randrange(1, 9)):
     for at, part in enumerate(parts):
         sys.stdout.write(f"\033_G{keys if at == 0 else 'q=2'},m={int(at < len(parts) - 1)};{part}\033\\")
     print(f"\nwidth {width}, height {height}")
-if rng.random() < 0.3: sys.stdout.write("\033_Ga=d,q=2\033\\")
+if rng.random() < 0.3 and sys.argv[2:] != ["keep"]: sys.stdout.write("\033_Ga=d,q=2\033\\")
 """,
     # An agent for programming, imitated: a box below growing text, drawn again and again.
     "agent.py": r"""
 import random, sys, time
 rng = random.Random(int(sys.argv[1]))
+steps, pause = (int(sys.argv[2]), float(sys.argv[3])) if sys.argv[2:] else (rng.randrange(150, 400), 0.012)
 w = sys.stdout.write
 words = "Reading writing `src/main.c` größe 世界 the function returns ─ 👩‍💻 error: warning test passed".split()
 w("\x1b[?2004h\x1b[?25l")
 shown = 0
-for i in range(rng.randrange(150, 400)):
+for i in range(steps):
     text = " ".join(rng.choice(words) for _ in range(6))
     lines = [f"\x1b[38;2;215;119;87m{'✻✽✶✳✢·'[i % 6]}\x1b[39m \x1b[2mThinking… ({i}s)\x1b[22m", "╭" + "─" * 60 + "╮", "│ > " + "fix the bug"[: i % 12].ljust(57) + "│", "╰" + "─" * 60 + "╯"]
     w("\x1b[?2026h" + ("\x1b[2K\x1b[1A" * (shown - 1) + "\x1b[2K\x1b[G" if shown else ""))
     if rng.random() < 0.4: w(rng.choice(["", "\x1b[1m", "\x1b[48;2;34;92;43m+ ", "\x1b[48;2;122;41;54m- ", "\x1b[4:3m"]) + text + "\x1b[m\r\n")
     w("\r\n".join(lines) + "\x1b[?2026l"); sys.stdout.flush()
     shown = len(lines)
-    time.sleep(0.012)
+    time.sleep(pause)
 w("\r\n\x1b[?25h\x1b[?2004l")
 """,
     "colors.py": r"""
@@ -167,6 +168,9 @@ class Lost(Exception):
 
 class Desk:
     """The window, and the hands and eyes of whoever uses it."""
+
+    # The place of the window, of its tab counted from 1, how many tabs stay open, and what each remembers.
+    workspace, position, tab_count, history_lines = "1", 1, 1, 10000
 
     def __init__(self, session, terminal, keep, rng, keeps_history):
         from virtual_keyboard import VirtualKeyboard
@@ -299,6 +303,28 @@ class Desk:
     def window(self, command):
         self.session.message(f'[app_id="baremtty"] {command}')
 
+    def windows(self):
+        return self.session.message("-t", "get_tree").count('"app_id": "baremtty"')
+
+    def show(self, command, lines):
+        """Runs a command that prints this many lines, and returns the row of the first one."""
+        self.run(f"{self.clear}; {command}")
+        return 0
+
+    def search(self, text):
+        """Finds something that was printed before."""
+        self.press("leftctrl", "leftshift", "f")
+        self.type(text)
+        time.sleep(0.2)
+        self.same("the old line", self.copy(), text)
+        self.press("esc")
+
+    def shell(self):
+        """The process of the shell, if there is one."""
+        from session import children_of
+
+        return next(iter(children_of(self.pid)), None)
+
     def words(self, count):
         return " ".join(self.rng.choice(WORDS) for _ in range(count))
 
@@ -310,12 +336,12 @@ class Desk:
 
         for name in ("esc", "leftctrl", "leftshift", "leftalt"):
             self.keyboard.key(name, 0)
-        self.session.message("workspace 1")
+        self.session.message(f"workspace {self.workspace}")
         self.session.message("output HEADLESS-1 scale 1")
         self.window("floating disable")
         self.window("focus")
-        shell = children_of(self.pid)[:1]
-        for child in reversed(children_of(shell[0]) if shell else []):
+        shell = self.shell()
+        for child in reversed(children_of(shell) if shell else []):
             try:
                 os.kill(child, signal.SIGKILL)
             except ProcessLookupError:
@@ -394,7 +420,7 @@ def colors(d):
 
 
 def pictures(d):
-    d.run(f"python3 -I pictures.py {d.rng.randrange(10**6)}")
+    d.run(f"python3 -I pictures.py {d.rng.randrange(10**6)}{' keep' * d.keeps_history}")
 
 
 def characters(d):
@@ -666,16 +692,12 @@ def remembering(d):
     a, b = d.rng.randrange(10**4, 10**5), d.rng.randrange(10**4, 10**5)
     d.run(f"echo =$(({a} * {b}))=")
     for _ in range(3):
-        d.run(f"seq {d.rng.randrange(100, 2500)}")
+        d.run(f"seq {d.rng.randrange(100, d.history_lines // 4)}")
     d.type("less /etc/services\n")
     time.sleep(0.3)
     d.type("q")
     d.returned("less")
-    d.press("leftctrl", "leftshift", "f")
-    d.type(f"={a * b}=")
-    time.sleep(0.2)
-    d.same("the old line", d.copy(), f"={a * b}=")
-    d.press("esc")
+    d.search(f"={a * b}=")
 
 
 def copying(d):
@@ -683,13 +705,13 @@ def copying(d):
     pieces = ["größe", "世界", "ț", "👍🏽", "─┼─", "e\u0301", "a b", "|", "~/x", "日本"]
     lines = [" ".join(d.rng.choice(pieces + WORDS) for _ in range(d.rng.randrange(1, 11))) for _ in range(20)]
     (d.home / "known.txt").write_text("\n".join(lines) + "\n")
-    d.run(f"{d.clear}; cat known.txt")
+    top = d.show("cat known.txt", 20)
     time.sleep(0.2)
     first, last = sorted(d.rng.sample(range(20), 2))
-    d.mouse(d.cell(0, first), "press", d.cell(40, (first + last) // 2), d.cell(130, last), "release")
+    d.mouse(d.cell(0, top + first), "press", d.cell(40, top + (first + last) // 2), d.cell(130, top + last), "release")
     d.same("the selection", d.copy(), "\n".join(lines[first:last + 1]))
     time.sleep(0.6)
-    d.click(*map(int, d.cell(0, last).split()[1:]), times=3)
+    d.click(*map(int, d.cell(0, top + last).split()[1:]), times=3)
     d.same("the line", d.copy().rstrip("\n"), lines[last])
     d.press("leftshift", "end")
     time.sleep(0.6)
@@ -745,13 +767,14 @@ def dropping(d):
 def windows(d):
     """Another window, and back."""
     d.run("mkdir -p 'some where'; cd 'some where'")
+    before = d.windows()
     d.press("leftctrl", "leftshift", "n")
-    d.wait(lambda: d.session.message("-t", "get_tree").count('"app_id": "baremtty"') == 2, "the second window")
+    d.wait(lambda: d.windows() == before + 1, "the second window")
     time.sleep(0.8)
     d.type("pwd >../where.txt; seq 3000\n")
     d.file("where.txt", f"{d.home}/some where\n")
     d.type("exit\n")
-    d.wait(lambda: d.session.message("-t", "get_tree").count('"app_id": "baremtty"') == 1, "the end of the second window")
+    d.wait(lambda: d.windows() == before, "the end of the second window")
     time.sleep(0.3)
     d.run("cd")
 
@@ -763,7 +786,7 @@ def tabs(d):
         d.press("leftctrl", "leftshift", "t")
         time.sleep(0.5)
         d.type(f"seq {d.rng.randrange(1000, 300000)}; echo {i} >tab{i}.txt; sleep 0.{d.rng.randrange(1, 9)}; seq 3; echo end >end{i}.txt\n")
-    d.press("leftalt", "1")
+    d.press("leftalt", str(d.position))
     d.run("ls -la --color=always /etc")
     for _ in range(d.rng.randrange(8)):
         d.press(*d.rng.choice([("leftctrl", "tab"), ("leftctrl", "leftshift", "tab"), ("leftctrl", "pageup"), ("leftalt", str(d.rng.randrange(1, 6)))]))
@@ -772,11 +795,11 @@ def tabs(d):
         d.file(f"tab{i}.txt", f"{i}\n")
         d.file(f"end{i}.txt", "end\n")
     for i in range(count):
-        d.press("leftalt", "2")
+        d.press("leftalt", str(d.tab_count + 1))
         d.type(f"echo {i} >closed{i}.txt; exit\n")
         d.file(f"closed{i}.txt", f"{i}\n")
         time.sleep(0.2)
-    d.press("leftalt", "1")
+    d.press("leftalt", str(d.position))
     time.sleep(0.2)
 
 
@@ -790,9 +813,9 @@ def composing(d):
 def hidden(d):
     """Output while the window is on another workspace, where nothing is drawn."""
     d.type("seq 1500000; sleep 1\n")
-    d.session.message("workspace 2")
+    d.session.message("workspace elsewhere")
     d.pause(1, 4)
-    d.session.message("workspace 1")
+    d.session.message(f"workspace {d.workspace}")
     d.returned("seq")
     d.window("focus")
     time.sleep(0.3)
@@ -822,8 +845,8 @@ def screens(d):
     d.session.message(f"output {name} unplug")
     d.returned("seq")
     time.sleep(0.3)
-    d.window("move to workspace 1")
-    d.session.message("workspace 1")
+    d.window(f"move to workspace {d.workspace}")
+    d.session.message(f"workspace {d.workspace}")
     d.window("focus")
     time.sleep(0.4)
 
