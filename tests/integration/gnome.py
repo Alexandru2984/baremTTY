@@ -225,6 +225,8 @@ def takes_text_from_input_methods(gnome):
     wait_for(lambda: gnome.evaluate("Main.inputMethod.currentFocus !== null") == "true", "an active input method")
     wait_for(lambda: gnome.picture().find(RED), "the text of the program")
     before = gnome.picture()
+    # What the terminal says about its cursor. The input method itself only remembers it if IBus runs.
+    gnome.evaluate("Main.inputMethod.connect('cursor-location-changed', (_, r) => { global.testCursor = [r.get_x(), r.get_y(), r.get_height()].join(' '); }); 0")
     gnome.evaluate("Main.inputMethod.set_preedit_text('にほん', 3, 3, imports.gi.Clutter.PreeditResetMode.CLEAR)")
 
     def differences():
@@ -234,9 +236,17 @@ def takes_text_from_input_methods(gnome):
 
     # Three wide characters behind the two cells of the program, and the caret after them.
     wait_for(lambda: differences() and 18 <= min(differences()) < 22 and 70 <= max(differences()) < 76, "the unfinished text")
-    x, y, height = (int(gnome.evaluate(f"Main.inputMethod._cursorRect?.{name} ?? -1") or -1) for name in ("x", "y", "height"))
     left, top = before.find(RED)
-    assert abs(x - left - 72) < 3 and abs(y - top) < 6 and height == 18, f"the cursor is told to be at {x},{y}, height {height}, and the text is at {left},{top}"
+
+    def cursor_is_told():
+        # It can come later than the text.
+        told = gnome.evaluate("global.testCursor ?? ''").split()
+        if len(told) != 3:
+            return False
+        x, y, height = map(float, told)
+        return abs(x - left - 72) < 3 and abs(y - top) < 6 and height == 18
+
+    wait_for(cursor_is_told, "the place of the cursor")
     assert not Path("entered").exists()
     gnome.evaluate("Main.inputMethod.set_preedit_text(null, 0, 0, imports.gi.Clutter.PreeditResetMode.CLEAR)")
     gnome.evaluate("Main.inputMethod.commit('日本😀')")

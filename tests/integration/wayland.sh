@@ -39,6 +39,16 @@ wait_for() {
     fail "timed out waiting for: $*"
 }
 
+# process_ends PID: waits at most five seconds for the end of a process. `tail --pid` would need a file watch, and other
+# programs of the user may have taken all of them.
+process_ends() {
+    for _ in $(seq 250); do
+        kill -0 "$1" 2>/dev/null || return 0
+        sleep 0.02
+    done
+    return 1
+}
+
 start_sway() {
     export XDG_RUNTIME_DIR=$PWD/runtime
     mkdir -m 700 "$XDG_RUNTIME_DIR"
@@ -68,7 +78,7 @@ start_demo() { start_app --demo; }
 
 # finish [exit status]: waits for the application, bounded, and checks how it exited.
 finish() {
-    timeout 5 tail --pid="$app_pid" -f /dev/null || fail "the application did not exit"
+    process_ends "$app_pid" || fail "the application did not exit"
     wait "$app_pid"
     local status=$?
     [ "$status" -eq "${1:-0}" ] || fail "exit status $status instead of ${1:-0}: $(tail -n 5 app.log)"
@@ -464,7 +474,7 @@ drag() {
     wait_for grep -qE '^(accepted|refused)' source.log
     sleep 0.1
     button release
-    timeout 5 tail --pid="$source" -f /dev/null || { kill "$source"; echo 'nothing happened' >>source.log; }
+    process_ends "$source" || { kill "$source"; echo 'nothing happened' >>source.log; }
 }
 
 takes_drops() {
