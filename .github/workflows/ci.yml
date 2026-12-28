@@ -35,7 +35,9 @@ jobs:
             libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libpng-dev zlib1g-dev \
             fonts-dejavu-core fonts-noto-color-emoji fonts-noto-cjk \
             sway grim wtype wl-clipboard dbus-daemon tmux ncurses-bin valgrind qemu-user procps xkb-data desktop-file-utils less nano htop btop whiptail gdb \
-            vim neovim zsh fish openssh-client openssh-server
+            vim neovim zsh fish openssh-client openssh-server \
+            zsh-syntax-highlighting zsh-autosuggestions zsh-theme-powerlevel9k starship fzf mc ranger lazygit tig git-delta \
+            vim-airline vim-airline-themes vim-gitgutter vim-ctrlp vim-fugitive neovim-lualine
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install the C3 compiler
         run: |

@@ -18,7 +18,8 @@ them: each was used through a few of its functions, not all.
 
 ## Matrix
 
-Measured on Ubuntu 26.04 with 0.3.0; Vim, Neovim, Zsh, Fish and SSH later, see the [changelog](../CHANGELOG.md).
+Measured on Ubuntu 26.04 with 0.3.0; Vim, Neovim, Zsh, Fish and SSH later, and plugins and the rows below them with
+0.5.0-dev, see the [changelog](../CHANGELOG.md).
 
 | Program | Compared with tmux | In a window | By hand |
 |---|---|---|---|
@@ -36,12 +37,18 @@ Measured on Ubuntu 26.04 with 0.3.0; Vim, Neovim, Zsh, Fish and SSH later, see t
 | whiptail (newt) | menu | no | no |
 | Claude Code | imitated output only, see below | no | 0.2.0, by the owner: first functions |
 | OpenCode | imitated output only | no | 0.2.0, by the owner: first functions |
-| Codex CLI | imitated output only | no | **not checked** |
+| Codex CLI | imitated output only | no | 0.5.0-dev, by the owner: ordinary use |
 | Vim 9.1, Neovim 0.11 | inserting, splitting, searching, indenting, syntax colors, `世界` and emoji | typing, mouse, wheel, pasting, Ctrl and Shift with special keys; Neovim tells Ctrl+I from Tab | no |
 | Zsh 5.9, Fish 4.2 | history search, menu of completions | editing a command with `ß` and `世`, history, Ctrl+C | no |
+| Zsh with powerlevel9k, autosuggestions and syntax highlighting | prompt of two lines with Git, menu of completions, suggestions | looked at | no |
+| Bash and Fish with Starship 1.22 | prompt with Git, completion, an open quote | Bash looked at | no |
+| Vim with airline, gitgutter, ctrlp, fugitive | changes, splitting, searching for files, `:Git`, tabs, 24 bit colors | looked at | no |
+| Neovim with lualine, diagnostics, signs | changes, splitting, buffers, help | looked at | no |
+| fzf, Midnight Commander, ranger, lazygit, tig, delta | searching with a preview, menus, viewing, panels, history, two columns | looked at, except for ranger and tig | no |
 | SSH (OpenSSH 10.2) | no | size and resizing, `TERM`, Backspace after `世`, exit status; both ends on one machine | no |
 
-Vim and Neovim ran with `-u NONE`, Zsh with `-f` and Fish with `--no-config`: plugins and themes were not tried.
+Vim, Neovim, Zsh and Fish without plugins ran without any settings. The plugins are those of Ubuntu 26.04, with the settings in
+`tests/integration/applications.py`; collections like Oh My Zsh or LazyVim were not tried. Their icons need a font that has them.
 The tests are skipped if a program is not installed.
 
 **Images** were looked at in a window of a headless compositor: `kitten icat` 0.45.0 with PNG files and an animated GIF, of

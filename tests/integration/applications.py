@@ -51,8 +51,41 @@ w("\r\n\x1b[<u\x1b[?25h\x1b[?1004l\x1b[?2004l"); sys.stdout.flush()
 EDITING = [["ihello", "Escape", "yyp", "3p"], [":set number", "Enter"], [":split", "Enter"], ["dd", "u"], [":edit repository/file.c", "Enter", ":syntax on", "Enter"],
            ["C-d", "C-d", "C-u"], ["/größe2", "Enter", "n"], ["Oé 世界 👩\u200d👩\u200d👧 x", "Escape"], ["V", "5j", ">"], [":vsplit", "Enter", "C-w", "l", "G"], [":only", "Enter", "zz", "10x"]]
 
-# Name: the command, then keys for `tmux send-keys`, each group followed by a comparison. The last
-# number is how many seconds without output mean that the program is ready, if not 0.3.
+# Settings as people have them: plugins and themes from the packages of the distribution.
+SETTINGS = {
+    "zsh/.zshrc": r"""
+HISTFILE=; POWERLEVEL9K_MODE=awesome-patched
+POWERLEVEL9K_LEFT_PROMPT_ELEMENTS=(dir vcs); POWERLEVEL9K_RIGHT_PROMPT_ELEMENTS=(status history); POWERLEVEL9K_PROMPT_ON_NEWLINE=true
+autoload -U compinit; compinit -u -D; zstyle ':completion:*' menu select; zstyle ':completion:*' list-colors 'di=1;34'
+source /usr/share/powerlevel9k/powerlevel9k.zsh-theme
+source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+""",
+    "starship.bash": 'eval "$(starship init bash)"\n',
+    "starship.fish": "starship init fish | source\n",
+    "vimrc": """
+set nocompatible encoding=utf-8 laststatus=2 updatetime=100 mouse=a termguicolors cursorline number list listchars=tab:→\\ ,trail:·
+set rtp+=/usr/share/vim-airline,/usr/share/vim-airline-themes,/usr/share/vim-gitgutter,/usr/share/vim-ctrlp,/usr/share/vim-fugitive
+let g:airline_powerline_fonts = 1 | let g:airline#extensions#tabline#enabled = 1 | let g:airline_theme = 'dark'
+syntax on
+filetype plugin indent on
+""",
+    "init.lua": """
+vim.opt.rtp:append('/usr/share/nvim-lualine')
+vim.opt.termguicolors, vim.opt.cursorline, vim.opt.number, vim.opt.signcolumn, vim.opt.list = true, true, true, 'yes', true
+require('lualine').setup({ options = { icons_enabled = true }, tabline = { lualine_a = { 'buffers' } } })
+vim.diagnostic.config({ virtual_text = true })
+vim.api.nvim_create_autocmd('BufReadPost', { callback = function(e)
+    vim.diagnostic.set(vim.api.nvim_create_namespace('x'), e.buf, { { lnum = 2, col = 0, message = 'größe is not used 世界', severity = 1 } })
+end })
+""",
+    "config/lazygit/config.yml": "git: {autoFetch: false, autoRefresh: false}\ndisableStartupPopups: true\nupdate: {method: never}\n",
+}
+PROGRAMS = {"zsh, plugins": "zsh", "fzf": "fzf", "tig": "tig", "git, delta": "delta"}
+PROMPTS = [["echo größe", "Enter"], ["cd repository", "Enter"], ["ls /etc/s", "Tab", "Tab"], ["C-c", "false", "Enter"], ["echo 'open"], ["C-c", "clear", "Enter"]]
+
+# Name: the command, then keys for `tmux send-keys`, each group followed by a comparison. Then
+# how many seconds without output mean that the program is ready, if not 0.3, and files it needs.
 APPLICATIONS = {
     "bash": ("bash --norc --noprofile -i", [["echo hello wörld", "Enter"], ["ls -la /etc | head -20", "Enter"], ["echo abc def", "C-a", "C-k", "C-y", "M-b", "X", "Enter"],
                                              ["C-r", "wör"], ["C-g", "clear", "Enter"]]),
@@ -65,6 +98,18 @@ APPLICATIONS = {
     "zsh": ("zsh -f", [["echo hello", "Enter"], ["ls /etc | head", "Enter"], ["C-r", "hel"], ["C-c", "autoload -U compinit; compinit -D; zstyle ':completion:*' menu select", "Enter"],
                          ["ls /etc/s", "Tab", "Tab"], ["Down", "Right"], ["C-c", "print -P '%F{red}größe%f 世界'", "Enter"]], 1),
     "fish": ("fish --no-config", [["echo hello", "Enter"], ["ls /etc | head", "Enter"], ["ls /etc/s", "Tab"], ["Tab", "Down"], ["Escape", "C-u", "echo 'größe 世界'", "Enter"], ["ec"]]),
+    "zsh, plugins": ("ZDOTDIR=$HOME/zsh zsh", [*PROMPTS, ["ec"], ["Right", "C-u"]], 1, "/usr/share/powerlevel9k", "/usr/share/zsh-autosuggestions", "/usr/share/zsh-syntax-highlighting"),
+    "bash, starship": ("bash --noprofile --rcfile starship.bash -i", PROMPTS, 1, "/usr/bin/starship"),
+    "fish, starship": ("fish --no-config --init-command 'source starship.fish'", PROMPTS, 1, "/usr/bin/starship"),
+    "vim, plugins": ("vim -u vimrc repository/file.c", [[], ["ddjdd", "yyP"], [":vsplit", "Enter", "V", "3j"], ["Escape", "C-p"], ["fi"], ["Escape", ":Git", "Enter"], [":tabnew", "Enter", "iwörld 世界", "Escape"]],
+                     1.5, "/usr/share/vim-airline", "/usr/share/vim-gitgutter", "/usr/share/vim-ctrlp", "/usr/share/vim-fugitive"),
+    "nvim, plugins": ("nvim -u init.lua repository/file.c", [[], ["ddjdd", "yyP"], [":vsplit", "Enter", "V", "3j"], ["Escape", ":edit sample.txt", "Enter", "iwörld 世界"], ["Escape", ":h", "Enter"]], 1, "/usr/share/nvim-lualine"),
+    "fzf": ("seq -f 'größe %g 世界' 1000 | fzf --multi --border --preview 'seq {2}'", [[], ["7"], ["Tab", "Tab", "Up"], ["C-u", "C-k", "C-k"]]),
+    "mc": ("mc --nosubshell repository /usr/share", [[], ["Down", "Down", "F3"], ["F10", "F9", "Enter"], ["Escape", "Escape", "Tab", "End"], ["F1"]], 1),
+    "ranger": ("ranger --clean repository", [[], ["j", "j"], ["g", "/"], ["?"]], 1),
+    "lazygit": ("lazygit --path repository", [[], ["2", "Enter"], ["Escape", "4", "j", "j"], ["Enter"], ["?"]], 1),
+    "tig": ("cd repository && tig", [[], ["j", "j", "Enter"], ["Space"], ["h"]], 0.5),
+    "git, delta": ("git -C repository -c color.ui=always show | delta --paging=always --side-by-side --line-numbers --width 100", [[], ["Space"]]),
     # These stand still, or the numbers would change all the time.
     "htop": ("htop --delay=100", [["F2"], ["Down", "Down", "Right"], ["Escape", "F1"]]),
     "top": ("top -d 100", [["h"]]),
@@ -81,6 +126,9 @@ APPLICATIONS = {
 
 def prepare(home):
     (home / "agent.py").write_text(AGENT)
+    for name, text in SETTINGS.items():
+        (home / name).parent.mkdir(parents=True, exist_ok=True)
+        (home / name).write_text(text)
     # Its clock would print something every second.
     (home / "config/btop").mkdir(parents=True)
     (home / "config/btop/btop.conf").write_text('clock_format = ""\n')
@@ -119,12 +167,12 @@ def screen_of(captured):
 
 
 def check(dump, name, home):
-    command, steps, *pause = APPLICATIONS[name]
-    pause = pause[0] if pause else 0.3
-    program = command.split()[0]
+    command, steps, *more = APPLICATIONS[name]
+    pause = more[0] if more else 0.3
+    program = PROGRAMS.get(name, command.split()[0])
     if program == "vim" and shutil.which("vim.basic"):  # where Neovim is installed too, `vim` may start that
         command = command.replace("vim", "vim.basic", 1)
-    if not shutil.which(program):
+    if not shutil.which(program) or not all(map(os.path.exists, more[1:])):
         return "SKIPPED", "not installed"
     # Small images of a system have the program, but no pages.
     if program == "man" and not os.path.exists(subprocess.run(["man", "-w", "bash"], capture_output=True, text=True).stdout.strip()):

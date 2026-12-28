@@ -9,6 +9,8 @@
 - **Less memory for the history:** a line takes as much as its text and no longer the whole width. 100 000 lines of `seq` need 10 MiB
   instead of 216, and changing the size of the window or of the text no longer needs the history twice. It is also faster, and memory
   that becomes free is returned to the system. [Details](docs/benchmarks.md#the-memory-of-the-history)
+- **Tests** of shells and editors with plugins, and of fzf, Midnight Commander, ranger, lazygit, tig and delta.
+  [Details](docs/compatibility.md#matrix)
 - **After a crash** there is a report in `~/.local/state/baremtty` that says where it happened, without any text of the terminal.
   The next window names the file. [Details](docs/security.md#after-a-crash)
 - With the cursor far above the last line of text, a narrower window could show the wrong lines or lose some of the history.
