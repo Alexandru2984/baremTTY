@@ -52,6 +52,8 @@ jobs:
         run: make test-fallback
       - name: Protections of the executable
         run: make test-hardening
+      - name: Reports about crashes
+        run: make test-crashes
       - name: Fuzzing, regressions first
         run: make fuzz FUZZ_SECONDS=20
       - name: Unit tests under Valgrind

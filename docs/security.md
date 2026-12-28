@@ -50,6 +50,13 @@ the program, and every failure gives the same answer, so nothing can be learned 
 
 Sequences that exceed a limit are ignored as a whole, except that parameters are clamped.
 
+## After a crash
+
+A failed bounds check, a signal like SIGSEGV or a damaged heap ends the window with all its tabs. A report in
+`$XDG_STATE_HOME/baremtty` (`~/.local/state/baremtty`) then says why and in which functions, readable by the user only. It contains the
+version, the reason, addresses and names of functions, and nothing that was shown or typed. Nothing is sent anywhere. There is no core
+dump, because it would contain the text of all tabs. The names come from `/usr/bin/addr2line`, if there is one.
+
 ## Processes
 
 The program runs in a session of its own with the pseudoterminal as its controlling terminal. It
@@ -66,6 +73,7 @@ exit status yet; the kernel does the same for the foreground group of the pseudo
 | `make fuzz` | ten targets under AddressSanitizer and LeakSanitizer, guided by coverage |
 | `make test-memory` | the unit tests under Valgrind |
 | `make test-hardening` | the properties of the executable listed below |
+| `make test-crashes` | that the report about a crash is written, and without text of the terminal |
 | `make test-resources` | memory, open files, threads and wake-ups after floods of output, zooming, pasting and resizing |
 | `make test-wayland` | includes runs under Valgrind, if it is installed |
 

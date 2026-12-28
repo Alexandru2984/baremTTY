@@ -75,6 +75,7 @@ adds the optional [terminfo entry](terminal.md#terminfo).
 | `make test-fallback` | the units on an emulated CPU without AVX | qemu-user |
 | `make test-memory` | the units under Valgrind | valgrind |
 | `make test-hardening` | position independence, stack, RELRO, canaries | readelf |
+| `make test-crashes` | the report after seven ways to crash, by a program made for that | addr2line for the names of functions |
 | `make test-resources` | memory, files, threads and wake-ups under load | as `test-wayland` |
 | `make soak MINUTES=60` | the same, repeated for a given time | as `test-wayland` |
 | `make everyday MINUTES=60` | one window in constant use: commands, editors, tmux, SSH, floods, copying, dragging, other screens; every result is checked. `--history=keep` for the script never clears the history | as `test-wayland`; what is not installed is left out |

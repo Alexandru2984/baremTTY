@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text takes_drops opens_windows opens_tabs clicks_tabs marks_tabs sizes_hidden_tabs asks_before_closing keeps_no_zombies scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle shows_images images_as_text reads_image_files leaks_nothing leaks_no_tabs leaks_no_images draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text takes_drops opens_windows opens_tabs clicks_tabs marks_tabs sizes_hidden_tabs asks_before_closing keeps_no_zombies scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle shows_images images_as_text reads_image_files leaks_nothing leaks_no_tabs leaks_no_images draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes reports_crashes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -52,7 +52,7 @@ process_ends() {
 start_sway() {
     export XDG_RUNTIME_DIR=$PWD/runtime
     mkdir -m 700 "$XDG_RUNTIME_DIR"
-    export XDG_CONFIG_HOME=$PWD/config # never the settings of the user
+    export XDG_CONFIG_HOME=$PWD/config XDG_STATE_HOME=$PWD/state # never the files of the user
     unset DISPLAY WAYLAND_DISPLAY SWAYSOCK
     WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
         sway -c "$here/sway.conf" >sway.log 2>&1 &
@@ -1347,6 +1347,28 @@ scales() {
 
 closes() {
     start_demo
+    window kill
+    finish
+}
+
+reports_crashes() {
+    # shellcheck disable=SC2016
+    start_app -e bash -c 'trap "echo hup >signal; exit" HUP; echo secret-in-the-window; while :; do sleep 0.02; done'
+    [ ! -e state ] || fail 'something was written without a crash'
+    kill -SEGV "$app_pid"
+    finish 139 # not killed by the signal, which could leave a core dump with the text
+    wait_for expect_file signal hup
+    local report
+    report=$(echo state/baremtty/crash-*-*.txt)
+    [ "$(stat -c %a "$report")" = 600 ] || fail 'others can read the report'
+    grep -q '^SIGSEGV$' "$report" || fail 'the reason is missing'
+    grep -q 'Window.*run' "$report" || fail 'the names of the functions are missing'
+    ! grep -q 'secret' "$report" || fail 'the report has text of the window'
+    grep -qF "there is a report in $PWD/$report" app.log || fail 'nobody was told'
+    start_app
+    expect_pixel 9 530 3b4656 # the next window says it in the last row
+    type_keys a
+    expect_pixel 9 530 10141a
     window kill
     finish
 }

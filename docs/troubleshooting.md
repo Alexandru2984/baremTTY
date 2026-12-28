@@ -18,6 +18,7 @@ share it.
 | A click on a link does nothing | hold Ctrl, and Shift as well if the program uses the mouse. Only `http`, `https` and `mailto` are opened, with `xdg-open` |
 | Strange characters after a program crashed | it left modes turned on. Enter `reset` |
 | The cursor stops blinking | after ten seconds without a key or output, so that an idle window does not wake up |
+| The window vanishes, and the next one says that a window has crashed | that is a mistake in baremTTY. Please [report it](#reporting-a-problem) with the file that is named there |
 | Frames are missed | see below |
 
 ## Slow drawing
@@ -30,4 +31,5 @@ log of `--diagnostics` names the kernels in use: they should be `avx2` on a CPU 
 
 Useful are the version (`baremtty --version`), the compositor, the output of the program that looks
 wrong (`script -c PROGRAM output.txt` records it) and a screenshot. Remove secrets from recordings.
+After a crash there is a report in `~/.local/state/baremtty`, [without text of the terminal](security.md#after-a-crash).
 Problems of security are better reported privately, see [Security](security.md).

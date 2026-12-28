@@ -17,6 +17,7 @@ bt::input               src/input/               events, libxkbcommon keyboard s
 bt::gfx                 src/render/              framebuffer, canvas, kernels, dispatch, scaling
 bt::image               src/image/               pixels from PNG files and other data of programs
 bt::diag, bt::stats     src/diagnostics/         counters, log of the frames, timing statistics
+bt::crash               src/crash/               report about a crash
 bt::cpu                 src/cpu/                 CPU feature detection
 bt::wl                  generated + client.c3    libwayland bindings
                         asm/x86_64/              CPU probe and pixel kernels

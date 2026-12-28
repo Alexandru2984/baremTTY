@@ -91,6 +91,17 @@
       "c-sources-override": [],
       "linked-libraries-override": [ "png16", "z" ],
     },
+    // As optimized as the release.
+    "crash-test": {
+      "type": "executable",
+      "output": "build/test",
+      "build-dir": "build/obj-crash",
+      "opt": "O3",
+      "safe": true,
+      "sources-override": [ "tests/tools/crash.c3", "src/crash/**" ],
+      "c-sources-override": [],
+      "linked-libraries-override": [],
+    },
     "baremtty-bench": {
       "type": "executable",
       "output": "build/bench",

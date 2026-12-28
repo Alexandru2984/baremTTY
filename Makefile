@@ -36,7 +36,7 @@ C3C_FLAGS := --threads 4
 vpath %.asm asm/x86_64 asm/x86_64/framebuffer tests/native
 
 .PHONY: all dev release install uninstall install-terminfo clean \
-        test test-debug test-optimized test-wayland test-tmux test-terminfo test-applications test-gnome test-fallback test-memory test-hardening test-resources soak everyday workday fuzz \
+        test test-debug test-optimized test-wayland test-tmux test-terminfo test-applications test-gnome test-fallback test-memory test-hardening test-crashes test-resources soak everyday workday fuzz \
         bench bench-parser bench-render bench-latency bench-pacing bench-idle bench-build
 
 all: dev
@@ -87,6 +87,11 @@ test-memory: test-optimized
 
 test-hardening: release
 	tests/integration/hardening.sh $(BUILD)/release/baremtty
+
+# A program that crashes in several ways has to leave a report each time.
+test-crashes: prepare
+	$(C3C) build crash-test $(C3C_FLAGS)
+	tests/integration/crashes.sh $(BUILD)/test/crash-test
 
 # Memory, files, threads and CPU time under load, against fixed limits. `make soak MINUTES=240` goes on.
 test-resources: release

@@ -1,6 +1,6 @@
 module bt;
 import std::io, std::core::log, libc;
-import bt::app, bt::config;
+import bt::app, bt::config, bt::crash;
 
 fn int main(String[] args) => @pool()
 {
@@ -23,6 +23,7 @@ fn int main(String[] args) => @pool()
 		return 0;
 	}
 
+	crash::install(app::VERSION);
 	Problems problems;
 	problems.text.init(tmem);
 	options.load_config(&problems);

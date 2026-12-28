@@ -3,8 +3,8 @@
  tabs.c3 handles several of them.
 *>
 module bt::app;
-import std::io, std::core::log, std::math @norecurse, std::time;
-import bt::config, bt::gfx, bt::text, bt::term, bt::pty, bt::input, bt::platform, bt::platform::wayland, bt::diag;
+import libc, std::io, std::core::log, std::math @norecurse, std::time;
+import bt::config, bt::gfx, bt::text, bt::term, bt::pty, bt::input, bt::platform, bt::platform::wayland, bt::diag, bt::crash;
 
 const int LINES_PER_WHEEL_STEP @private = 3;
 
@@ -28,6 +28,8 @@ const long FOCUS_CLICK_TIME @private = 200_000_000;
 
 <* Heap that images and lines have left is given back to the system from this size on. *>
 const sz BYTES_WORTH_RETURNING @private = 16 * 1024 * 1024;
+<* So long after a crash new windows say where its report is. *>
+const long SECONDS_TO_TELL_CRASH @private = 600;
 const uint BAR_COLOR @private = 0x3B4656;
 const uint BAR_COLOR_ACTIVE @private = 0x6B7C94;
 
@@ -141,12 +143,24 @@ fn int? run_terminal(Options* options, KernelSet kernels, Problems* problems)
 		.log_frames = config.frame_log.len != 0,
 	}, &app)!;
 	app.watch(app.tab);
+	app.tell_crash();
 	defer if (config.diagnostics) app.report(kernels);
 	defer if (config.frame_log.len) app.write_frames(config.frame_log);
 	app.window.run()!;
 	if (app.failure) return app.failure~;
 	// Like other tools that run a command. The status of a shell is just that of its last one.
 	return app.exit_status;
+}
+
+<* Whoever has started the last window from a menu has only seen it vanish. *>
+fn void TerminalApp.tell_crash(&self)
+{
+	String report = crash::recent_report(SECONDS_TO_TELL_CRASH);
+	if (!report.len) return;
+	ZString home = libc::getenv("HOME");
+	String prefix = home && home.char_len() ? string::tformat("%s/", home) : "";
+	if (prefix.len && report.starts_with(prefix)) report = string::tformat("~/%s", report[prefix.len..]);
+	self.show_notice(string::tformat("A window has crashed: %s", report));
 }
 
 <* Empty for the shell of the user without any arguments. *>
