@@ -65,7 +65,7 @@ limits, and measurements of input latency and frame pacing.
 - Images only through the protocol of kitty, not Sixel or iTerm2, and [no animations](docs/terminal.md#images).
 - Ligatures are off by default. Emoji fonts in the formats SVG and COLR version 1 are not supported.
 - `TERM` is `xterm-256color`; the terminfo entry of baremTTY is [optional](docs/terminal.md#terminfo).
-- The current versions of agents for programming [were not tested](docs/compatibility.md#matrix) with this version.
+- Agents for programming are [only tried by hand](docs/compatibility.md#matrix), of the current ones Codex CLI.
 
 ## Build and run
 

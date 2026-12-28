@@ -53,7 +53,7 @@ class Session:
             # Default settings, whatever the user has configured.
             "XDG_CONFIG_HOME": str(self.directory / "empty"),
             "XDG_DATA_HOME": str(self.directory / "empty"),
-            "XDG_STATE_HOME": str(self.directory / "empty"),
+            "XDG_STATE_HOME": str(self.directory / "state"),
             "GSETTINGS_BACKEND": "memory",
             "GIO_USE_VFS": "local",
             "GTK_A11Y": "none",
@@ -99,6 +99,11 @@ class Session:
                 raise RuntimeError(complaint)
             time.sleep(0.01)
 
+    def show_crashes(self):
+        """The reports of baremTTY would be gone with the directory."""
+        for report in sorted((self.directory / "state" / "baremtty").glob("crash-*.txt")):
+            print(report.read_text(errors="replace"), file=sys.stderr, flush=True)
+
     def close(self):
         """Ends what was started here, and nothing else."""
         for process in reversed(self.processes):
@@ -110,6 +115,7 @@ class Session:
                     process.kill()
                     process.wait()
         self.processes = []
+        self.show_crashes()
         self.temporary.cleanup()
 
 

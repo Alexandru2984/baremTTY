@@ -28,7 +28,7 @@ sway_pid='' app_pid='' pointer_pid='' owner_pid=''
 
 # ---- Helpers ----
 
-fail() { echo "  $*" >&2; exit 1; }
+fail() { echo "  $*" >&2; cat state/baremtty/crash-*.txt >&2 2>/dev/null; exit 1; }
 
 # Polls a command for up to five seconds.
 wait_for() {
