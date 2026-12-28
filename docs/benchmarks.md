@@ -443,9 +443,46 @@ imitated agent, a build, a log, top, tmux. With 0.5.0-dev (`da4da7a`), on 2026-1
   repetitions, colors at 1.3 MiB, random bytes add nothing once the characters are there, and changes of the size end at 0.45 MiB after 40.
   The scripts for this were not kept.
 
-**Changing the font size with a long history is expensive.** A line takes the full width in memory, and twelve steps of
-Ctrl+Minus make 314 columns out of 139. One tab of 100 000 lines then needs 480 MiB instead of 212, for a moment both, which is probably
-where the 1565 MiB come from. After going back, 494 MiB were free but not returned to the system.
+**Changing the font size with a long history was expensive.** A line took the full width in memory, and twelve steps of
+Ctrl+Minus make 314 columns out of 139. One tab of 100 000 lines then needed 480 MiB instead of 212, for a moment both, which is probably
+where the 1565 MiB come from. After going back, 494 MiB were free but not returned to the system. The next section is about what
+was changed after this run.
+
+### The memory of the history
+
+Since then the history only keeps the cells up to the last character of a line. Private memory of a window of 139 columns
+with three tabs, each with 100 000 lines of `seq`, before (`f91ffe9`) and after the change:
+
+| | before | after |
+|---|--:|--:|
+| Full history | 649.6 MiB | 31.6 MiB |
+| After twelve steps of Ctrl+Minus, 314 columns | 1276 MiB | 36.5 MiB |
+| After going back | 1143.7 MiB | 36.5 MiB |
+| The most at any time | 1369 MiB | 52.4 MiB |
+
+These are the shortest lines, so the best case. Lines as long as the window is wide need as much as before, plus 24 bytes each as before.
+
+Time to divide 100 000 lines again, in milliseconds, without drawing, median of 5 runs on one core:
+
+| | 6 characters | 60 characters | 130 characters |
+|---|--:|--:|--:|
+| 140 to 139 columns | 40.0 → 2.8 | 64.0 → 17.2 | 65.9 → 36.2 |
+| 139 to 314 columns | 38.5 → 2.8 | 64.6 → 17.9 | 76.7 → 36.4 |
+| 40 to 20 rows | 20.8 → 0.5 | 21.3 → 0.7 | 1.8 → 0.2 |
+
+Output, `compare.py --rounds=6` with the method [above](#method), median and range in MB/s:
+
+| | plain text | colored | Unicode | screen updates | short lines | memory after it |
+|---|--:|--:|--:|--:|--:|--:|
+| before | 467 (420-573) | 361 (349-373) | 320 (317-325) | 443 (437-452) | 195 (190-200) | 55 MiB |
+| after | 666 (470-681) | 375 (352-378) | 310 (306-312) | 439 (428-446) | 185 (184-189) | 35 MiB |
+
+Lines are copied now when they leave the screen. That costs 5 % with lines of a single letter and 3 % with Unicode. Plain text became
+faster, but its values are spread so widely that the size of the gain is uncertain.
+
+`workday` ran twice for 8 minutes with the new program and other seeds: 0 failures. After two rounds the window with three tabs of up to 100 000 lines
+had 38 and 92 MiB in use, where the old program had 650 after two rounds. At most it had 118 and 150 MiB with the frames. Four hours were
+not repeated.
 
 ## Drawing
 

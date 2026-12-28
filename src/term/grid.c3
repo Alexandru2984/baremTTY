@@ -1,8 +1,9 @@
 <*
  Storage for the cells of one screen and the history above it.
 
- All lines live in a ring. Scrolling the whole screen only advances the position of its first
- row, and the line that falls out of the history is reused at the bottom.
+ All lines live in a ring. Scrolling the whole screen only advances the position of its first row. The rows of
+ the screen have cells for its whole width, which the new one at the bottom takes over from the one that leaves. In the history
+ a line keeps those that were written.
 *>
 module bt::term;
 import std::math;
@@ -45,6 +46,7 @@ $assert Cell::size == 16;
 
 struct Line
 {
+	<* A row of the screen, or a part of the store. *>
 	Cell[] cells;
 	<*
 	 Cells from here on are blank, whatever is in the memory. Most lines are short, and this saves
@@ -68,6 +70,10 @@ struct Grid
 	Line[] ring;
 	<* Position of the top row of the screen in `ring`. *>
 	sz first;
+	<* The cells of all rows of the screen, which are not in the order of the rows. *>
+	Cell[] screen;
+	<* Those of the history. *>
+	LineStore store;
 }
 
 <* @require columns > 0 && rows > 0 && limit >= 0 *>
@@ -78,19 +84,21 @@ fn void Grid.init(&self, int columns, int rows, sz limit)
 		.rows = rows,
 		.limit = limit,
 		.ring = mem::new_array(Line, rows + limit),
+		.screen = mem::alloc_array(Cell, (sz)rows * columns),
 	};
-	for (int y = 0; y < rows; y++) self.clear_line(y, {});
+	for (int y = 0; y < rows; y++) self.ring[y].cells = self.screen_row(y);
 }
 
 fn void Grid.free(&self)
 {
-	foreach (&line : self.ring)
-	{
-		if (line.cells.len) mem::free(line.cells);
-	}
+	self.store.free();
+	if (self.screen.len) mem::free(self.screen);
 	if (self.ring.len) mem::free(self.ring);
 	*self = {};
 }
+
+<* Room for a row of the screen, which only at first is the row with this number. *>
+fn Cell[] Grid.screen_row(&self, int y) => self.screen[(sz)y * self.columns:self.columns];
 
 <*
  Rows of the screen start at 0, lines of the history have negative numbers.
@@ -114,12 +122,6 @@ fn Line* Grid.line(&self, sz y) @inline
 fn void Grid.clear_line(&self, sz y, Cell blank)
 {
 	Line* line = self.line(y);
-	if (line.cells.len != self.columns)
-	{
-		if (line.cells.len) mem::free(line.cells);
-		line.cells = mem::alloc_array(Cell, self.columns);
-		line.used = 0;
-	}
 	line.fill(0, self.columns, blank);
 	line.wrapped = false;
 }
@@ -150,13 +152,27 @@ fn void Line.fill(&self, int from, int to, Cell cell)
 	for (int x = from; x < to; x++) self.cells[x] = {};
 }
 
-<* Moves the whole screen up by a row, into the history if there is one. *>
+<* Moves the whole screen up by a row, into the history if there is one. Only the background of `blank` counts. *>
 fn void Grid.push_line(&self, Cell blank) @inline
 {
+	Line* leaving = self.line(0);
 	self.first++;
 	if (self.first == self.ring.len) self.first = 0;
-	if (self.history < self.limit) self.history++;
 	self.pushed++;
+	if (self.limit)
+	{
+		if (self.history < self.limit)
+		{
+			self.history++;
+		}
+		else
+		{
+			self.store.drop_oldest();
+		}
+		*self.line((sz)self.rows - 1) = { .cells = leaving.cells };
+		self.store.keep(leaving);
+		if (!blank.background) return;
+	}
 	self.clear_line((sz)self.rows - 1, blank);
 }
 
@@ -195,6 +211,7 @@ fn void Grid.rotate(&self, int top, int bottom, int count, Cell blank)
 fn void Grid.clear_history(&self)
 {
 	self.history = 0;
+	self.store.free();
 }
 
 // ---- Changing the size ----
@@ -230,29 +247,34 @@ fn int Line.length(&self)
 struct Reflow @private
 {
 	Grid next;
-	<* Finished rows. Only the latest `next.ring.len` still exist. *>
+	<* Finished rows. Only the latest `next.ring.len` still exist, all of them in the store. *>
 	sz written;
-	Line* line;
-	int filled;
+	<* Rows from here on are too far below the cursor to be shown, and are not kept. *>
+	sz stop;
+	<* The row that is being filled. *>
+	Line line;
 }
 
 fn void Reflow.begin_row(&self)
 {
-	self.line = &self.next.ring[self.written % self.next.ring.len];
-	if (self.line.cells.len != self.next.columns)
-	{
-		if (self.line.cells.len) mem::free(self.line.cells);
-		self.line.cells = mem::alloc_array(Cell, self.next.columns);
-	}
-	self.line.wrapped = false;
-	self.filled = 0;
+	self.line.used = 0;
 }
 
 fn void Reflow.end_row(&self, bool wrapped)
 {
-	self.line.used = self.filled;
-	self.line.wrapped = wrapped;
-	self.written++;
+	Line row = self.line;
+	row.wrapped = wrapped;
+	self.take(row, false);
+}
+
+<* Adds a finished row, whose cells may be in the store already. *>
+fn void Reflow.take(&self, Line row, bool stored)
+{
+	sz number = self.written++;
+	if (number >= self.stop) return;
+	if (number >= self.next.ring.len) self.next.store.drop_oldest();
+	if (!stored) self.next.store.keep(&row);
+	self.next.ring[number % self.next.ring.len] = row;
 }
 
 fn void Reflow.add(&self, Cell cell)
@@ -261,13 +283,13 @@ fn void Reflow.add(&self, Cell cell)
 	int columns = self.next.columns;
 	if (cell.flags & WIDE && columns == 1) cell = {};
 	if (cell.flags & WIDE_TAIL && columns == 1) return;
-	if (cell.flags & WIDE && self.filled == columns - 1) self.line.cells[self.filled++] = { .flags = FILLER };
-	if (self.filled == columns)
+	if (cell.flags & WIDE && self.line.used == columns - 1) self.line.cells[self.line.used++] = { .flags = FILLER };
+	if (self.line.used == columns)
 	{
 		self.end_row(true);
 		self.begin_row();
 	}
-	self.line.cells[self.filled++] = cell;
+	self.line.cells[self.line.used++] = cell;
 }
 
 <*
@@ -283,14 +305,23 @@ fn void Grid.resize(&self, int columns, int rows, Position* cursor, Mark[] marks
 	int last = self.rows - 1;
 	while (last > cursor.y && !self.line(last).length()) last--;
 	bool was_full = last == self.rows - 1;
+	bool same_width = columns == self.columns;
 
-	Reflow flow;
+	Reflow flow = { .stop = sz::max };
 	flow.next = {
 		.columns = columns,
 		.rows = rows,
 		.limit = self.limit,
 		.ring = mem::new_array(Line, rows + self.limit),
+		.screen = mem::alloc_array(Cell, (sz)rows * columns),
 	};
+	flow.line.cells = mem::alloc_array(Cell, columns);
+	if (same_width)
+	{
+		// The lines of the history stay where they are.
+		flow.next.store = self.store;
+		self.store = {};
+	}
 	sz top;
 	sz cursor_row;
 	int cursor_x;
@@ -305,18 +336,16 @@ fn void Grid.resize(&self, int columns, int rows, Position* cursor, Mark[] marks
 		if (y == 0) top = flow.written;
 		bool has_cursor = y == cursor.y;
 
-		if (columns == self.columns)
+		if (same_width)
 		{
-			// Same width: take the row as it is.
-			@swap(line.cells, flow.line.cells);
 			if (has_cursor)
 			{
 				cursor_row = flow.written;
 				cursor_x = cursor.x;
+				flow.stop = cursor_row + rows;
 			}
 			for (; mark < marks.len && marks[mark].y == y; mark++) marks[mark].y = (int)flow.written;
-			flow.filled = line.used;
-			flow.end_row(line.wrapped);
+			flow.take(*line, y < 0);
 			continue;
 		}
 
@@ -327,45 +356,65 @@ fn void Grid.resize(&self, int columns, int rows, Position* cursor, Mark[] marks
 			if (has_cursor && x == cursor.x)
 			{
 				// The row of the next cell, which may be a new one.
-				cursor_row = flow.filled == columns ? flow.written + 1 : flow.written;
-				cursor_x = flow.filled == columns ? 0 : flow.filled;
+				cursor_row = flow.line.used == columns ? flow.written + 1 : flow.written;
+				cursor_x = flow.line.used == columns ? 0 : flow.line.used;
+				flow.stop = cursor_row + rows;
 			}
 			for (; mark < marks.len && marks[mark].y == y && marks[mark].x == x; mark++)
 			{
-				bool full = flow.filled == columns;
-				marks[mark].x = full ? 0 : flow.filled;
+				bool full = flow.line.used == columns;
+				marks[mark].x = full ? 0 : flow.line.used;
 				marks[mark].y = (int)flow.written + (full ? 1 : 0);
 			}
 			flow.add(line.at(x));
 		}
 		for (; mark < marks.len && marks[mark].y == y; mark++)
 		{
-			marks[mark].x += flow.filled - length;
+			marks[mark].x += flow.line.used - length;
 			marks[mark].y = (int)flow.written;
 		}
 		if (has_cursor && cursor.x >= length)
 		{
 			cursor_row = flow.written;
-			cursor_x = math::min(flow.filled, columns - 1);
+			cursor_x = math::min(flow.line.used, columns - 1);
+			flow.stop = cursor_row + rows;
 		}
 		continued = line.wrapped && y < last;
 		if (!continued) flow.end_row(false);
+		if (y < 0)
+		{
+			// What was read makes room for what is written, so that a long history is never there twice.
+			self.store.drop_oldest();
+			self.store.pass_spare(&flow.next.store);
+		}
 	}
+	mem::free(flow.line.cells);
 
 	Grid* next = &flow.next;
-	sz end = flow.written;
-	foreach (&below : marks[mark..]) below.y += (int)end - last - 1;
+	foreach (&below : marks[mark..]) below.y += (int)flow.written - last - 1;
 	// Keep the same line at the top. If the screen was full keep it full, using the history.
+	sz end = math::min(flow.written, flow.stop);
 	sz start = top;
 	if (was_full) start = math::max(end - rows, (sz)0);
 	if (end - start > rows) start = end - rows;
 	start = math::clamp(start, cursor_row - rows + 1, cursor_row);
 
+	// The rows of the screen get cells for the whole width.
 	next.first = start % next.ring.len;
-	sz oldest = math::max(math::max(end, start + rows) - next.ring.len, (sz)0);
-	next.history = math::max(start - oldest, (sz)0);
+	for (sz number = end - 1; number >= start; number--)
+	{
+		Line* row = &next.ring[number % next.ring.len];
+		Cell[] cells = next.screen_row((int)(number - start));
+		cells[:row.used] = row.cells[:row.used];
+		next.store.drop_newest(row);
+		row.cells = cells;
+	}
+	// Blank ones take the place of the oldest lines.
+	sz oldest = math::max(start + rows - next.ring.len, (sz)0);
+	for (sz number = math::max(end - next.ring.len, (sz)0); number < oldest; number++) next.store.drop_oldest();
+	for (int y = (int)(end - start); y < rows; y++) *next.line(y) = { .cells = next.screen_row(y) };
+	next.history = start - oldest;
 	next.pushed = next.history;
-	for (sz y = math::max(end - start, (sz)0); y < rows; y++) next.clear_line(y, {});
 
 	cursor.x = cursor_x;
 	cursor.y = (int)(cursor_row - start);

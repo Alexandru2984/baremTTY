@@ -139,8 +139,8 @@ the command if it has ended.
 
 Where the compositor draws no title bar, the tabs are in that of baremTTY and take no room from the text. Elsewhere, and in
 fullscreen, they get a line of their own as soon as there are two. A hidden terminal keeps its size, and its program learns
-about a new one when it is shown again. With a full history of 10 000 lines each tab needs 16 bytes for every cell of the
-width: 15 MiB with 100 columns.
+about a new one when it is shown again. In the history a line needs 16 bytes for each cell up to its last character: about 9 MiB
+for each tab with 10 000 lines of 60 characters.
 
 ## Images
 

@@ -492,6 +492,75 @@ fn void random_input_keeps_the_state_valid()
 	}
 }
 
+fn void the_history_takes_what_was_written()
+{
+	const sz BLOCK = 65536;
+	Terminal t;
+	t.init(200, 30, 10_000);
+	defer t.free();
+	for (int i = 0; i < 25_000; i++) t.feed("123456\r\n");
+	sz needed = 10_000 * 6 * Cell::size;
+	assert(t.grid.store.bytes >= needed && t.grid.store.bytes < needed + 3 * BLOCK, "%d bytes", t.grid.store.bytes);
+	screen::check_invariants(&t);
+	// The width does not matter, and neither does how often it changes.
+	int[*] widths = { 10, 1000, 7, 200, 5000, 60 };
+	foreach (width : widths)
+	{
+		t.resize(width, 20 + width % 30);
+		assert(t.grid.store.bytes < needed + 4 * BLOCK, "%d bytes with %d columns", t.grid.store.bytes, width);
+		// A higher screen takes some lines back.
+		assert(t.grid.history + t.rows > 10_000, "%d lines", t.grid.history);
+	}
+	screen::check_invariants(&t);
+	for (sz y = -t.grid.history; y < 0; y++) assert(t.grid.line(y).used == 6 && t.grid.line(y).at(5).codepoint == '6', "line %d", y);
+	t.feed("\e[3J");
+	test::eq(t.grid.store.bytes, 0L);
+	screen::check_invariants(&t);
+	t.feed("a\r\n\r\n");
+	screen::check_invariants(&t);
+}
+
+fn void lines_can_be_longer_than_a_block()
+{
+	Terminal t;
+	t.init(9000, 2, 50);
+	defer t.free();
+	for (int i = 0; i < 120; i++)
+	{
+		char[32] buffer;
+		t.feed((char[])string::bformat(&buffer, "%d\e[%dGend\r\n", i, i % 7 ? 20 : 8990));
+	}
+	screen::check_invariants(&t);
+	test::eq(t.grid.history, 50L);
+	test::eq(t.grid.line(-1).used, 22);
+	t.resize(3000, 3);
+	screen::check_invariants(&t);
+	t.resize(9000, 1);
+	screen::check_invariants(&t);
+	screen::expect(&t, "", 0);
+	t.feed("\e[3J");
+	test::eq(t.grid.store.bytes, 0L);
+}
+
+<* What is too far below the cursor to be shown is lost, and must not take the place of what is shown. *>
+fn void narrow_screens_show_the_cursor()
+{
+	int[*] limits = { 0, 1, 3, 100 };
+	foreach (limit : limits)
+	{
+		Terminal t;
+		t.init(8, 4, limit);
+		defer t.free();
+		t.feed("aaaabbbb\r\nccccdddd\r\neeeeffff\r\ngggghhhh\e[1;3H");
+		t.resize(2, 4);
+		screen::check_invariants(&t);
+		// The cursor is at the start of the second half of "aaaa".
+		test::eq(t.grid.line(t.cursor.y).at(0).codepoint, (uint)'a');
+		test::eq(t.cursor.x, 0);
+		screen::expect(&t, "aa|bb|bb|cc", 0);
+	}
+}
+
 fn void resizing_loses_no_text()
 {
 	Random random = { 5 };

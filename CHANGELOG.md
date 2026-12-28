@@ -6,6 +6,10 @@
   quiet, and when they have rung the bell. [Details](docs/terminal.md#tabs)
 - **Images** through the graphics protocol of kitty, which `kitten icat`, chafa and timg use. They scroll with the text,
   move with it when the window changes its size, and work inside of tmux. [Details](docs/terminal.md#images)
+- **Less memory for the history:** a line takes as much as its text and no longer the whole width. 100 000 lines of `seq` need 10 MiB
+  instead of 216, and changing the size of the window or of the text no longer needs the history twice. It is also faster, and memory
+  that becomes free is returned to the system. [Details](docs/benchmarks.md#the-memory-of-the-history)
+- With the cursor far above the last line of text, a narrower window could show the wrong lines or lose some of the history.
 - A title that fits exactly no longer ends in an ellipsis.
 - A new icon.
 

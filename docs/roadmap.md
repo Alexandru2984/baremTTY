@@ -20,4 +20,3 @@ Known weaknesses:
 - Ghostty takes in plain text faster, if the kernel does not process it (see [benchmarks](benchmarks.md)). A second
   thread for reading [would not help ordinary programs](benchmarks.md#one-thread-or-two).
 - Plugins and themes of editors and shells were not tested (see [compatibility](compatibility.md)).
-- Memory that became free after zooming with a full history is kept for later use.

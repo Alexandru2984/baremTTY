@@ -35,15 +35,20 @@ Answers to queries collect in `reply`, which the application sends back.
 - **Parser.** A state machine after the DEC ANSI parser of Paul Williams, extended by UTF-8. Plain
   text, complete CSI sequences and line ends have shortcuts in front of it. They only exist for
   speed: a test feeds random input at once and byte by byte, and every cell has to be the same.
-- **Grid.** Screen and history share a ring of lines, so scrolling the screen moves no cells. A
+- **Grid.** Screen and history share a ring of lines, so scrolling moves no rows. A
   line knows how many of its cells are in use. The cells after them count as blank whatever is in
   the memory, therefore `Line.at()` reads and `Line.reserve()` precedes writing.
+- **History** (`src/term/line_store.c3`). A row of the screen has cells for the whole width. When it leaves the screen, those in use are
+  copied behind the line before it, into blocks of 64 KiB, and the new row at the bottom takes over its room. Lines are only
+  added and removed at the ends, so a block becomes free as a whole and is used again. In a flood nothing is allocated.
 - **Cells** have 16 bytes: code point, foreground, background and flags. A cluster of several code
   points is stored once in a table and the cell holds its number (see [Unicode](unicode.md)); links
   are numbered in the same way. A wide character is
   followed by a cell marked as its second half; every operation that would cut one erases both.
 - **Wrapping again.** Lines remember whether the text continues in the next one. A new width joins
-  and divides them again, and the cursor stays on its character. The alternate screen is cropped.
+  and divides them again, and the cursor stays on its character. Blocks whose lines were read take those that are written, so a
+  long history is never in the memory twice. The alternate screen is cropped.
+- **Memory** that images and histories have left is returned to the system from 16 MiB on (`TerminalApp.return_memory()`).
 - **Selection** refers to lines by a number that stays valid while the screen scrolls.
 - **Search** walks over the ring line by line from a given place and goes on at the other end. It compares the code
   points in the cells, follows wrapped lines, and keeps no index: output would make one invalid all the time.

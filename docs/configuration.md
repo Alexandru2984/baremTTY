@@ -37,7 +37,7 @@ The command line wins over the file, and later options over earlier ones. `--fon
 | `colors.palette` | list of 16 colors | | black, red, green, yellow, blue, magenta, cyan, white, then the bright ones |
 | `cursor.style` | `"block"`, `"underline"`, `"bar"` | `"block"` | until a program asks for another one |
 | `cursor.blink` | true, false | `false` | it blinks in the active window, for ten seconds after the last key or output |
-| `scrollback.lines` | 0 to 1000000 | `10000` | for each tab. A line takes 16 bytes for every cell of the width, however short its text is: 100 000 lines with 140 columns need 214 MiB |
+| `scrollback.lines` | 0 to 1000000 | `10000` | for each tab. A line takes 24 bytes, and 16 for each cell up to its last character: 100 000 lines with 60 characters need 94 MiB |
 | `window.padding` | 0 to 100 | `8` | around the text, in logical pixels |
 | `window.columns`, `window.rows` | 1 to 1000 | `100`, `30` | size of a new window, unless the compositor decides |
 | `shell.program` | name or path | | the shell of the user if it is missing |

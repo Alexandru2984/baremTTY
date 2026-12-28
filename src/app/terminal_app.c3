@@ -26,8 +26,8 @@ const long DOUBLE_CLICK_TIME @private = 400_000_000;
 <* A click that only activates the window does not move the cursor of the shell. *>
 const long FOCUS_CLICK_TIME @private = 200_000_000;
 
-<* Heap that images have left is given back to the system from this size on. *>
-const sz IMAGE_BYTES_WORTH_RETURNING @private = 16 * 1024 * 1024;
+<* Heap that images and lines have left is given back to the system from this size on. *>
+const sz BYTES_WORTH_RETURNING @private = 16 * 1024 * 1024;
 const uint BAR_COLOR @private = 0x3B4656;
 const uint BAR_COLOR_ACTIVE @private = 0x6B7C94;
 
@@ -68,8 +68,8 @@ struct TerminalApp (WindowHandler)
 	bool focused;
 	Clock focused_since;
 
-	<* Bytes of images and their scaled rows, the most since memory was given back. *>
-	sz most_image_bytes;
+	<* Bytes of images, their scaled rows and all histories, the most since memory was given back. *>
+	sz most_bytes;
 
 	<* Numbers of the frames that have to show a change, like those in Terminal. *>
 	ulong layout_changed;
@@ -245,7 +245,7 @@ fn void TerminalApp.draw(&self, Framebuffer* target, FrameInfo* info) @dynamic
 	Canvas canvas = { target, view.kernels };
 	ulong base = info.contents;
 	bool everything = !base || self.layout_changed > base;
-	self.clean_images();
+	self.return_memory();
 	if (everything) canvas.clear(self.background);
 
 	if (view.title_height && (everything || self.title_changed > base))
@@ -290,15 +290,15 @@ fn void TerminalApp.draw(&self, Framebuffer* target, FrameInfo* info) @dynamic
 	info.contents = self.shown;
 }
 
-<* Frees the scaled rows of images that are gone, and gives the memory back if it was a lot. *>
-fn void TerminalApp.clean_images(&self)
+<* Frees the scaled rows of images that are gone, and gives memory back if much less is in use than before. *>
+fn void TerminalApp.return_memory(&self)
 {
 	self.view.strips.clean(&self.tab.terminal);
 	sz bytes = self.view.strips.bytes;
-	foreach (tab : self.tabs[:self.tab_count]) bytes += tab.terminal.images.bytes;
-	self.most_image_bytes = math::max(self.most_image_bytes, bytes);
-	if (self.most_image_bytes - bytes < IMAGE_BYTES_WORTH_RETURNING) return;
-	self.most_image_bytes = bytes;
+	foreach (tab : self.tabs[:self.tab_count]) bytes += tab.terminal.images.bytes + tab.terminal.primary.store.bytes;
+	self.most_bytes = math::max(self.most_bytes, bytes);
+	if (self.most_bytes - bytes < BYTES_WORTH_RETURNING) return;
+	self.most_bytes = bytes;
 	malloc_trim(0);
 }
 

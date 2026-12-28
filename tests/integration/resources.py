@@ -88,6 +88,14 @@ def images(rng):
         yield f"\x1b_Ga=T,q=2,f=24,o=z,s={width},v={height},c={rng.randrange(20, 200)},r={rng.randrange(5, 50)};{data}\x1b\\\r\n"
 
 
+def long_lines(_):
+    yield from ("x" * 200 + "\r\n" for _ in range(11_000))
+
+
+def no_history(_):
+    yield "\x1b[H\x1b[2J\x1b[3J"
+
+
 def no_images(rng):
     return ["\x1b_Ga=d,d=A\x1b\\\x1b[2J\x1b[3J\x1b[H"]
 
@@ -254,7 +262,7 @@ def main():
                 raise SystemExit("FAIL: far too much memory")
         check("pictures that differ from the first one", sum(p != pictures[0] for p in pictures), 0)
         check("children that nobody has waited for", sum(Path(f"/proc/{c}/stat").read_text().rsplit(")")[-1].split()[0] == "Z" for c in children_of(pid)), 0)
-        limits = dict.fromkeys(cycles[0], 100) | {"zoom": 140, "paste": 140}
+        limits = dict.fromkeys(cycles[0], 60)
         for step, limit in limits.items():
             check(f"memory of its own after {step}, at most", max(c[step]["private"] for c in cycles) / MIB, limit, "MiB")
         for step in limits:
@@ -263,10 +271,16 @@ def main():
             early = max(c[step]["anonymous"] for c in cycles[1:max(2, len(cycles) // 4)])
             late = min(c[step]["anonymous"] for c in cycles[-max(1, len(cycles) // 4):])
             check(f"  growth after {step} since the second round", max(0, late - early) / MIB, 4, "MiB")
-        check("most resident memory ever", cycles[-1]["resizes"]["peak_rss"] / MIB, 210, "MiB")
+        check("most resident memory ever", cycles[-1]["resizes"]["peak_rss"] / MIB, 140, "MiB")
         check("memory moved to swap", cycles[-1]["resizes"]["swap"] / MIB, 0, "MiB")
         check("open files at the end", cycles[-1]["resizes"]["descriptors"], start["descriptors"])
         check("threads at the end", cycles[-1]["resizes"]["threads"], 1)
+
+        # Only lines that are as long as this need as much memory. It goes back to the system with them.
+        tell("long_lines")
+        check("memory of its own with a history of long lines, at most", memory_of(pid)["private"] / MIB, 80, "MiB")
+        tell("no_history")
+        check("memory of its own without it, at most", memory_of(pid)["private"] / MIB, 40, "MiB")
 
         # Images scroll the screen, so the history has to be full before.
         tell("lines 1")
@@ -278,7 +292,7 @@ def main():
             removed.append(memory_of(pid)["private"] / MIB)
         # 256 MiB of images, 80 MiB of them scaled, and what was there before.
         check("memory of its own with too many images, at most", max(shown), 450, "MiB")
-        check("memory of its own without them again, at most", max(removed), 110, "MiB")
+        check("memory of its own without them again, at most", max(removed), 40, "MiB")
         check("  growth since the first time", max(0, removed[-1] - removed[0]), 4, "MiB")
 
         # The cursor may still blink for ten seconds with other settings. By default it does not.

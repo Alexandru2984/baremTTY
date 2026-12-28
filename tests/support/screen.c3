@@ -76,10 +76,11 @@ fn void check_invariants(Terminal* terminal)
 	assert(terminal.top >= 0 && terminal.top <= terminal.bottom && terminal.bottom < terminal.rows, "region");
 	assert(!cursor.wrap_pending || cursor.x == terminal.columns - 1, "pending wrap at %d", cursor.x);
 	assert(terminal.view >= 0 && terminal.view <= terminal.grid.history, "view");
+	assert(terminal.grid.store.count() == terminal.grid.history, "%d lines in the store and %d in the history", terminal.grid.store.count(), terminal.grid.history);
 	for (sz y = -terminal.grid.history; y < terminal.rows; y++)
 	{
 		Line* line = terminal.grid.line(y);
-		assert(line.cells.len == terminal.columns, "row %d has %d cells", y, line.cells.len);
+		assert(line.cells.len == (y < 0 ? line.used : terminal.columns), "row %d has %d cells", y, line.cells.len);
 		assert(line.used >= 0 && line.used <= terminal.columns, "%d used cells", line.used);
 		for (int x = 0; x < terminal.columns; x++)
 		{
