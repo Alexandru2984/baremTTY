@@ -150,6 +150,13 @@ struct Terminal
 	ulong frame;
 	ulong all_changed;
 	ulong[] row_changed;
+
+	// Behind everything that is used for each character.
+	ImageStore images;
+	<* Null if programs cannot send images as files. *>
+	ImageFileReader read_image_file;
+	<* They can name any file and not only temporary ones. *>
+	bool allow_image_files;
 }
 
 <* @require columns > 0 && rows > 0 *>
@@ -165,6 +172,7 @@ fn void Terminal.init(&self, int columns, int rows, sz history)
 	self.use_defaults({ .palette = initial_palette() });
 	self.reply.init(mem);
 	self.clipboard.init(mem);
+	self.images.init();
 }
 
 fn void Terminal.use_defaults(&self, Defaults defaults)
@@ -187,6 +195,7 @@ fn void Terminal.free(&self)
 	self.alternate.free();
 	self.clusters.free_all();
 	self.links.free_all();
+	self.images.free_all();
 	self.clipboard.free();
 	if (self.parser.string.len) mem::free(self.parser.string.ptr);
 	mem::free(self.tabs);
@@ -199,14 +208,15 @@ fn bool Terminal.in_alternate(&self) => self.grid == &self.alternate;
 fn String Terminal.title(&self) => (String)self.title_buffer[:self.title_length];
 
 <* @require columns > 0 && rows > 0 *>
-fn void Terminal.resize(&self, int columns, int rows)
+fn void Terminal.resize(&self, int columns, int rows) => @pool()
 {
 	if (columns == self.columns && rows == self.rows) return;
 	// While the other screen is shown, the position in the primary one is the saved one.
 	bool alternate = self.in_alternate();
 	Cursor* primary_cursor = alternate ? &self.saved[0] : &self.cursor;
 	Position position = { math::min(primary_cursor.x, self.columns - 1), math::min(primary_cursor.y, self.rows - 1) };
-	self.primary.resize(columns, rows, &position);
+	Mark[] marks = self.image_marks();
+	self.primary.resize(columns, rows, &position, marks);
 	self.alternate.crop(columns, rows);
 	primary_cursor.x = position.x;
 	primary_cursor.y = position.y;
@@ -231,6 +241,7 @@ fn void Terminal.resize(&self, int columns, int rows)
 	self.view = 0;
 	self.selection = {};
 	self.last = {};
+	self.follow_marks(marks);
 	self.touch_all();
 }
 
@@ -242,7 +253,10 @@ fn void Terminal.reset_tabs(&self)
 <* RIS: back to the state after init(), except for the history. *>
 fn void Terminal.reset(&self)
 {
+	self.remove_alternate_images();
 	self.set_alternate(false);
+	self.images.load.free();
+	self.remove_visible_images();
 	self.cursor = {};
 	self.saved = {};
 	self.modes = {};
@@ -718,11 +732,13 @@ fn void Terminal.scroll_rows(&self, int top, int count)
 			if (self.bottom < self.rows - 1) self.grid.rotate(self.bottom, self.rows - 1, -1, blank);
 			// Keep looking at the same lines.
 			if (self.view) self.view = math::min(self.view + 1, self.grid.history);
+			if (@unlikely(self.images.placements.len() != 0)) self.images_pushed();
 		}
 		self.touch_all();
 		return;
 	}
 	self.grid.rotate(top, self.bottom, count, blank);
+	if (@unlikely(self.images.placements.len() != 0)) self.images_rotated(top, self.bottom, count);
 	if (self.selection.active) self.selection = {};
 	if (top == 0 && self.bottom == self.rows - 1)
 	{

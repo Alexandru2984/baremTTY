@@ -48,6 +48,7 @@ struct Config
 	bool input_method;
 	bool wide_ambiguous;
 	bool clipboard_write;
+	bool image_files;
 	bool open_links;
 
 	<* Kernels are chosen by the features of the CPU unless a path is forced. *>
@@ -280,6 +281,7 @@ fn void Config.set(&self, String key, Value* value, String name, int line, Probl
 			int choice = setting.choice({ "narrow", "wide" });
 			if (choice >= 0) self.wide_ambiguous = choice == 1;
 		case "security.clipboard_write": setting.boolean(&self.clipboard_write);
+		case "security.image_files":   setting.boolean(&self.image_files);
 		case "security.open_links":    setting.boolean(&self.open_links);
 		case "renderer.backend":       setting.choice({ "software" });
 		case "renderer.frame_limit":   setting.number(&self.frame_limit, 0, MAX_FRAME_LIMIT);

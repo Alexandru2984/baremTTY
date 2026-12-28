@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text takes_drops opens_windows opens_tabs clicks_tabs marks_tabs sizes_hidden_tabs asks_before_closing keeps_no_zombies scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle leaks_nothing leaks_no_tabs draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text takes_drops opens_windows opens_tabs clicks_tabs marks_tabs sizes_hidden_tabs asks_before_closing keeps_no_zombies scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle shows_images images_as_text reads_image_files leaks_nothing leaks_no_tabs leaks_no_images draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -561,6 +561,7 @@ stty size >size
 echo $TERM >term
 read -r line
 echo "$line" >typed
+printf '\033[2J\033[H\033_Ga=T,f=24,s=1,v=1,c=2,r=1,q=2;/wAA\033\134'
 until [ -s resized ]; do sleep 0.1; done
 exit 4
 EOF
@@ -572,6 +573,7 @@ EOF
     # The line is edited by the kernel of the other side, which has to know that the text is UTF-8.
     type_keys 'größ世' -k BackSpace 'e' -k Return
     expect_file typed größe
+    expect_cell 0 0 ff0000
     window 'resize set 500 400'
     expect_file resized '21 52'
     finish 4
@@ -993,6 +995,127 @@ leaks_no_tabs() {
     window kill
     finish
     expect tabs 2
+}
+
+# Single pixels, enlarged to whole cells: red, green and blue are /wAA, AP8A and AAD/ in base64.
+image() { printf '\033_G%s,q=2;%s\033\134' "f=24,s=1,v=1,$1" "$2"; }
+
+shows_images() {
+    {
+        printf 'a'
+        image a=T,c=4,r=2 /wAA
+        printf 'b\r\n'
+        printf '\033[48;2;0;0;255m    \033[4D' # half transparent, over a colored background
+        printf '\033_Ga=T,f=32,s=1,v=1,c=2,r=1,q=2;/wAAgA==\033\\\033[m\r\n\n'
+        # Below the text and above the background, then below both.
+        image a=T,c=6,r=1,z=-1,C=1 AP8A
+        printf '\033[7m \033[m  \r\n'
+        image a=T,c=6,r=1,z=-1073741825,C=1 AP8A
+        printf '\033[41m \033[m \r\n'
+        # Two rows of cells with different halves.
+        printf '\033_Ga=T,f=24,s=1,v=2,c=1,r=2,k=2,q=2;/wAAAP8A\033\\\r\n'
+    } >pictures
+    start_app -e sh -c 'cat pictures; read _; seq 30; read _; printf "\033[2J"; read _'
+    expect_cell 0 0 10141a
+    expect_cell 1 0 ff0000
+    expect_cell 4 1 ff0000
+    expect_cell 5 0 10141a
+    expect_cell 1 2 80007f
+    expect_cell 2 2 0000ff
+    expect_cell 0 4 00ff00
+    expect_cell 5 4 00ff00
+    expect_cell 6 4 10141a
+    expect_cell 0 5 e5626b
+    expect_cell 1 5 00ff00
+    expect_cell 0 6 ff0000
+    expect_cell 0 7 00ff00
+    new_tab # and back
+    sleep 0.2
+    type_keys -M ctrl -M shift w -m shift -m ctrl
+    sleep 0.3
+    expect_cell 1 0 ff0000
+    expect_cell 0 7 00ff00
+    type_keys -k Return
+    sleep 0.2
+    expect_cell 0 7 10141a
+    attach_pointer
+    cursor 300 300
+    type_keys -M shift -k Home -m shift # into the history
+    expect_cell 1 0 ff0000
+    expect_cell 0 6 ff0000
+    scroll 1 # three lines: only the last ones of each image are left
+    expect_cell 1 0 10141a
+    expect_cell 0 3 ff0000
+    expect_cell 0 4 00ff00
+    type_keys -k Return # clears the screen, not the history
+    sleep 0.2
+    type_keys -M shift -k Home -m shift
+    expect_cell 4 1 ff0000
+    window kill
+    finish
+    expect scaled_image_bytes $((4 * 9 * 18 * (4 * 2 + 2 + 6 + 6 + 2)))
+}
+
+# With the character that stands for a part of an image, as tmux prints it.
+images_as_text() {
+    {
+        image a=T,U=1,i=7,c=3,r=2 /wAA
+        printf 'x\033[38;5;7m\364\216\273\256\314\205\364\216\273\256\364\216\273\256\033[mx\r\n'
+        printf 'x\033[38;5;7m\364\216\273\256\314\215\364\216\273\256\033[mx\r\n'
+        printf '\033[38;5;9m\364\216\273\256\314\205\033[m' # there is no such image
+    } >pictures
+    start_app -e sh -c 'cat pictures; read _; printf "\033[H\033[L"; read _'
+    # A square in 3x2 cells is as wide as they are, and in the middle of 36 pixels.
+    expect_pixel $((8 + 9)) $((8 + 3)) 10141a
+    expect_pixel $((8 + 9)) $((8 + 4)) ff0000
+    expect_pixel $((8 + 9 * 4 - 1)) $((8 + 4)) ff0000
+    expect_pixel $((8 + 9 * 4)) $((8 + 4)) 10141a
+    expect_cell 2 1 ff0000
+    expect_cell 3 1 10141a # not printed
+    expect_cell 0 2 10141a
+    type_keys -k Return # inserts a line above
+    sleep 0.2
+    expect_pixel $((8 + 9)) $((8 + 4)) 10141a
+    expect_pixel $((8 + 9)) $((8 + 18 + 4)) ff0000
+    expect_cell 2 2 ff0000
+    window kill
+    finish
+}
+
+reads_image_files() {
+    printf '\377\000\000' >picture
+    show="printf '\\033_Ga=T,f=24,s=1,v=1,c=2,r=1,i=1,t=f;%s\\033\\\\' $(printf %s "$PWD/picture" | base64 -w0); stty raw -echo; head -c 40 >answer; sleep 9"
+    start_app -e sh -c "$show"
+    wait_for grep -q ENOTSUP answer
+    expect_cell 0 0 10141a
+    window kill
+    finish
+    start_app --set=security.image_files=true -e sh -c "$show"
+    sleep 0.2
+    expect_cell 0 0 ff0000
+    window kill
+    finish
+    [ -e picture ] || fail 'the file is gone'
+}
+
+leaks_no_images() {
+    command -v valgrind >/dev/null || { echo "  valgrind is not installed" >&2; exit 77; }
+    {
+        image a=T,c=9,r=4 /wAA
+        image a=T,c=9,r=4,i=1 /wAA
+        image a=T,c=9,r=4,i=1 AP8A
+        image a=T,U=1,i=7,c=3,r=2 /wAA
+        printf '\033[38;5;7m\364\216\273\256\314\205\033[m\r\n'
+        printf '\033_Ga=T,f=100,i=3;iVBORw0KGgo=\033\134'
+        printf '\033_Ga=T,f=24,s=9,v=9,m=1;AAAA\033\134' # never finished
+    } >pictures
+    wrapper="valgrind --quiet --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite"
+    start_app -e sh -c 'cat pictures; sleep 0.5; seq 100; cat pictures; read _'
+    sleep 1
+    type_keys -M shift -k Home -m shift
+    sleep 0.3
+    window kill
+    finish
 }
 
 # ---- Scenarios: the demonstration of milestone 0.1 ----

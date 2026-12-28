@@ -1,7 +1,7 @@
 <* Compares hand-written and generated foreign declarations with the C headers. *>
 module bt::tests::layout @test;
 import std::core::test;
-import bt::wl, bt::text::ft @public, bt::text::hb @public, bt::text::fc @public;
+import bt::wl, bt::text::ft @public, bt::text::hb @public, bt::text::fc @public, bt::image @public;
 
 extern const sz[1] EXPECTED @cname("bt_layout_expected");
 extern const usz EXPECTED_COUNT @cname("bt_layout_expected_count");
@@ -28,6 +28,7 @@ fn void struct_layouts_match_the_headers()
 		WlSurfaceListener::size, $reflect(WlSurfaceListener.preferred_buffer_scale).offset,
 		WlPointerListener::size, $reflect(WlPointerListener.axis_discrete).offset,
 		WlKeyboardListener::size, $reflect(WlKeyboardListener.repeat_info).offset,
+		PngImage::size, $reflect(PngImage.version).offset, $reflect(PngImage.format).offset, $reflect(PngImage.message).offset,
 	};
 	test::eq((usz)actual.len, EXPECTED_COUNT);
 	sz* expected = &EXPECTED;
@@ -41,6 +42,7 @@ fn void constants_match_the_headers()
 		ft::GLYPH_FORMAT_BITMAP, fc::WEIGHT_REGULAR, fc::WEIGHT_BOLD, fc::SLANT_ROMAN, fc::SLANT_ITALIC,
 		wl::WL_MARSHAL_FLAG_DESTROY, wl::WL_SHM_FORMAT_XRGB8888,
 		wl::WL_SURFACE_SET_BUFFER_SCALE, wl::WL_SURFACE_DAMAGE_BUFFER, wl::WL_SEAT_RELEASE, wl::WL_POINTER_SET_CURSOR,
+		image::PNG_IMAGE_VERSION, image::PNG_FORMAT_BGRA,
 	};
 	CLong* expected = &FLAGS;
 	foreach (i, value : actual) assert(value == expected[i], "entry %d: %d in C3, %d in C", i, value, expected[i]);

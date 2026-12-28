@@ -26,6 +26,8 @@ const long DOUBLE_CLICK_TIME @private = 400_000_000;
 <* A click that only activates the window does not move the cursor of the shell. *>
 const long FOCUS_CLICK_TIME @private = 200_000_000;
 
+<* Heap that images have left is given back to the system from this size on. *>
+const sz IMAGE_BYTES_WORTH_RETURNING @private = 16 * 1024 * 1024;
 const uint BAR_COLOR @private = 0x3B4656;
 const uint BAR_COLOR_ACTIVE @private = 0x6B7C94;
 
@@ -65,6 +67,9 @@ struct TerminalApp (WindowHandler)
 
 	bool focused;
 	Clock focused_since;
+
+	<* Bytes of images and their scaled rows, the most since memory was given back. *>
+	sz most_image_bytes;
 
 	<* Numbers of the frames that have to show a change, like those in Terminal. *>
 	ulong layout_changed;
@@ -160,6 +165,8 @@ fn void start_terminal(Terminal* terminal, Config* config, int columns, int rows
 	terminal.version = VERSION;
 	terminal.ambiguous_width = config.wide_ambiguous ? 2 : 1;
 	terminal.allow_clipboard = config.clipboard_write;
+	terminal.read_image_file = &read_image_file;
+	terminal.allow_image_files = config.image_files;
 
 	Defaults defaults = { .palette = term::initial_palette(), .cursor_shape = config.cursor_shape, .cursor_blink = config.cursor_blink };
 	defaults.palette.foreground = config.foreground;
@@ -211,6 +218,8 @@ fn void TerminalApp.report(&self, KernelSet kernels)
 	io::eprintfn("rows=%d", self.tab.terminal.rows);
 	io::eprintfn("history=%d", self.tab.terminal.grid.history);
 	io::eprintfn("bytes_read=%d", self.bytes_read);
+	io::eprintfn("image_bytes=%d", self.tab.terminal.images.bytes);
+	io::eprintfn("scaled_image_bytes=%d", self.view.strips.bytes);
 	GlyphCache* glyphs = &self.view.font.cache;
 	io::eprintfn("glyph_cache_hits=%d", glyphs.hits);
 	io::eprintfn("glyph_cache_misses=%d", glyphs.misses);
@@ -236,6 +245,7 @@ fn void TerminalApp.draw(&self, Framebuffer* target, FrameInfo* info) @dynamic
 	Canvas canvas = { target, view.kernels };
 	ulong base = info.contents;
 	bool everything = !base || self.layout_changed > base;
+	self.clean_images();
 	if (everything) canvas.clear(self.background);
 
 	if (view.title_height && (everything || self.title_changed > base))
@@ -278,6 +288,18 @@ fn void TerminalApp.draw(&self, Framebuffer* target, FrameInfo* info) @dynamic
 	info.input = self.answered_input;
 	self.answered_input = {};
 	info.contents = self.shown;
+}
+
+<* Frees the scaled rows of images that are gone, and gives the memory back if it was a lot. *>
+fn void TerminalApp.clean_images(&self)
+{
+	self.view.strips.clean(&self.tab.terminal);
+	sz bytes = self.view.strips.bytes;
+	foreach (tab : self.tabs[:self.tab_count]) bytes += tab.terminal.images.bytes;
+	self.most_image_bytes = math::max(self.most_image_bytes, bytes);
+	if (self.most_image_bytes - bytes < IMAGE_BYTES_WORTH_RETURNING) return;
+	self.most_image_bytes = bytes;
+	malloc_trim(0);
 }
 
 fn void TerminalApp.draw_row(&self, Framebuffer* target, int row)
@@ -327,8 +349,7 @@ fn void? TerminalApp.update_layout(&self, FrameInfo* info)
 	bool same_cells = view.cell_width == terminal.cell_width && view.cell_height == terminal.cell_height;
 	bool same_size = view.columns == terminal.columns && view.rows == terminal.rows;
 	if (same_cells && same_size) return;
-	terminal.cell_width = view.cell_width;
-	terminal.cell_height = view.cell_height;
+	terminal.set_cell_size(view.cell_width, view.cell_height);
 	if (!same_size)
 	{
 		terminal.resize(view.columns, view.rows);

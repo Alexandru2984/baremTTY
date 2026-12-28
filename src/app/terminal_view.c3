@@ -43,6 +43,7 @@ struct View
 	uint hovered_link;
 	<* What a search has found in the visible rows. *>
 	Match[] matches;
+	StripCache strips;
 
 	<* Colors of the row being drawn. *>
 	uint[] foreground;
@@ -106,6 +107,7 @@ fn void View.measure(&self)
 fn void View.free(&self)
 {
 	self.font.free();
+	self.strips.free();
 	mem::free(self.foreground);
 	mem::free(self.background);
 	*self = {};
@@ -256,18 +258,33 @@ fn void View.draw_row(&self, Framebuffer* target, Terminal* terminal, int row, C
 	int width = self.cell_width;
 	int height = self.cell_height;
 	int columns = self.columns;
+	bool has_images = terminal.images.placements.len() != 0;
+	sz number = terminal.grid.pushed + y;
+	uint empty = terminal.modes.reverse_screen ? terminal.palette.foreground : terminal.palette.background;
+	if (has_images)
+	{
+		canvas.fill_rect({ 0, 0, columns * width, height }, empty);
+		self.draw_images(&canvas, terminal, number, int::min, term::BEHIND_BACKGROUNDS - 1);
+	}
 	for (int x = 0; x < columns;)
 	{
 		uint color = self.background[x];
 		int start = x;
 		while (x < columns && self.background[x] == color) x++;
+		if (has_images && color == empty) continue;
 		canvas.fill_rect({ start * width, 0, (x - start) * width, height }, color);
+	}
+	if (has_images)
+	{
+		self.draw_images(&canvas, terminal, number, term::BEHIND_BACKGROUNDS, -1);
+		if (block) canvas.fill_rect({ cursor.x * width, 0, wide_cursor ? 2 * width : width, height }, cursor.color);
 	}
 	Font* font = &self.font;
 	int run_end;
 	foreach (int x, &cell : cells)
 	{
 		uint color = self.foreground[x];
+		if (terminal.is_placeholder(cell.codepoint)) continue;
 		if (cell.codepoint > ' ' && !(cell.flags & term::HIDDEN) && x >= run_end)
 		{
 			FontStyle style = FontStyle::from_ordinal((cell.flags & term::BOLD ? 1 : 0) + (cell.flags & term::ITALIC ? 2 : 0));
@@ -300,6 +317,8 @@ fn void View.draw_row(&self, Framebuffer* target, Terminal* terminal, int row, C
 		}
 		if (cell.flags & term::STRIKE) canvas.fill_rect({ x * width, font.ascent * 2 / 3, width, font.line_thickness }, color);
 	}
+	if (terminal.images.virtual_count) self.draw_placeholders(&canvas, terminal, cells);
+	if (has_images) self.draw_images(&canvas, terminal, number, 0, int::max);
 	if (!has_cursor || block) return;
 
 	Rect box = { cursor.x * width, 0, wide_cursor ? 2 * width : width, height };

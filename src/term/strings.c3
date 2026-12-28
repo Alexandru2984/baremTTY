@@ -1,6 +1,6 @@
 <*
  Control strings: OSC sets titles, colors, links and the clipboard, DCS asks for the state of the
- terminal. The parser collects their contents, whose size is bounded. Unknown ones are ignored.
+ terminal, APC is for images. The parser collects their contents, whose size is bounded. Unknown ones are ignored.
 *>
 module bt::term;
 import std::encoding::base64, std::encoding::hex, std::math;
@@ -18,12 +18,29 @@ fn void Parser.collect(&self, char c) @inline
 	self.string[self.string_length++] = c;
 }
 
+<* Collects the printable ASCII characters at the start of `data`. Returns how many there are. *>
+fn sz Parser.collect_text(&self, char[] data)
+{
+	sz length = printable_length(data);
+	sz done;
+	while (done < length && !self.too_long)
+	{
+		sz count = math::min(length - done, self.string.len - self.string_length);
+		self.string[self.string_length : count] = data[done : count];
+		self.string_length += count;
+		done += count;
+		if (done < length) self.enlarge_string();
+	}
+	return length;
+}
+
 <* Makes room for more of the string unless it is too long already. *>
 fn bool Parser.enlarge_string(&self)
 {
 	sz length = self.string.len;
 	sz limit = MAX_STRING;
 	if (length >= 3 && self.state == OSC && (String)self.string[:3] == "52;") limit = MAX_CLIPBOARD_STRING;
+	if (length && self.state == APC && self.string[0] == 'G') limit = MAX_GRAPHICS_STRING;
 	if (length >= limit)
 	{
 		self.too_long = true;
@@ -41,10 +58,10 @@ fn void Parser.start_string(&self, ParserState state)
 	self.too_long = false;
 }
 
-<* A large buffer is not kept for the rare case that it is needed again. *>
+<* A large buffer is not kept for the rare case that it is needed again. One for a piece of an image is. *>
 fn void Parser.release_string(&self)
 {
-	if (self.string.len <= MAX_STRING) return;
+	if (self.string.len <= 2 * MAX_STRING) return;
 	mem::free(self.string.ptr);
 	self.string = {};
 	self.string_length = 0;
@@ -60,6 +77,7 @@ fn void Terminal.finish_string(&self, ParserState kind, bool bell)
 	String text = (String)parser.string[:parser.string_length];
 	if (kind == OSC) self.operating_system_command(text, bell ? "\a" : "\x1b\\");
 	if (kind == DCS) self.device_control(text);
+	if (kind == APC && text.len && text[0] == 'G') self.graphics_command(text[1..]);
 }
 
 // ---- OSC ----

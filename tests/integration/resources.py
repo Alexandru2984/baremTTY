@@ -77,6 +77,21 @@ def picture(rng):
     return ["\x1bc\x1b[3J\x1b[?25l" + "\r\n" * 300 + "\x1b[2J"] + [f"\x1b[{row};{row}H\x1b[3{row % 8};4{(row + 3) % 8}mrow {row} é 世界 👍🏽 ─┼─ \x1b[4:3mcurly\x1b[m" for row in range(1, 30)]
 
 
+def images(rng):
+    """More pixels than the terminal keeps, shown at many sizes."""
+    import base64
+    import zlib
+    for i in range(80):
+        width, height = 1500, 800
+        color = bytes(rng.randrange(256) for _ in range(3))
+        data = base64.b64encode(zlib.compress(color * (width * height), 1)).decode()
+        yield f"\x1b_Ga=T,q=2,f=24,o=z,s={width},v={height},c={rng.randrange(20, 200)},r={rng.randrange(5, 50)};{data}\x1b\\\r\n"
+
+
+def no_images(rng):
+    return ["\x1b_Ga=d,d=A\x1b\\\x1b[2J\x1b[3J\x1b[H"]
+
+
 def swallow():
     """Reads what is pasted."""
     os.write(1, b"\x1b[?2004h\x1b]2;ready\x07")
@@ -252,6 +267,19 @@ def main():
         check("memory moved to swap", cycles[-1]["resizes"]["swap"] / MIB, 0, "MiB")
         check("open files at the end", cycles[-1]["resizes"]["descriptors"], start["descriptors"])
         check("threads at the end", cycles[-1]["resizes"]["threads"], 1)
+
+        # Images scroll the screen, so the history has to be full before.
+        tell("lines 1")
+        shown, removed = [], []
+        for _ in range(3):
+            tell("images")
+            shown.append(memory_of(pid)["private"] / MIB)
+            tell("no_images")
+            removed.append(memory_of(pid)["private"] / MIB)
+        # 256 MiB of images, 80 MiB of them scaled, and what was there before.
+        check("memory of its own with too many images, at most", max(shown), 450, "MiB")
+        check("memory of its own without them again, at most", max(removed), 110, "MiB")
+        check("  growth since the first time", max(0, removed[-1] - removed[0]), 4, "MiB")
 
         # The cursor may still blink for ten seconds with other settings. By default it does not.
         time.sleep(1)

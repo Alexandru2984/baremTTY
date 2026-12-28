@@ -11,7 +11,7 @@ GENERATED := $(BUILD)/generated
 NATIVE    := $(BUILD)/native
 TOOLS     := $(BUILD)/tools
 
-PACKAGES := wayland-client wayland-cursor wayland-protocols xkbcommon freetype2 harfbuzz fontconfig
+PACKAGES := wayland-client wayland-cursor wayland-protocols xkbcommon freetype2 harfbuzz fontconfig libpng16 zlib
 ifneq ($(MAKECMDGOALS),clean)
 ifneq ($(shell $(PKG_CONFIG) --exists $(PACKAGES) && echo found),found)
 $(error Development packages are missing, see docs/building.md. $(shell $(PKG_CONFIG) --print-errors --exists $(PACKAGES) 2>&1))
@@ -104,7 +104,7 @@ everyday: release
 # FUZZ_SECONDS. What reaches new code is kept in build/fuzz/corpus for the next time.
 FUZZ_SECONDS ?= 20
 FUZZ_SEED    ?= 1
-FUZZ_TARGETS := terminal split utf8 graphemes config keys clipboard uris canvas
+FUZZ_TARGETS := terminal split utf8 graphemes config keys clipboard uris canvas pictures
 fuzz: prepare
 	tests/fuzz/build.sh $(BUILD)/fuzz
 	@for t in $(FUZZ_TARGETS); do \

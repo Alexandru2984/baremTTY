@@ -205,6 +205,17 @@ struct Position
 	int y;
 }
 
+<* A cell that something is attached to. *>
+struct Mark
+{
+	int x;
+	<* Can also be outside of the text, before the history or below the screen. *>
+	int y;
+	int owner;
+}
+
+fn bool Mark.is_before(self, Mark other) => self.y != other.y ? self.y < other.y : self.x < other.x;
+
 fn bool Cell.is_blank(&self) => !self.codepoint && !self.background && !(self.flags & (REVERSE | UNDERLINE | STRIKE | WIDE_TAIL));
 
 <* Number of cells up to the last one that is not blank. *>
@@ -261,10 +272,12 @@ fn void Reflow.add(&self, Cell cell)
 
 <*
  Changes the size of the screen. Wrapped lines are joined and wrapped again at the new width,
- and `cursor` moves with the character it is on.
+ and `cursor` moves with the character it is on. So do the marks, which keep their distance to the end of the
+ text if they are behind it.
+ @param marks : "In the order of the text"
  @require columns > 0 && rows > 0
 *>
-fn void Grid.resize(&self, int columns, int rows, Position* cursor)
+fn void Grid.resize(&self, int columns, int rows, Position* cursor, Mark[] marks = {})
 {
 	// Blank rows below the cursor carry no information.
 	int last = self.rows - 1;
@@ -282,6 +295,9 @@ fn void Grid.resize(&self, int columns, int rows, Position* cursor)
 	sz cursor_row;
 	int cursor_x;
 	bool continued = false;
+	// Their rows are counted like `written` until the end.
+	sz mark;
+	for (; mark < marks.len && marks[mark].y < -self.history; mark++) marks[mark].y += (int)self.history;
 	for (sz y = -self.history; y <= last; y++)
 	{
 		Line* line = self.line(y);
@@ -298,6 +314,7 @@ fn void Grid.resize(&self, int columns, int rows, Position* cursor)
 				cursor_row = flow.written;
 				cursor_x = cursor.x;
 			}
+			for (; mark < marks.len && marks[mark].y == y; mark++) marks[mark].y = (int)flow.written;
 			flow.filled = line.used;
 			flow.end_row(line.wrapped);
 			continue;
@@ -313,7 +330,18 @@ fn void Grid.resize(&self, int columns, int rows, Position* cursor)
 				cursor_row = flow.filled == columns ? flow.written + 1 : flow.written;
 				cursor_x = flow.filled == columns ? 0 : flow.filled;
 			}
+			for (; mark < marks.len && marks[mark].y == y && marks[mark].x == x; mark++)
+			{
+				bool full = flow.filled == columns;
+				marks[mark].x = full ? 0 : flow.filled;
+				marks[mark].y = (int)flow.written + (full ? 1 : 0);
+			}
 			flow.add(line.at(x));
+		}
+		for (; mark < marks.len && marks[mark].y == y; mark++)
+		{
+			marks[mark].x += flow.filled - length;
+			marks[mark].y = (int)flow.written;
 		}
 		if (has_cursor && cursor.x >= length)
 		{
@@ -326,6 +354,7 @@ fn void Grid.resize(&self, int columns, int rows, Position* cursor)
 
 	Grid* next = &flow.next;
 	sz end = flow.written;
+	foreach (&below : marks[mark..]) below.y += (int)end - last - 1;
 	// Keep the same line at the top. If the screen was full keep it full, using the history.
 	sz start = top;
 	if (was_full) start = math::max(end - rows, (sz)0);
@@ -340,6 +369,7 @@ fn void Grid.resize(&self, int columns, int rows, Position* cursor)
 
 	cursor.x = cursor_x;
 	cursor.y = (int)(cursor_row - start);
+	foreach (&moved : marks) moved.y -= (int)start;
 	self.free();
 	*self = flow.next;
 }

@@ -125,6 +125,26 @@ fn void Canvas.draw_image(&self, int x, int y, uint[] image, int width, int heig
 }
 
 <*
+ Draws a part of a picture as it is.
+ @param opaque : "All its pixels are, so they only need to be copied"
+*>
+fn void Canvas.draw_picture(&self, int x, int y, Picture picture, bool opaque)
+{
+	Rect visible = clip({ x, y, picture.width, picture.height }, self.target.width, self.target.height);
+	for (int row = 0; row < visible.height; row++)
+	{
+		uint* to = self.target.row(visible.y + row)[visible.x : visible.width].ptr;
+		uint[] from = (picture.pixels + (sz)(visible.y - y + row) * picture.stride + (sz)(visible.x - x))[:visible.width];
+		if (opaque)
+		{
+			to[:from.len] = from[..];
+			continue;
+		}
+		foreach (i, over : from) to[i] = blend_over(over, to[i]);
+	}
+}
+
+<*
  Composites one pixel with premultiplied alpha over an opaque one. Red and blue are computed together
  in the two halves of a number, each as with div255(). Sums above 255 become 255.
 *>

@@ -206,6 +206,8 @@ fn void Terminal.append_cells(&self, DString* out, Line* line, int from, int to)
 	{
 		Cell cell = line.at(x);
 		if (cell.flags & (WIDE_TAIL | FILLER)) continue;
+		// A part of an image is no text.
+		if (self.is_placeholder(cell.codepoint)) continue;
 		uint[1] single;
 		uint[] text = self.text_of(cell, &single);
 		if (!text.len) out.append_char(' ');

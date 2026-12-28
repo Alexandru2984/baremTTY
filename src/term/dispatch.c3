@@ -422,6 +422,7 @@ fn void Terminal.set_private_mode(&self, int mode, bool on)
 			if (on)
 			{
 				self.save_cursor();
+				self.remove_alternate_images();
 				self.set_alternate(true);
 				self.erase_rows(0, self.rows - 1);
 				return;
@@ -485,9 +486,11 @@ fn void Terminal.erase_display(&self, int what)
 			self.erase_cells(y, 0, x + 1);
 		case 2:
 			self.erase_rows(0, self.rows - 1);
+			self.remove_visible_images();
 			self.expect_room();
 		case 3:
 			self.grid.clear_history();
+			self.remove_history_images();
 			self.expect_room();
 			self.view = 0;
 			self.selection = {};

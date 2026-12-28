@@ -56,6 +56,7 @@ ambiguous_width = "wide"
 [security]
 clipboard_write = true
 open_links = false
+image_files = true
 
 [renderer]
 backend = "software"
@@ -72,7 +73,7 @@ frame_log = "/tmp/frames.csv"
 	test::eq(c.font_size, 18);
 	test::eq(c.font_fallback.len, 2L);
 	test::eq(c.font_fallback[1], "Noto Sans");
-	assert(c.ligatures && !c.color_emoji && c.cursor_blink && c.wide_ambiguous && c.clipboard_write && !c.open_links && c.diagnostics);
+	assert(c.ligatures && !c.color_emoji && c.cursor_blink && c.wide_ambiguous && c.clipboard_write && !c.open_links && c.image_files && c.diagnostics);
 	test::eq(c.foreground, 0xFFFFFFu);
 	test::eq(c.background, 0u);
 	test::eq(c.cursor_color, 0x00FF00u);

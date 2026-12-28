@@ -73,6 +73,20 @@ while not answer.endswith(b"\x1b[5;7R"): answer += os.read(0, 65536)
 write(b"\x1b[H\x1b[2J")
 termios.tcsetattr(0, termios.TCSADRAIN, before)
 """,
+    # Pictures between lines of text, some of them replaced or removed.
+    "pictures.py": r"""
+import base64, random, sys, zlib
+rng = random.Random(int(sys.argv[1]))
+for i in range(rng.randrange(1, 9)):
+    width, height = rng.randrange(1, 900), rng.randrange(1, 500)
+    data = base64.b64encode(zlib.compress(b"".join(bytes((x * 255 // width, y * 255 // height, i * 30, 255 - i * 9)) for y in range(height) for x in range(width)), 1)).decode()
+    keys = f"a=T,q=2,f=32,o=z,s={width},v={height}" + rng.choice(["", ",c=20", ",r=5", ",c=30,r=9", ",z=-1", ",C=1", f",i={rng.randrange(1, 4)}"])
+    parts = [data[at:at + 4096] for at in range(0, len(data), 4096)]
+    for at, part in enumerate(parts):
+        sys.stdout.write(f"\033_G{keys if at == 0 else 'q=2'},m={int(at < len(parts) - 1)};{part}\033\\")
+    print(f"\nwidth {width}, height {height}")
+if rng.random() < 0.3: sys.stdout.write("\033_Ga=d,q=2\033\\")
+""",
     # An agent for programming, imitated: a box below growing text, drawn again and again.
     "agent.py": r"""
 import random, sys, time
@@ -377,6 +391,10 @@ def agent(d):
 
 def colors(d):
     d.run(f"python3 -I colors.py {d.rng.randrange(10**6)}")
+
+
+def pictures(d):
+    d.run(f"python3 -I pictures.py {d.rng.randrange(10**6)}")
 
 
 def characters(d):
@@ -836,7 +854,7 @@ def idling(d):
 
 
 NEEDS = {vim: ["vim"], neovim: ["nvim"], pagers: ["less"], monitors: ["top"], multiplexer: ["tmux"], versions: ["git"], nano: ["nano"], ssh: ["/usr/sbin/sshd", "ssh"], composing: ["wtype"]}
-ACTIVITIES = [commands, pipelines, floods, mistakes, garbage, agent, colors, characters, vim, neovim, pagers, monitors, multiplexer, versions, python, nano, ssh, other_shells, jobs, resizing, zooming,
+ACTIVITIES = [commands, pipelines, floods, mistakes, garbage, agent, colors, pictures, characters, vim, neovim, pagers, monitors, multiplexer, versions, python, nano, ssh, other_shells, jobs, resizing, zooming,
               fullscreen, history, searching, remembering, copying, pasting, dropping, windows, tabs, composing, hidden, scales, screens, frozen, idling]
 
 

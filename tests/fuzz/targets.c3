@@ -1,7 +1,7 @@
 <* What is fuzzed: how inputs are made, how they are run and what has to hold afterwards. *>
 module fuzz;
 import std::io, std::math @norecurse;
-import bt::term, bt::unicode, bt::input, bt::config, bt::gfx, bt::cpu, bt::tests::screen;
+import bt::term, bt::unicode, bt::input, bt::config, bt::gfx, bt::cpu, bt::image, bt::tests::screen;
 
 const Target[*] TARGETS = {
 	{ "terminal", &run_terminal, &generate_operations },
@@ -13,6 +13,7 @@ const Target[*] TARGETS = {
 	{ "clipboard", &run_clipboard, &generate_clipboard },
 	{ "uris", &run_uris, &generate_uris },
 	{ "canvas", &run_canvas, &generate_bytes },
+	{ "pictures", &run_pictures, &generate_picture },
 };
 
 <* Reads numbers from an input, zeros after its end. *>
@@ -58,6 +59,8 @@ fn void run_terminal(char[] input)
 	Terminal t;
 	t.init(1 + reader.byte() % 100, 1 + reader.byte() % 40, reader.byte() % 60);
 	defer t.free();
+	// So little that images have to make room.
+	t.images.max_bytes = 4000;
 	DString out;
 	out.init(mem);
 	defer out.free();
@@ -93,14 +96,14 @@ fn void run_terminal(char[] input)
 				char bits = data.byte();
 				t.allow_clipboard = bits & 1 != 0;
 				t.ambiguous_width = bits & 2 ? 2 : 1;
-				t.cell_width = data.byte();
-				t.cell_height = data.byte();
+				t.set_cell_size(data.byte(), data.byte());
 			case DRAWN:
 				t.drawn();
 			case SEARCH:
 				search(&t, &data);
 		}
 		screen::check_invariants(&t);
+		screen::check_images(&t);
 		check_links(&t);
 		assert(t.reply.len() < 1_000_000, "%d bytes of answers", t.reply.len());
 		assert(t.clipboard.len() <= 1 << 20, "%d bytes for the clipboard", t.clipboard.len());
@@ -201,6 +204,34 @@ const String[*] GRAPHICS = {
 	"0", "1", "2", "3", "4", "4:3", "4:0", "4:9", "7", "9", "22", "24", "31", "38;5;196", "38;2;1;2;3", "38:2::1:2:3", "48:5:300", "58:2::1:2:3", "38;5", "38", "97", "107", "39;49", "",
 };
 
+const String[*] IMAGES = {
+	"a=T,f=24,s=1,v=1;AAAA", "a=T,f=24,s=2,v=2,i=1,c=3,r=2;AAAAAAAAAAAAAAAA", "f=32,s=1,v=2,i=2;AAAAAAAAAAA=", "a=T,s=1,v=1,U=1,i=3,c=2,r=2;AAAAAA==", "f=24,s=30,v=1,i=1,m=1;AAAA",
+	"m=1;AAAAAAAAAAAA", "m=0;AAAA", "a=p,i=1", "a=p,i=2,p=1,z=-1,C=1", "a=p,I=1,c=30,r=70", "a=d", "a=d,d=A", "a=d,d=I,i=1", "a=q,i=1,s=1,v=1,f=24;AAAA", "a=q,i=1,e=T,U=1",
+	"f=24,s=2,v=2,o=z,i=4;eJxjZGJmhCEAAKAAGQ==", "f=100,i=5;iVBORw0KGgo=", "a=f,i=1",
+};
+
+<* A command for images, a sensible one or any keys. *>
+fn void generate_image_command(Random* random, DString* out)
+{
+	out.append_string("\e_G");
+	if (random.below(3))
+	{
+		out.append_string(random.pick(&IMAGES));
+	}
+	else
+	{
+		const String KEYS = "aCcdefhHIikmNOoPpQqrsStUuVvwXxYyzZ";
+		for (uint i = 0; i <= random.below(6); i++)
+		{
+			char key = KEYS[(sz)random.below((uint)KEYS.len)];
+			String value = random.pick({ "0", "1", "2", "3", "7", "24", "100", "2000", "65535", "4294967295", "-1", "-2147483648", "T", "p", "d", "z", "A", "I" });
+			out.appendf("%s%c=%s", i ? "," : "", key, value);
+		}
+		out.append_string(random.pick({ "", ";", ";AAAA", ";AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", ";A", ";=" }));
+	}
+	out.append_string(random.pick({ "\e\\", "\e\\", "\e\\", "\e", "\x18", "" }));
+}
+
 <* Output with every kind of sequence, some cut off, some with absurd numbers. *>
 fn void generate_output(Random* random, DString* out)
 {
@@ -208,7 +239,7 @@ fn void generate_output(Random* random, DString* out)
 	for (uint i = 0; i <= random.below(12); i++)
 	{
 		sz start = out.len();
-		switch (random.below(9))
+		switch (random.below(11))
 		{
 			case 0:
 			case 1:
@@ -231,6 +262,9 @@ fn void generate_output(Random* random, DString* out)
 				out.append_string(random.pick(&NUMBERS));
 				out.append_string(random.pick({ "", "", "", "", " ", "!", "$", "\"", "$ " }));
 				out.append_char(FINALS[(sz)random.below((uint)FINALS.len)]);
+			case 8:
+			case 9:
+				generate_image_command(random, out);
 			case 7:
 				out.appendf("\e[%d;%d%c", random.below(60), random.below(130), FINALS[(sz)random.below((uint)FINALS.len)]);
 			default:
@@ -318,6 +352,13 @@ fn void run_split(char[] input)
 	assert(whole.reply.str_view() == pieces.reply.str_view(), "other answers");
 	assert(whole.clipboard.str_view() == pieces.clipboard.str_view(), "another clipboard");
 	assert(whole.title() == pieces.title(), "another title");
+	screen::check_images(&whole);
+	assert(whole.images.images.len() == pieces.images.images.len() && whole.images.bytes == pieces.images.bytes, "other images");
+	foreach (i, &placement : whole.images.placements)
+	{
+		Placement* other = &pieces.images.placements[i];
+		assert(placement.line == other.line && placement.column == other.column && placement.z == other.z, "placement %d is somewhere else", i);
+	}
 }
 
 // ---- UTF-8, compared with a decoder that follows table 3-7 of the Unicode Standard word by word ----
@@ -671,4 +712,69 @@ fn void run_canvas(char[] input)
 		bool visible = inside >= 0 && inside < size && inside % stride < width;
 		if (!visible) assert(pixel == GUARD, "written outside at %d", inside);
 	}
+}
+
+// ---- Pictures from programs: any bytes are refused or become pixels, which can be scaled ----
+
+const char[*] PNG_FILE = b64"iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAGElEQVR4nGP4z8DwHwwZ/gNJIGAAsxgaAKT1DHVCtaJWAAAAAElFTkSuQmCC";
+
+fn void run_pictures(char[] input)
+{
+	Reader reader = { .data = input };
+	char kind = reader.byte();
+	int width = 1 + reader.byte() % 60;
+	int height = 1 + reader.byte() % 60;
+	int columns = 1 + reader.byte() % width;
+	Bitmap? bitmap;
+	switch (kind % 3)
+	{
+		case 0:
+			bitmap = image::from_png(input[math::min(reader.position, input.len)..], 1 << 20);
+		case 1:
+			bitmap = image::from_bytes(input[math::min(reader.position, input.len)..], reader.byte(), reader.byte(), kind & 4 ? 3 : 4);
+		default:
+			char[]? data = image::inflate(input[math::min(reader.position, input.len)..], 1 + (sz)reader.word());
+			if (try data) mem::free(data.ptr);
+			return;
+	}
+	if (catch bitmap) return;
+	defer bitmap.free();
+	foreach (pixel : bitmap.pixels)
+	{
+		uint alpha = pixel >> 24;
+		assert((pixel >> 16 & 0xFF) <= alpha && (pixel >> 8 & 0xFF) <= alpha && (pixel & 0xFF) <= alpha, "%x is not premultiplied", pixel);
+		assert(!bitmap.opaque || alpha == 255);
+	}
+	Picture picture = { bitmap.pixels.ptr, bitmap.width, bitmap.height, bitmap.width };
+	uint[] scaled = mem::new_array(uint, (sz)columns * height);
+	defer mem::free(scaled.ptr);
+	gfx::scale_rows(scaled, columns, picture, width, height, 0, kind & 8 != 0);
+	// One row on its own is the same.
+	int row = kind % height;
+	uint[] alone = mem::new_array(uint, columns);
+	defer mem::free(alone.ptr);
+	gfx::scale_rows(alone, columns, picture, width, height, row, kind & 8 != 0);
+	foreach (x, pixel : alone) assert(pixel == scaled[(sz)row * columns + x], "another pixel in row %d", row);
+	foreach (pixel : scaled) assert(!bitmap.opaque || pixel >> 24 == 255, "%x has a hole", pixel);
+}
+
+<* A PNG file, mostly with something changed, or just bytes. *>
+fn void generate_picture(Random* random, DString* out)
+{
+	char kind = (char)random.next();
+	out.append_char(kind);
+	for (int i = 0; i < 3; i++) out.append_char((char)random.next());
+	if (kind % 3)
+	{
+		if (kind % 3 == 1)
+		{
+			out.append_char((char)random.below(9));
+			out.append_char((char)random.below(9));
+		}
+		generate_bytes(random, out);
+		return;
+	}
+	char[PNG_FILE.len] data = PNG_FILE;
+	for (uint i = random.below(3); i > 0; i--) data[random.below(data.len)] = (char)random.next();
+	out.append_string((String)&data);
 }

@@ -1,6 +1,6 @@
 <* Helpers to feed a terminal and compare its screen with plain text. *>
 module bt::tests::screen;
-import std::io;
+import std::io, std::math, std::collections::list;
 import bt::term;
 
 <* The rows from `from` on, without blank ends, separated by '|'. Blank rows at the end are left out. *>
@@ -92,4 +92,33 @@ fn void check_invariants(Terminal* terminal)
 			assert(number < terminal.clusters.entries.len && terminal.clusters.entries[number].text.len > 1, "dangling cluster at %d,%d", x, y);
 		}
 	}
+}
+
+<* What has to hold for the images of a terminal at any time. *>
+fn void check_images(Terminal* terminal)
+{
+	ImageStore* store = &terminal.images;
+	sz bytes;
+	sz placements;
+	foreach (image : store.images)
+	{
+		bytes += image.bitmap.bytes();
+		placements += image.placements;
+	}
+	assert(store.bytes == bytes && bytes <= store.max_bytes, "%d bytes instead of %d", store.bytes, bytes);
+	assert(store.placements.len() == placements, "%d placements instead of %d", store.placements.len(), placements);
+	int virtual_count;
+	foreach (i, &placement : store.placements)
+	{
+		if (placement.virtual) virtual_count++;
+		assert(terminal.images.has(placement.image.serial), "placement %d has no image", i);
+		assert(!i || store.placements[i - 1].z <= placement.z, "placement %d is out of order", i);
+		Extent extent = terminal.extent_of(placement);
+		assert(extent.width > 0 && extent.height > 0 && extent.columns > 0 && extent.rows > 0, "placement %d covers nothing", i);
+		if (placement.virtual || placement.image.alternate) continue;
+		sz last = placement.line + math::min(extent.rows, placement.end_row) - 1;
+		assert(last >= terminal.primary.pushed - terminal.primary.history, "placement %d is on forgotten lines", i);
+		assert(last >= store.first_end, "placement %d ends early", i);
+	}
+	assert(store.virtual_count == virtual_count, "%d virtual placements instead of %d", store.virtual_count, virtual_count);
 }

@@ -22,7 +22,8 @@ enum ParserState @private
 	CSI_IGNORE,
 	OSC,
 	DCS,
-	<* SOS, PM and APC strings, none of which is supported. *>
+	APC,
+	<* SOS and PM strings, neither of which is supported. *>
 	IGNORED_STRING,
 	<* An ESC inside of a string, which ends it. *>
 	STRING_ESCAPE,
@@ -89,6 +90,15 @@ fn void Terminal.feed(&self, char[] data)
 				continue;
 			}
 		}
+		else if (c >= ' ' && parser.state >= ParserState.OSC && parser.state <= ParserState.APC)
+		{
+			sz length = parser.collect_text(data[i..]);
+			if (length)
+			{
+				i += length;
+				continue;
+			}
+		}
 		self.step(c);
 		i++;
 	}
@@ -144,7 +154,7 @@ fn sz Terminal.whole_csi(&self, char[] data)
 }
 
 <* Number of bytes from ' ' to '~' at the start of `data`. *>
-fn sz printable_length(char[] data) @private
+fn sz printable_length(char[] data) @private @inline
 {
 	const ulong ONES = 0x0101010101010101;
 	const ulong HIGH = 0x80 * ONES;
@@ -273,6 +283,7 @@ fn void Terminal.step(&self, char c)
 			if (c >= 0x40) parser.state = GROUND;
 		case OSC:
 		case DCS:
+		case APC:
 		case IGNORED_STRING:
 			switch (c)
 			{
@@ -349,9 +360,10 @@ fn void Terminal.escape(&self, char c)
 			parser.start_string(OSC);
 		case 'P':
 			parser.start_string(DCS);
+		case '_':
+			parser.start_string(APC);
 		case 'X':
 		case '^':
-		case '_':
 			parser.state = IGNORED_STRING;
 		case 0x20..0x2F:
 			parser.intermediate = c;

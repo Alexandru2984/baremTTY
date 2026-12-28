@@ -32,7 +32,7 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             ca-certificates curl git gcc make nasm pkg-config python3 shellcheck \
-            libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev \
+            libwayland-dev libwayland-bin wayland-protocols libxkbcommon-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libpng-dev zlib1g-dev \
             fonts-dejavu-core fonts-noto-color-emoji fonts-noto-cjk \
             sway grim wtype wl-clipboard dbus-daemon tmux ncurses-bin valgrind qemu-user procps xkb-data desktop-file-utils less nano htop btop whiptail gdb \
             vim neovim zsh fish openssh-client openssh-server

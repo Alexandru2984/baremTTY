@@ -44,7 +44,7 @@
     "build/generated/primary-selection-unstable-v1-protocol.c",
     "build/generated/text-input-unstable-v3-protocol.c",
   ],
-  "linked-libraries": [ "wayland-client", "wayland-cursor", "xkbcommon", "freetype", "harfbuzz", "fontconfig" ],
+  "linked-libraries": [ "wayland-client", "wayland-cursor", "xkbcommon", "freetype", "harfbuzz", "fontconfig", "png16", "z" ],
 
   "test-sources": [
     "tests/differential/**",
@@ -87,9 +87,9 @@
       "output": "build/test",
       "build-dir": "build/obj-dump",
       "opt": "O1",
-      "sources-override": [ "tests/tools/screen_dump.c3", "src/term/**", "src/unicode/**", "src/input/events.c3" ],
+      "sources-override": [ "tests/tools/screen_dump.c3", "src/image/**", "src/term/**", "src/unicode/**", "src/input/events.c3" ],
       "c-sources-override": [],
-      "linked-libraries-override": [],
+      "linked-libraries-override": [ "png16", "z" ],
     },
     "baremtty-bench": {
       "type": "executable",
@@ -115,9 +115,9 @@
       "build-dir": "build/obj-bench-parser",
       "opt": "O3",
       "safe": true,
-      "sources-override": [ "benchmarks/parser/**", "src/term/**", "src/unicode/**", "src/input/events.c3" ],
+      "sources-override": [ "benchmarks/parser/**", "src/image/**", "src/term/**", "src/unicode/**", "src/input/events.c3" ],
       "c-sources-override": [],
-      "linked-libraries-override": [],
+      "linked-libraries-override": [ "png16", "z" ],
     },
     // Everything of the release except its main function.
     "baremtty-bench-render": {
@@ -133,6 +133,7 @@
         "src/cpu/**",
         "src/demo/**",
         "src/diagnostics/**",
+        "src/image/**",
         "src/input/**",
         "src/platform/**",
         "src/pty/**",

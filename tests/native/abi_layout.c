@@ -4,6 +4,7 @@
 #include FT_FREETYPE_H
 #include <hb-ft.h>
 #include <fontconfig/fontconfig.h>
+#include <png.h>
 #include <wayland-client.h>
 #include <wayland-cursor.h>
 
@@ -26,6 +27,7 @@ const size_t bt_layout_expected[] = {
 	sizeof(struct wl_surface_listener), offsetof(struct wl_surface_listener, preferred_buffer_scale),
 	sizeof(struct wl_pointer_listener), offsetof(struct wl_pointer_listener, axis_discrete),
 	sizeof(struct wl_keyboard_listener), offsetof(struct wl_keyboard_listener, repeat_info),
+	sizeof(png_image), offsetof(png_image, version), offsetof(png_image, format), offsetof(png_image, message),
 };
 const size_t bt_layout_expected_count = sizeof(bt_layout_expected) / sizeof(bt_layout_expected[0]);
 
@@ -34,4 +36,5 @@ const long bt_layout_flags[] = {
 	FT_GLYPH_FORMAT_BITMAP, FC_WEIGHT_REGULAR, FC_WEIGHT_BOLD, FC_SLANT_ROMAN, FC_SLANT_ITALIC,
 	WL_MARSHAL_FLAG_DESTROY, WL_SHM_FORMAT_XRGB8888,
 	WL_SURFACE_SET_BUFFER_SCALE, WL_SURFACE_DAMAGE_BUFFER, WL_SEAT_RELEASE, WL_POINTER_SET_CURSOR,
+	PNG_IMAGE_VERSION, PNG_FORMAT_BGRA,
 };
