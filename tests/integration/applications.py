@@ -81,6 +81,9 @@ APPLICATIONS = {
 
 def prepare(home):
     (home / "agent.py").write_text(AGENT)
+    # Its clock would print something every second.
+    (home / "config/btop").mkdir(parents=True)
+    (home / "config/btop/btop.conf").write_text('clock_format = ""\n')
     repository = home / "repository"
     environment = {**os.environ, "HOME": str(home), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_SYSTEM": "/dev/null", "GIT_AUTHOR_DATE": "2026-01-01T00:00:00Z",
                    "GIT_COMMITTER_DATE": "2026-01-01T00:00:00Z"}
