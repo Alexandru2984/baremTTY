@@ -171,6 +171,17 @@ benchmarks/terminals/compare.py --startups=20 "build/release/baremtty -e" "foot"
   of rows and columns.
 - One machine, and a compositor without a screen instead of that of a desktop.
 
+**Images** were measured once, in a headless compositor of 1920x1200 pixels at 165 Hz, shown in 120x38 cells, by a script
+that was not kept. The time goes from the first byte sent to the answer to a question behind the image.
+
+| | |
+|---|--:|
+| PNG, 3840x2160, 7.4 MB as base64, 5 times | 72 to 79 ms |
+| RGB, 1920x1080, 8.3 MB as base64, 5 times | 11 to 15 ms |
+| a frame while the PNG scrolls, 341 frames: median; 95 %; longest | 1.8; 2.9; 12.5 ms |
+
+The longest one contains the scaling of the whole image. After that its rows are only copied.
+
 ## Interpretation of output
 
 `make bench-parser` feeds the same kinds of data, 20 MB each, to the terminal core alone: no
@@ -190,6 +201,11 @@ Both were built with the same compiler and flags, except that 0.3.0 checks array
 0.2.0 did not do in its release build. These checks cost 5 to 10 % with data full of control sequences. They
 stay, because a mistake in the parser should end the program and not corrupt its memory. In a whole
 terminal the difference disappears behind the work of the kernel and the pseudoterminal, see the table above.
+
+**Images** made a difference too, at first of 6 to 13 %: a function that was now used in two places was no longer
+inlined, and every line cost another comparison. Afterwards, against the version before them, pinned to one core and
+taking turns: 0 to 3 % more for plain text, −1 % for unicode and −1 to −2 % for short lines, where equal
+programs differ by up to 1 %.
 
 Unicode text is faster although characters are now combined into clusters: the properties of a character
 come from one table without branches, and pairs of characters that can never join are recognized first.

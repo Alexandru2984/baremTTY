@@ -13,6 +13,8 @@ somewhere. This page lists what baremTTY does about it, and what it does not.
 | Open something | never. Links open after Ctrl and a click, only `http`, `https` and `mailto`, without a shell |
 | Make the terminal type | only fixed answers to questions, listed in [Terminal protocols](terminal.md#questions). The title cannot be asked for, and answers never contain text that the program has sent |
 | Change the title | up to 255 bytes without control characters. It is also the name of the tab |
+| Show images | yes, decoded by libpng and zlib; the sizes are checked before |
+| Read files | only temporary ones that were made for images, see below; any image if `security.image_files` is on, off by default |
 | Use memory | bounded, see below |
 
 Pasted text loses its control characters, including the end marker of the bracketed paste mode and
@@ -21,6 +23,12 @@ mode runs at each line break.
 
 Names of files dragged into the window can be chosen by somebody else too, for example in an unpacked archive. Every
 character with a meaning for a shell gets a backslash, and names with control characters are left out.
+
+**Images as files.** The protocol lets a program name a file instead of sending its content. The program may run on another
+machine, so by default this only works for regular files of the user in `/tmp`, `/dev/shm` or `$TMPDIR` whose path contains
+`tty-graphics-protocol`, after all links are resolved. They are removed after that, as the protocol wants it. With
+`security.image_files` any regular file outside of `/proc`, `/sys`, `/dev` and `/run` can be shown. Its content never goes back to
+the program, and every failure gives the same answer, so nothing can be learned about files.
 
 ## Limits
 
@@ -32,6 +40,9 @@ character with a meaning for a shell gets a backslash, and names with control ch
 | Characters in one cluster | 32 |
 | Different clusters, different links | 32768, 4096; unused ones make room |
 | Lines of the history | `scrollback.lines`, at most a million |
+| Side of an image; data of one; one sequence with a part of it | 10000 pixels; 64 MiB; 1 MiB |
+| Images of a tab; places where they are shown | 256 MiB of pixels and 4096; 4096. The oldest make room, first those that are not shown |
+| Scaled rows of images of a window | 80 MiB |
 | Fallback fonts, cached glyphs | 24; 4096 or 16 MiB |
 | Pasted text | 16 MiB |
 | Input waiting for a program that does not read it | 32 MiB, of which answers use up to 1 MiB |
@@ -52,7 +63,7 @@ exit status yet; the kernel does the same for the foreground group of the pseudo
 | | |
 |---|---|
 | `make test` | debug and optimized build, both with bounds checks and contracts |
-| `make fuzz` | nine targets under AddressSanitizer and LeakSanitizer, guided by coverage |
+| `make fuzz` | ten targets under AddressSanitizer and LeakSanitizer, guided by coverage |
 | `make test-memory` | the unit tests under Valgrind |
 | `make test-hardening` | the properties of the executable listed below |
 | `make test-resources` | memory, open files, threads and wake-ups after floods of output, zooming, pasting and resizing |
@@ -74,6 +85,7 @@ for crashes, they check results:
 | `clipboard` | nothing but UTF-8 without NUL gets through, and nothing without permission |
 | `uris` | names of dropped files contain no control characters, and nothing that a shell treats specially is left without a backslash |
 | `canvas` | C3, SSE2 and AVX2 draw the same and nothing outside of the target |
+| `pictures` | any data is refused or becomes valid pixels, and a row scaled on its own is the same as in the whole |
 
 `make fuzz FUZZ_SECONDS=600 FUZZ_SEED=2` runs longer and with other inputs. A failure is reduced and written to
 `build/fuzz/crash-TARGET-HASH`; `build/fuzz/baremtty-fuzz TARGET FILE` runs it again. Fixed ones
@@ -103,6 +115,8 @@ tests call it with buffers between inaccessible pages.
 
 ## Not covered
 
+- PNG files from output are decoded by libpng and zlib of the system, in the same process. `make fuzz` calls them too, but
+  does not see their inner coverage.
 - Fonts are parsed by FreeType and HarfBuzz. They come from the system, never from output.
 - The compositor is trusted, and so are all programs that run as the same user.
 - Text that looks like something else, such as homoglyphs or bidirectional tricks, is shown as it is.

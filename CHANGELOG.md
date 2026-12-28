@@ -4,6 +4,8 @@
 
 - **Tabs** with Ctrl+Shift+T or the button in the title bar. Hidden ones are marked while they work, when they have become
   quiet, and when they have rung the bell. [Details](docs/terminal.md#tabs)
+- **Images** through the graphics protocol of kitty, which `kitten icat`, chafa and timg use. They scroll with the text,
+  move with it when the window changes its size, and work inside of tmux. [Details](docs/terminal.md#images)
 - A title that fits exactly no longer ends in an ellipsis.
 - A new icon.
 

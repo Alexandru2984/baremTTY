@@ -44,6 +44,10 @@ Measured on Ubuntu 26.04 with 0.3.0; Vim, Neovim, Zsh, Fish and SSH later, see t
 Vim and Neovim ran with `-u NONE`, Zsh with `-f` and Fish with `--no-config`: plugins and themes were not tried.
 The tests are skipped if a program is not installed.
 
+**Images** were looked at in a window of a headless compositor: `kitten icat` 0.45.0 with PNG files and an animated GIF, of
+which the first frame stays, chafa 1.18.1 with `-f kitty`, timg 1.6.3 with `-pk`, and `kitten icat` inside of tmux 3.6 next to
+another part of the window. The pictures of the automatic tests are written by hand.
+
 **Agents for programming** are never started by the tests: that would need an account, could cost money
 and would touch their configuration. Instead the test prints what such programs typically print, written
 by hand: a prompt in a box that is drawn again below growing text, a spinner, diffs, tables, links,
@@ -53,7 +57,7 @@ synchronized output and the keyboard protocol. It says nothing about what a cert
 
 - `TERM` is `xterm-256color`. Programs that look for the name of the terminal to turn on features do not
   know baremTTY, and stay with what the entry describes.
-- Blinking text is steady. Images (Sixel, Kitty, iTerm2) are not shown.
+- Blinking text is steady. Sixel and the images of iTerm2 are not shown.
 - `modifyOtherKeys` of xterm does not exist. Programs that ask for the keyboard protocol of kitty get
   combinations such as Shift+Enter; with others Shift+Enter is Enter.
 - Drag and drop was tried by the owner with the file manager of GNOME, and in the tests with a source of their own.

@@ -38,11 +38,12 @@ noticeable.
   semicolons or colons. The color of underlines (58) is read but not used.
 - **Strings (OSC):** 0 and 2 (title), 4, 10, 11, 12, 104, 110, 111, 112 (colors, also as questions), 8
   (links), 52 (clipboard)
+- **Images (APC G):** the [graphics protocol](#images) of kitty
 - **Others:** DECSCUSR (shape of the cursor, blinking or steady), DECSTR, RIS, DEC Special Graphics
 
 Everything else is recognized as a sequence and ignored. CAN and SUB cancel a sequence. Strings end
 with ST or, for OSC, with BEL. The parts of a sequence are bounded: 32 parameters up to 65535, 4096
-bytes in a string, or 1 MiB of decoded text for the clipboard. The control characters of 8 bits
+bytes in a string, or 1 MiB of decoded text for the clipboard and of data for images. The control characters of 8 bits
 (C1) are not used, since they cannot be told apart from malformed UTF-8.
 
 ## Questions
@@ -140,6 +141,40 @@ Where the compositor draws no title bar, the tabs are in that of baremTTY and ta
 fullscreen, they get a line of their own as soon as there are two. A hidden terminal keeps its size, and its program learns
 about a new one when it is shown again. With a full history of 10 000 lines each tab needs 16 bytes for every cell of the
 width: 15 MiB with 100 columns.
+
+## Images
+
+Programs show images with the [graphics protocol](https://sw.kovidgoyal.net/kitty/graphics-protocol/) of kitty:
+
+```sh
+kitten icat picture.png
+chafa -f kitty picture.png
+timg -pk picture.png
+```
+
+Many programs only use it if they know the name of the terminal, so they may need an option such as these. Over SSH it works as well,
+since the pixels are part of the output.
+
+| | |
+|---|---|
+| Actions | send, show, both, ask, remove (every way except for that of frames, the places alone or also the data) |
+| Formats | PNG, RGB, RGBA; compressed with zlib; in one piece or many |
+| Ways | in the output; temporary files; other files only with [`security.image_files`](configuration.md) |
+| Place | a part of the image, an offset in the cell, a size in cells, above or below the text (`z`), with or without moving the cursor |
+| In text | the character U+10EEEE stands for a cell of an image, with marks or neighbors that tell which one |
+
+Images scroll with the text, also into the history and out of it. They move along when lines are wrapped again, and keep their
+size in cells when the font changes. `clear` removes them. Copied text does not contain them.
+
+**tmux** needs `set -g allow-passthrough on`, and a program that knows how to use it, such as
+`kitten icat --passthrough=tmux --unicode-placeholder`.
+
+Not supported:
+
+- animations: the first frame stays;
+- shared memory, relative placements and indexed colors, which programs are told if they ask;
+- the number of a placement in the color of the underline;
+- Sixel and the images of iTerm2.
 
 ## Search
 

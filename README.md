@@ -25,6 +25,8 @@ rendering.
 - **Search** in everything the window still remembers, while you type.
 - **Tabs** for several shells or agents in one window. A mark shows which of the hidden ones are working, have become
   quiet or have rung the bell. [Details](docs/terminal.md#tabs)
+- **Images** through the graphics protocol of kitty, as used by `kitten icat`, chafa and timg, also inside of tmux.
+  [Details](docs/terminal.md#images)
 - **Selection and clipboard:** select by dragging, double click (word) or triple click (line), copy and
   paste, also with the middle button. Files dragged into the window become paths. A click in the command line moves the cursor of the shell there.
 - **Window:** native Wayland, whole and fractional scales, fullscreen, a title bar of its own where the
@@ -59,7 +61,8 @@ limits, and measurements of input latency and frame pacing.
 - Wayland on x86-64 Linux only. No X11, no GPU renderer.
 - Only the first seat is used. Input methods were tested with that of GNOME only.
 - No bidirectional layout: Arabic and Hebrew appear from left to right and unjoined.
-- No split windows or images. Blinking text is steady.
+- No split windows. Blinking text is steady.
+- Images only through the protocol of kitty, not Sixel or iTerm2, and [no animations](docs/terminal.md#images).
 - Ligatures are off by default. Emoji fonts in the formats SVG and COLR version 1 are not supported.
 - `TERM` is `xterm-256color`; the terminfo entry of baremTTY is [optional](docs/terminal.md#terminfo).
 - The current versions of agents for programming [were not tested](docs/compatibility.md#matrix) with this version, nor

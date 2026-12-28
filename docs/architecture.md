@@ -14,7 +14,8 @@ bt::pty                 src/pty/                 pseudoterminal and the program 
 bt::text                src/text/                fonts, shaping, fallback, glyph cache, box characters
 bt::unicode             src/unicode/             widths and grapheme clusters, generated tables
 bt::input               src/input/               events, libxkbcommon keyboard state, key repeat
-bt::gfx                 src/render/              framebuffer, canvas, kernels, dispatch
+bt::gfx                 src/render/              framebuffer, canvas, kernels, dispatch, scaling
+bt::image               src/image/               pixels from PNG files and other data of programs
 bt::diag, bt::stats     src/diagnostics/         counters, log of the frames, timing statistics
 bt::cpu                 src/cpu/                 CPU feature detection
 bt::wl                  generated + client.c3    libwayland bindings
@@ -46,6 +47,9 @@ Answers to queries collect in `reply`, which the application sends back.
 - **Selection** refers to lines by a number that stays valid while the screen scrolls.
 - **Search** walks over the ring line by line from a given place and goes on at the other end. It compares the code
   points in the cells, follows wrapped lines, and keeps no index: output would make one invalid all the time.
+- **Images** (`src/term/images.c3`) are apart from the cells. A placement has the number of its first line, which stays valid
+  while the screen scrolls, as for selections. So output costs one comparison per line if there are none. Wrapping again takes
+  a mark along for every placement. `src/term/graphics.c3` interprets the commands.
 - **Widths** and clusters come from tables generated from the data of Unicode, not from the C library.
 
 ## Tabs
@@ -188,6 +192,10 @@ place on the screen. When it is full, images that were used only once make room 
 delivers 8-bit coverage, which `Canvas.draw_mask()` blends with the color of the text in assembly,
 because that is where most of the time to draw a frame goes. `Canvas.draw_image()` blends colored
 images in C3.
+
+**Images** are drawn row by row together with the text, between the backgrounds and the characters or above both. A row of cells
+gets its part of the image scaled by a triangle filter, whose width grows when the image shrinks. These strips are kept in a
+cache of 80 MiB, so scrolling only copies them.
 
 ## Assembly interface
 

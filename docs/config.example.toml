@@ -45,6 +45,7 @@ ambiguous_width = "narrow"   # or wide, for East Asian characters like these: â—
 [security]
 clipboard_write = false   # let programs put text into the clipboard (OSC 52)
 open_links = true         # Ctrl and a click open a link
+image_files = false       # let programs show any image file by its name
 
 [renderer]
 backend = "software"
