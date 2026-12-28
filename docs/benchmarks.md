@@ -8,7 +8,7 @@
 | Are frames shown in time? | [Frame pacing](#frame-pacing) | `make bench-pacing` |
 | What does a window cost that does nothing? | [Idle windows](#idle-windows) | `make bench-idle` |
 | How long does it take to draw a frame? | [Drawing](#drawing) | `make bench-render` |
-| Does it need more and more? | [Long runs](#long-runs) | `make soak`, `make everyday` |
+| Does it need more and more? | [Long runs](#long-runs) | `make soak`, `make everyday`, `make workday` |
 | Is the assembly worth it? | [Rectangle kernels](#rectangle-kernels) | `make bench` |
 
 These are different things, and one number cannot stand for another: a terminal that takes in output quickly
@@ -408,8 +408,44 @@ output was repeated without pauses for 70 s in four more windows, by a script th
 lines each time. In 1900 repetitions the memory
 stayed the same to 0.1 MiB in three of them after the first eighth, and fell in the fourth. Nothing is lost, then.
 
-What this does not show: other compositors, real hardware such as a laptop that sleeps, a history of more than 10 000 lines,
-and days instead of hours. The time to the next prompt includes the shell, and why it became shorter is unknown.
+What this does not show: other compositors, real hardware such as a laptop that sleeps, and days instead of hours. The time
+to the next prompt includes the shell, and why it became shorter is unknown.
+
+### Hours of work in several tabs
+
+`make workday MINUTES=240` opens three windows with eleven tabs that stay open and are never cleared, one window with a history
+of 100 000 lines. The same virtual hands go from tab to tab and do 42 things in random order, while up to five jobs go on in other tabs: an
+imitated agent, a build, a log, top, tmux. With 0.5.0-dev (`da4da7a`), on 2026-12-28, in windows of 1280x800 pixels:
+
+| | work | servers | archive |
+|---|--:|--:|--:|
+| Tabs, lines of history for each | 5, 10 000 | 3, 10 000 | 3, 100 000 |
+| Memory without the frames, median of the first and the last quarter | 115, 122 MiB | 86, 95 MiB | 802, 809 MiB |
+| The most after a round, and at any time with the frames | 138, 232 MiB | 113, 195 MiB | 888, 1565 MiB |
+| Open files, threads, in every round | 15, 1 | 11, 1 | 11, 1 |
+| From Enter to the next prompt, first and last quarter | 2.8, 3.1 ms | 2.8, 3.0 ms | 2.7, 3.1 ms |
+| Output that was read | 10.0 GiB | 10.5 GiB | 7.9 GiB |
+| CPU time of the terminal in 4 h 2 min | 289 s | 262 s | 224 s |
+
+- **Done:** 4305 things in 57 rounds, 591 jobs, 2866 changes of the tab. In 1013 of these nothing had changed the size of the window or the
+  text of the tab, and it looked the same to the pixel. The first of 57 notes was still found in the end, and the oldest lines of that tab, with
+  pictures, looked the same in every round.
+- **Failures:** 2, both the same and not of the terminal. `tail -f` ended with "OS file watch limit reached", because an editor outside of
+  the test had taken 64 972 of the 65 536 file watches of the account. The test then reset the screen
+  of that tab, and now follows its log without file watches.
+- **An interrupted run before it** lasted 24 minutes, with 5 rounds and no failures, until the script of another project ended every compositor
+  on the machine.
+- **Memory:** in the end every tab was cleared. That keeps the lines for new text, at most 107, 64 and 637 MiB, but 107, 113 and 815 MiB
+  were left. The rest is free memory that the allocator had not returned: after two rounds of the same test it said that 71 and 650 MiB
+  were in use for servers and archive, with up to 121 MiB free, and `malloc_trim` returned them.
+- **Nothing is lost:** 40 of the 42 things were repeated 8 times in a full tab, and the memory in use was read from the allocator each time, after
+  clearing. 36 of them left at most 0.02 MiB in the last four repetitions. The others fill caches and stop: many characters at 6 MiB after 20
+  repetitions, colors at 1.3 MiB, random bytes add nothing once the characters are there, and changes of the size end at 0.45 MiB after 40.
+  The scripts for this were not kept.
+
+**Changing the font size with a long history is expensive.** A line takes the full width in memory, and twelve steps of
+Ctrl+Minus make 314 columns out of 139. One tab of 100 000 lines then needs 480 MiB instead of 212, for a moment both, which is probably
+where the 1565 MiB come from. After going back, 494 MiB were free but not returned to the system.
 
 ## Drawing
 
