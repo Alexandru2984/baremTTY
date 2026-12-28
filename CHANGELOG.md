@@ -5,6 +5,7 @@
 - **Tabs** with Ctrl+Shift+T or the button in the title bar. Hidden ones are marked while they work, when they have become
   quiet, and when they have rung the bell. [Details](docs/terminal.md#tabs)
 - A title that fits exactly no longer ends in an ellipsis.
+- A new icon.
 
 ## 0.4.0
 
