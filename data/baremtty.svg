@@ -1,7 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="-14 -14 284 284" role="img" aria-labelledby="title">
   <title id="title">baremTTY Terminal</title>
-  <rect width="256" height="256" rx="54" fill="#101418"/>
-  <path d="M57 35H88V92H167L208 130V186L171 219H89L57 188Z M88 120V176L103 191H158L177 173V143L155 120Z" fill="#F5F7FA" fill-rule="evenodd"/>
-  <path d="M108 132L127 151L108 170L98 160L107 151L98 142Z" fill="#00DCE9"/>
-  <rect x="132" y="159" width="32" height="11" rx="1" fill="#00DCE9"/>
+  <rect width="256" height="256" rx="54" fill="#39434f"/>
+  <rect x="5" y="5" width="246" height="246" rx="49" fill="#101418"/>
+  <path d="M46 31H76V84H172L214 126V188L177 225H83L46 188Z M76 113V176L95 196H165L184 177V138L159 113Z" fill="#F5F7FA" fill-rule="evenodd"/>
+  <path d="M98 122L132 154L98 186L86 173L106 154L86 135Z" fill="#00DCE9"/>
+  <rect x="136" y="169" width="36" height="17" rx="1" fill="#00DCE9"/>
 </svg>
