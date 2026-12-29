@@ -1,12 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.6.0
+
+### Added
 
 - **Panes:** Ctrl+Shift+O and Ctrl+Shift+E divide a tab, so that several programs are visible at once. The lines between them can be
-  dragged, and one pane can be shown alone. [Details](docs/terminal.md#panes)
-- What is dropped into the window goes to the pane below the pointer.
-- A loop in the shell is always noticed before its tab or window is closed. Between two of its commands there was sometimes no question.
+  dragged, and one pane can be shown alone. What is dropped into the window goes to the pane below the pointer.
+  [Details](docs/terminal.md#panes)
+- **Tests:** panes, also in hours of work ([Details](docs/benchmarks.md#four-hours-with-panes)).
+
+### Fixed
+
+- A loop in the shell that starts programs is noticed before its tab or window is closed. Between two of them there was sometimes no question.
 - When a line filled the row exactly after the size had changed, what the program wrote next replaced its last character.
+
+### Known limitations
+
+See [README](README.md#limitations).
 
 ## 0.5.0
 

@@ -10,11 +10,11 @@ change as earlier ones are finished.
 | 0.3 | Correctness and compatibility | grapheme clusters, shaping, ligatures, color emoji, keyboard protocol, links, settings, fractional scales, fuzzing, latency and pacing measurements |
 | 0.4 | Everyday use | dead keys, compose sequences, input methods, search in the history, dragging files, all frames under load, tests with editors, shells and SSH, long runs |
 | 0.5 | Several programs | tabs, images through the protocol of kitty, a history that takes as much memory as its text, reports after a crash, tests with plugins, hours of work in several tabs |
-| 0.6 | Several programs at a glance | split windows |
+| 0.6 | Several programs at a glance | panes that divide a tab, hours of work with them |
 | later | | Sixel, the images of iTerm2, animations, OpenGL through EGL next to the software renderer, XCB backend, Vulkan, advanced UI, agent workspaces |
 | 1.0 | Daily driver candidate | stable enough to replace another terminal |
 
-0.1 to 0.5 are finished; the [changelog](../CHANGELOG.md) says what they contain.
+0.1 to 0.6 are finished; the [changelog](../CHANGELOG.md) says what they contain.
 
 Known weaknesses:
 
