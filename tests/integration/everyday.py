@@ -154,7 +154,7 @@ PIPELINES = [
     "diff --color=always -u /etc/passwd /etc/group; sdiff -w 100 /etc/passwd /etc/group",
     "timeout 2 yes 'the quick brown fox jumps over the lazy dog'",
 ]
-FLOODS = ["seq 1000000", "yes | head -c 20000000", "head -c 6000000 /dev/urandom | base64", "seq -f '%g of a line that is long enough to be wrapped at the right edge of the window, whatever its size may be, or so one would hope while it is printed %g' 60000"]
+FLOODS = ["seq 1000000", "yes | head -c 20000000", "head -c 6000000 /dev/urandom | base64", "seq -f '%g of a line that is long enough to be wrapped at the right edge of the window, whatever its size may be, or so one would hope while it is printed' 60000"]
 WORDS = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda omicron sigma upsilon omega".split()
 
 
@@ -375,7 +375,7 @@ def pipelines(d):
 
 
 def floods(d):
-    d.run(d.rng.choice(FLOODS), None)
+    d.run(d.rng.choice(FLOODS))
 
 
 def mistakes(d):

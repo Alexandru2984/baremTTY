@@ -532,6 +532,37 @@ had 38 and 92 MiB in use, where the old program had 650 after two rounds. At mos
   returned from 16 MiB on. The scripts for this are not in the repository.
 - The seeds differ, and with them the output, so the CPU times cannot be compared directly.
 
+### Four hours with panes
+
+`make workday MINUTES=240` with the program that became 0.6.0 (`a885460`), on 2026-12-29. New among the 43 things is dividing a tab into two to
+four panes: something quiet or busy runs next to the shell, which goes on working while lines are moved, panes are shown alone and
+closed again.
+
+| | work | servers | archive |
+|---|--:|--:|--:|
+| Tabs, lines of history for each | 5, 10 000 | 3, 10 000 | 3, 100 000 |
+| Memory without the frames, median of the first and the last quarter | 26, 29 MiB | 24, 22 MiB | 54, 65 MiB |
+| The most after a round, and at any time with the frames | 41, 99 MiB | 34, 86 MiB | 206, 315 MiB |
+| After clearing every tab | 15 MiB | 21 MiB | 16 MiB |
+| Open files, threads, in every round | 15, 1 | 11, 1 | 11, 1 |
+| From Enter to the next prompt, first and last quarter | 2.9, 3.0 ms | 2.8, 3.0 ms | 2.9, 3.1 ms |
+| Output that was read | 11.5 GiB | 7.7 GiB | 8.9 GiB |
+| CPU time of the terminal in 4 h 2 min | 296 s | 200 s | 231 s |
+
+- **Done:** 4201 things in 53 rounds, 602 jobs, 2819 changes of the tab, of which 1008 could be compared to the pixel. No failures, and
+  the terminals wrote no messages.
+- **A run before it was stopped** after 46 minutes, because it had found a mistake of the terminal. Between two commands of a loop the shell
+  has the terminal to itself, for 0.6 to 5.7 % of the time in the loops that were measured. Ctrl+Shift+W in such a moment closed the pane without
+  a question. 0.5.0 does the same with tabs. The test failed with 4 of 4 seeds before the change and with none after it, and
+  now insists on the question.
+- **The 206 MiB** of `archive`, reached in rounds 13 and 53 with 45 to 165 MiB between them, are text. One of the floods writes 6 MB as
+  base64, which fills a history of 100 000 lines with 76 characters each: 118 MiB, as [documented](configuration.md). Three such tabs
+  took 362 MiB in a separate measurement, and after clearing them 8.4 MiB were in use, as before.
+- **A mistake of the test:** the flood of long lines never happened, in this run and all before it, because `seq` rejected the
+  command, and the test did not look at its status. Now it does. After that `workday` ran for 9 and 12 minutes with other seeds, with 0 failures.
+  A separate script filled the history with 20 000 of those lines, 20 times, and changed the size of the window, the font, the scale and the panes: all
+  200 pictures of the first and the last lines were the same afterwards. It is not in the repository.
+
 ## Drawing
 
 `make bench-render` draws whole screens into memory, without a compositor. Median in milliseconds per frame,
