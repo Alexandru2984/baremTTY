@@ -257,6 +257,15 @@ The stages at 165 Hz, echoed by the kernel:
   itself remains at 0.2 ms.
 - Under load some keys take up to 5 ms before the terminal receives them. That is sway, which composites the
   busy window on the GPU in the meantime: with `--software` no key took longer than 0.3 ms.
+- **Next to a busy pane** (`--echo=pane`, 0.6.0-dev) a key takes as long as in a terminal that is busy itself. A program that writes
+  without a pause in the other pane changes every frame, but its output is read in turns of 1 ms, and keys come first. At
+  165 Hz with 250 keys, medians and 95th percentiles in ms, all measured one after the other:
+
+  | | Terminal | p95 | Sent to presented | p95 |
+  |---|--:|--:|--:|--:|
+  | nothing else runs | 0.09 | 0.18 | 1.03 | 3.70 |
+  | a line per ms in the same terminal | 2.79 | 6.37 | 9.73 | 13.39 |
+  | output without a pause in another pane | 3.01 | 6.03 | 9.76 | 12.36 |
 
 0.2.0 has no log of its frames, so there is nothing to compare with.
 
