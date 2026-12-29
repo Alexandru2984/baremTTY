@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A day of work in several windows with several tabs each, none of which is ever cleared or closed.
 
-usage: workday.py [--minutes=N] [--seed=N] [--only=NAME,...] [--keep=DIRECTORY] PATH_TO_BAREMTTY
+usage: workday.py [--minutes=N] [--seed=N] [--only=NAME,...] [--hard=1] [--keep=DIRECTORY] PATH_TO_BAREMTTY
 
 Three windows with eleven tabs are opened in the beginning and used until the end, in a private sway: one window
 has the default settings, one a history of 100 000 lines. The virtual hands of everyday.py go from tab to tab and do
@@ -15,6 +15,10 @@ What is checked, besides the results of every command:
   of its history, with a picture, has to look the same;
 - in every round each window shows the same picture, and nothing happens in any of them while nobody does anything;
 - in the end everything is cleared for the first time. The memory that is still in use then would be lost.
+
+With --hard=1 it is the day of somebody who does more at once: four windows with 25 tabs and up to twelve jobs, bursts of tabs that are opened,
+looked at and closed, programs such as lazygit and fzf, and a break of ten minutes now and then. A fifth window has four tabs of four panes each. In
+three of these something runs from morning to evening, and nothing may end them. The fourth has a shell that is used next to them.
 
 DIRECTORY, by default build/workday, gets a log, measurements per window and round (rounds.csv), pictures of failures
 and a summary. After a failure the test goes on. A file called `stop` in DIRECTORY ends it after the current round.
@@ -46,6 +50,20 @@ TITLE_HEIGHT, TAB_WIDTH, BUTTON_WIDTH = 34, 220, 40
 # Name, lines of history, tabs.
 WINDOWS = [("work", 10000, ["notes", "agent", "code", "build", "shell"]), ("servers", 10000, ["remote", "logs", "monitor"]), ("archive", 100000, ["data", "search", "misc"])]
 MOST_JOBS = 5
+HARD_WINDOWS = [("work", 30000, ["notes", "agent", "code", "build", "shell", "review", "python", "docs"]), ("servers", 10000, ["remote", "logs", "monitor", "database", "proxy", "backup"]),
+                ("archive", 100000, ["data", "search", "misc", "old", "dumps"]), ("projects", 10000, ["one", "two", "three", "four", "five", "six"])]
+HARD_JOBS = 12
+# Tabs of a window of their own, and what runs next to the shell in each of them.
+STANDING_LINES = 20000
+STANDING = {
+    "agents": ["while :; do python3 -I agent.py $RANDOM 3000 0.05; sleep $((RANDOM % 60)); done"] * 3,
+    "logging": ["while sleep 0.2; do echo \"$(date) GET /index.html $((RANDOM % 500))\"; done", "top -d 1", "while sleep 20; do cat /etc/services; done"],
+    "builds": ["while :; do python3 -I work.py $RANDOM 2000; sleep 20; done", "watch -n 2 'date; ps aux | tail -20'", "while sleep 60; do grep -rn --color=always define /usr/include/linux | head -20000; done"],
+    "metrics": ["htop --delay=10" if shutil.which("htop") else "top -d 2", "vmstat -t 1",
+                "TMUX_TMPDIR=$PWD tmux -L standing -f /dev/null new-session 'top -d 2' ';' split-window -h 'while sleep 1; do date; done'"],
+}
+# Rounds from one break to the next, and seconds.
+BREAK_AFTER, BREAK = 20, 600
 
 # A shell that finds a name begins the life of a tab. Others belong to tabs and windows that are closed again.
 BASHRC = r"""
@@ -119,6 +137,8 @@ class Owner:
         # Counts changes of the size, after which lines may be broken in other places.
         self.layout = 0
         self.read = 0
+        # The shells of panes that stay open all day.
+        self.standing = {}
 
     def more_tabs(self, names):
         for name in names:
@@ -209,7 +229,7 @@ class Tab(Desk):
         time.sleep(0.2)
 
     def recover(self):
-        known = {tab.shell() for tab in self.owner.tabs}
+        known = {tab.shell() for tab in self.owner.tabs} | set(self.owner.standing.values())
         for shell in self.owner.shells():
             if shell not in known:
                 os.kill(shell, signal.SIGKILL)
@@ -220,7 +240,26 @@ class Tab(Desk):
         time.sleep(0.3)
         self.press("leftalt", str(self.position))
         self.owner.shown = self
+        if self.owner.standing:
+            self.to_shell()
         super().recover()
+
+    # Panes that stay
+
+    def to_shell(self):
+        """The shell is in the upper left corner."""
+        for name in ("left", "left", "up", "up"):
+            self.press("leftctrl", "leftshift", name)
+        time.sleep(0.05)
+
+    def stand(self, place, key):
+        """Opens a pane next to the active one, for something that never ends."""
+        before = set(self.owner.shells())
+        self.press("leftctrl", "leftshift", key)
+        self.wait(lambda: len(self.owner.shells()) == len(before) + 1, "another pane")
+        self.owner.standing[self.name, place] = next(iter(set(self.owner.shells()) - before))
+        time.sleep(0.5)
+        self.type(STANDING[self.name][place] + "\n")
 
 
 # ---- Jobs that go on while something else is done ----
@@ -289,6 +328,129 @@ def start_job(d):
 
 
 # ---- More activities ----
+
+def standing(d):
+    """In a tab where something runs in three other panes, all day."""
+    keys = ("leftctrl", "leftshift")
+
+    def go():
+        for name in d.rng.choice((["right"], ["down"], ["right", "down"])):
+            d.press(*keys, name)
+
+    def lines():
+        moves = [d.rng.choice(("left", "right", "up", "down")) for _ in range(6)]
+        for name in moves + [{"left": "right", "right": "left", "up": "down", "down": "up"}[name] for name in reversed(moves)]:
+            d.press("leftalt", "leftshift", name)
+
+    def reading():
+        go()
+        for name in d.rng.choices(["pageup", "pageup", "pagedown", "home"], k=6):
+            d.press("leftshift", name)
+            d.pause()
+        d.press("leftshift", "end")
+
+    def looking_for():
+        go()
+        d.press(*keys, "f")
+        d.type(d.rng.choice(("a", "main", "20", "size")))
+        for _ in range(4):
+            d.press("enter")
+            d.pause()
+        d.press("esc")
+        d.press("leftshift", "end")
+
+    def alone():
+        go()
+        d.press(*keys, "enter")
+        d.pause(0.5, 3)
+        d.press(*keys, "enter")
+
+    def with_the_mouse():
+        x, y = WIDTH - 200, d.rng.choice((200, HEIGHT - 200))
+        d.mouse(f"move {x} {y}", "scroll -3", "scroll 2", "scroll 1", "press", f"move {x - 150} {y + 60}", "release")
+        d.copy()
+        # The pane was scrolled, and would show the same lines from now on.
+        d.press("leftshift", "end")
+
+    def another():
+        before = len(d.owner.shells())
+        d.press(*keys, d.rng.choice("oe"))
+        d.wait(lambda: len(d.owner.shells()) == before + 1, "one more pane")
+        time.sleep(0.5)
+        d.type("seq 3000; exit\n")
+        d.wait(lambda: len(d.owner.shells()) == before, "the end of a pane")
+
+    def again():
+        """The one below the shell is closed, and opened again."""
+        before = len(d.owner.shells())
+        d.press(*keys, "down")
+        d.press(*keys, "w")
+        time.sleep(0.5)
+        if len(d.owner.shells()) != before:
+            raise Failure("a pane was closed without a question")
+        d.press(*keys, "w")
+        d.wait(lambda: len(d.owner.shells()) == before - 1, "the end of a pane")
+        time.sleep(0.2)
+        d.to_shell()
+        d.stand(2, "e")
+
+    def command():
+        d.run(d.rng.choice(everyday.COMMANDS + everyday.PIPELINES), None)
+
+    for action in d.rng.choices([lines, reading, looking_for, alone, with_the_mouse, another, again, command, command, command], k=d.rng.randrange(4, 9)):
+        action()
+        d.to_shell()
+        d.pause()
+    # Something moves all the time.
+    picture = d.look()
+    d.wait(lambda: d.look() != picture, "something that moves")
+    if ended := set(d.owner.standing.values()) - set(d.owner.shells()):
+        raise Failure(f"{len(ended)} panes have ended by themselves")
+
+
+def juggling(d):
+    """Many more tabs for a while, all of them busy, and quickly from one to the next."""
+    count = d.rng.randrange(5, 13)
+    for _ in range(count):
+        seconds = d.rng.randrange(5, 10)
+        d.temporary(d.rng.choice((f"timeout --foreground {seconds} top -d 0.2", f"timeout {seconds} yes 'the same line'", f"seq 2000000; sleep {seconds}", f"python3 -I agent.py {seconds} 300 0.02", "ls -R /usr/share | head -100000")) + "; exit")
+    for _ in range(d.rng.randrange(20, 60)):
+        d.press(*d.rng.choice([("leftctrl", "tab"), ("leftctrl", "leftshift", "tab"), ("leftctrl", "pagedown"), ("leftalt", str(d.rng.randrange(1, 10)))]))
+        d.pause(0, 0.15)
+    d.wait(lambda: len(d.owner.shells()) == len(d.owner.tabs), "the end of many tabs", 60)
+    d.press("leftalt", str(d.position))
+    time.sleep(0.2)
+
+
+# How each is started, and the keys: names of keys, or text.
+TOOLS = {
+    "lazygit": ("lazygit --path tools", [["2"], ["enter"], ["esc"], ["4"], "jj", "q"]),
+    "tig": ("(cd tools && tig)", ["jj", ["enter"], ["space"], "Q"]),
+    "fzf": ("seq 20000 | fzf --multi --border --preview 'seq {}'", ["77", ["up"], ["up"], ["tab"], ["enter"]]),
+    "mc": ("mc --nosubshell tools /usr/share", [["down"], ["tab"], ["end"], ["tab"], ["f9"], ["esc"], ["esc"], ["f10"]]),
+    "ranger": ("ranger --clean tools", ["jj", ["pagedown"], "q"]),
+    "btop": ("btop --force-utf", [["down"], ["down"], "q"]),
+    "delta": ("git -C tools -c color.ui=always diff | delta --paging=never --side-by-side --line-numbers --width 120", []),
+    "gdb": ("gdb -q -nx -tui -ex 'layout asm' /bin/true", ["info registers\n", "quit\n"]),
+}
+
+
+def tools(d):
+    """Programs that fill the screen, as people have them for Git and for files."""
+    d.run("rm -rf tools; git init -q tools && seq 300 >tools/numbers.c && git -C tools add . && git -C tools commit -qm One && sed -i 's/^1/one/' tools/numbers.c")
+    for name in d.rng.sample(sorted(TOOLS), 3):
+        command, keys = TOOLS[name]
+        if not shutil.which(name):
+            continue
+        d.type(command + "\n")
+        time.sleep(1.5 if keys else 0)
+        for key in keys:
+            d.type(key) if isinstance(key, str) else d.press(*key)
+            d.pause(0.3, 0.8)
+        d.returned(name, None)
+        # Otherwise some keys were left for the shell.
+        d.run("true")
+
 
 def wreck(d):
     """Random bytes, in a tab that is thrown away afterwards."""
@@ -443,14 +605,15 @@ def thinking(d):
 
 INSTEAD = {everyday.garbage: wreck, everyday.idling: thinking}
 ACTIVITIES = [INSTEAD.get(activity, activity) for activity in everyday.ACTIVITIES] + [arranging, beside, splitting, building, viewing, oldest]
-NEEDS = everyday.NEEDS | {building: ["make", "gcc"], viewing: ["kitten"]}
+HARD_ACTIVITIES = [juggling, tools] + [standing] * 5
+NEEDS = everyday.NEEDS | {building: ["make", "gcc"], viewing: ["kitten"], tools: ["git"]}
 # After these the lines may be broken elsewhere: in this window, or in all of them.
 CHANGE_WINDOW = [everyday.agent, everyday.multiplexer, everyday.ssh, everyday.resizing, everyday.zooming, everyday.fullscreen, everyday.dropping, everyday.windows, everyday.screens, beside]
 CHANGE_ALL = [everyday.scales]
 
 
 class Day:
-    def __init__(self, session, terminal, keep, seed):
+    def __init__(self, session, terminal, keep, seed, hard=False):
         from virtual_keyboard import VirtualKeyboard
 
         self.session, self.terminal, self.keep, self.rng = session, terminal, keep, random.Random(seed)
@@ -466,10 +629,16 @@ class Day:
         self.rounds = 0
         self.renew_pointer()
         self.owners = []
-        for number, (name, lines, tabs) in enumerate(WINDOWS, 1):
+        for number, (name, lines, tabs) in enumerate(HARD_WINDOWS if hard else WINDOWS, 1):
             self.owners.append(Owner(self, number, name, lines, tabs))
             self.owners[-1].more_tabs(tabs[1:])
-        self.owner = self.owners[-1]
+        self.most_jobs = HARD_JOBS if hard else MOST_JOBS
+        # A window that has something to do all day.
+        self.cockpit = None
+        if hard:
+            self.cockpit = Owner(self, len(self.owners) + 1, "standing", STANDING_LINES, list(STANDING))
+            self.cockpit.more_tabs(list(STANDING)[1:])
+        self.owner = self.cockpit or self.owners[-1]
         self.begin = time.monotonic()
 
     # Hands
@@ -496,9 +665,19 @@ class Day:
     def shown(self):
         return self.owner.shown
 
+    def begin_standing(self):
+        for tab in self.cockpit.tabs:
+            self.go(tab)
+            tab.stand(0, "o")
+            tab.stand(1, "e")
+            tab.press("leftctrl", "leftshift", "left")
+            tab.stand(2, "e")
+            tab.to_shell()
+            tab.run("true")
+
     def leave(self):
         tab = self.shown()
-        if not tab.job:
+        if not tab.job and tab.owner is not self.cockpit:
             time.sleep(0.1)
             tab.left = tab.look(), tab.owner.layout
 
@@ -587,6 +766,8 @@ class Day:
         if (status := self.session.sway.poll()) is not None:
             self.say(f"the compositor has ended with status {status}, so this says nothing about the terminal")
         self.owners = [other for other in self.owners if other is not owner]
+        if owner is self.cockpit:
+            self.cockpit = None
         if self.owners:
             self.owner = self.owners[0]
             self.session.message(f"workspace {self.owner.workspace}")
@@ -602,6 +783,10 @@ class Day:
         if not free:
             return
         tab = self.shown() if self.shown() in free and self.rng.random() < 0.35 else self.rng.choice(free)
+        if activity is standing:
+            if not self.cockpit:
+                return
+            tab = self.rng.choice(self.cockpit.tabs)
 
         def act():
             self.go(tab)
@@ -612,7 +797,7 @@ class Day:
             tab.run("true")
 
         self.attempt(activity.__name__, tab, act)
-        if tab in self.tabs() and len(busy) < MOST_JOBS and self.rng.random() < 0.35:
+        if tab in self.tabs() and len(busy) < self.most_jobs and self.rng.random() < 0.35:
             self.attempt("starting a job", tab, lambda: (self.go(tab), start_job(tab), tab.pause(0.3, 2)))
         time.sleep(self.rng.uniform(0.2, 1.5))
 
@@ -709,13 +894,19 @@ class Day:
             tab = self.rng.choice([tab for tab in owner.tabs if tab.name != "notes"])
             self.attempt("picture", tab, lambda: picture(tab))
         time.sleep(2)
+        seconds = BREAK if self.cockpit and self.rounds % BREAK_AFTER == BREAK_AFTER - 1 else 5
         before = [(owner, cpu_seconds(owner.process.pid), wakeups(owner.process.pid)) for owner in self.owners]
-        time.sleep(5)
+        time.sleep(seconds)
         for owner, cpu, woken in before:
             cpu, woken = (cpu_seconds(owner.process.pid) - cpu) * 1000, wakeups(owner.process.pid) - woken
-            if cpu > 2 or woken > 4:
-                self.failed("idling", owner.shown, f"{cpu:.1f} ms and {woken} wakeups while idle")
-        rows = [self.measure(owner, answers.get(owner.name, 0.0)) for owner in self.owners]
+            if cpu > 2 * seconds / 5 or woken > 4 * seconds / 5:
+                self.failed("idling", owner.shown, f"{cpu:.1f} ms and {woken} wakeups in {seconds} s while idle")
+        if self.cockpit:
+            read = self.cockpit.read
+            self.measure(self.cockpit)
+            if self.cockpit.read <= read:
+                self.failed("standing", self.cockpit.shown, "nothing was read from the panes")
+        rows = [self.measure(owner, answers.get(owner.name, 0.0)) for owner in self.windows()]
         self.rows += rows
         self.table.writerows(row.values() for row in rows)
         self.say(f"round {self.rounds + 1} after {time.monotonic() - self.begin:.0f} s: " + ", ".join(f"{row['window']} {row['anonymous_mib']} MiB {row['answer_ms']} ms" for row in rows)
@@ -723,15 +914,33 @@ class Day:
         self.renew_pointer()
         self.rounds += 1
 
+    def windows(self):
+        return self.owners + [self.cockpit] * bool(self.cockpit)
+
     def clear_everything(self):
         """At last. What is left afterwards belongs to no line and no picture."""
-        for tab in self.tabs():
+        if self.cockpit:
+            self.attempt("closing", self.cockpit.shown, self.end_standing)
+        for tab in self.tabs() + (self.cockpit.tabs if self.cockpit else []):
             self.attempt("clearing", tab, lambda: (self.go(tab), tab.run("printf '\\e_Ga=d,d=A,q=2\\e\\\\\\e[H\\e[2J\\e[3J'")))
         time.sleep(1)
-        return {owner.name: self.measure(owner) for owner in self.owners}
+        return {owner.name: self.measure(owner) for owner in self.windows()}
+
+    def end_standing(self):
+        """Whatever ran all day ends, and its panes with it. The shells next to them stay."""
+        owner = self.cockpit
+        owner.shown.window("kill")
+        time.sleep(1)
+        if owner.process.poll() is not None:
+            raise Lost("a window with 12 busy panes was closed without a question")
+        for shell in owner.standing.values():
+            os.kill(shell, signal.SIGKILL)
+        subprocess.run(["tmux", "-L", "standing", "kill-server"], env=self.session.environment | {"TMUX_TMPDIR": str(self.home / "tabs" / "metrics")}, stderr=subprocess.DEVNULL, check=False)
+        owner.shown.wait(lambda: len(owner.shells()) == len(owner.tabs), "the end of the panes")
 
     def close(self):
         """Every tab is closed by its shell, and the window with the last one."""
+        self.owners, self.cockpit = self.windows(), None
         for owner in list(self.owners):
             for tab in reversed(list(owner.tabs)):
                 tab.left = None
@@ -767,20 +976,25 @@ def main():
         print(text, flush=True)
         print(text, file=log)
 
-    activities = [a for a in ACTIVITIES if a.__name__ in options["only"].split(",")] if "only" in options else ACTIVITIES
+    hard = bool(options.get("hard"))
+    activities = ACTIVITIES + HARD_ACTIVITIES * hard
+    if "only" in options:
+        activities = [a for a in activities if a.__name__ in options["only"].split(",")]
     for activity in list(activities):
         if missing := [p for p in NEEDS.get(activity, []) if not shutil.which(p)]:
             say(f"without {activity.__name__}, for want of {', '.join(missing)}")
             activities = [a for a in activities if a != activity]
 
     with Session(WIDTH, HEIGHT, 60, software=True) as session, open(keep / "rounds.csv", "w", buffering=1) as table:
-        day = Day(session, terminal, keep, seed)
+        day = Day(session, terminal, keep, seed, hard)
         day.log, day.say, day.table = log, say, csv.writer(table)
         machine = system()
-        say(f"seed {seed}, {minutes:g} minutes, {len(activities)} activities, {len(day.owners)} windows with {len(day.tabs())} tabs, {machine['compositor']}, started {machine['date']}")
+        say(f"seed {seed}, {minutes:g} minutes, {len(activities)} activities, {len(day.windows())} windows with {sum(len(owner.tabs) for owner in day.windows())} tabs, {machine['compositor']}, started {machine['date']}")
         time.sleep(1)
-        first = {owner.name: day.measure(owner) for owner in day.owners}
+        first = {owner.name: day.measure(owner) for owner in day.windows()}
         day.table.writerow(next(iter(first.values())))
+        if hard:
+            day.begin_standing()
         while day.owners and (not day.rounds or (time.monotonic() < day.begin + minutes * 60 and not (keep / "stop").exists())):
             order = list(activities)
             day.rng.shuffle(order)
@@ -793,7 +1007,7 @@ def main():
                 say("too many failures")
                 break
         seconds = round(time.monotonic() - day.begin)
-        last = {row["window"]: row for row in day.rows[-len(WINDOWS):]}
+        last = {row["window"]: row for row in day.rows[-len(first):]}
         cleared = day.clear_everything()
         try:
             day.close()
@@ -808,7 +1022,7 @@ def main():
     summary = {"seed": seed, "seconds": seconds, "rounds": day.rounds, "activities": sum(count for count, _ in day.done.values()), "machine": machine, "windows": {},
                "switches": day.switches, "unchanged_on_return": day.returns, "jobs": day.jobs, "notes": len(day.notes),
                "done": {name: {"times": count, "failed": bad} for name, (count, bad) in sorted(day.done.items())}, "failures": day.failures, "messages": messages[-50:]}
-    for name, _, _ in WINDOWS:
+    for name in first:
         rows = [row for row in day.rows if row["window"] == name]
         quarter = max(1, len(rows) // 4)
         keys = ("anonymous_mib", "files", "threads", "children", "answer_ms")

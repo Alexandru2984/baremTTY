@@ -107,7 +107,7 @@ everyday: release
 
 # The same in three windows with eleven tabs, which are never closed or cleared, and jobs that go on in hidden ones.
 workday: release
-	tests/integration/workday.py --minutes=$(MINUTES) $(BUILD)/release/baremtty
+	tests/integration/workday.py --minutes=$(MINUTES) $(if $(HARD),--hard=1) $(BUILD)/release/baremtty
 
 # Fuzzing with AddressSanitizer and coverage: first everything that ever failed, then every target for
 # FUZZ_SECONDS. What reaches new code is kept in build/fuzz/corpus for the next time.
