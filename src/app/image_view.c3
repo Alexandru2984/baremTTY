@@ -31,9 +31,10 @@ struct StripCache
 	List{Strip} strips;
 	sz bytes;
 	ulong clock;
-	<* What was shown when it was cleaned up. *>
-	Terminal* terminal;
+	<* The number of images that were removed from the panes, when it was cleaned up. *>
 	ulong removed;
+	<* Other panes are shown since then. *>
+	bool stale;
 }
 
 fn void StripCache.free(&self)
@@ -51,13 +52,20 @@ fn void StripCache.remove(&self, sz index)
 	self.strips.remove_unordered_at(index);
 }
 
-<* Drops the rows of images that do not exist any more or belong to another terminal. *>
-fn void StripCache.clean(&self, Terminal* terminal)
+<* Drops the rows of images that do not exist any more or belong to a pane that is not shown. *>
+fn void StripCache.clean(&self, Pane*[] shown)
 {
-	if (self.terminal == terminal && self.removed == terminal.images.removed) return;
-	self.terminal = terminal;
-	self.removed = terminal.images.removed;
-	for (sz i = self.strips.len(); i-- > 0;) if (!terminal.images.has(self.strips[i].image)) self.remove(i);
+	ulong removed;
+	foreach (pane : shown) removed += pane.terminal.images.removed;
+	if (!self.stale && self.removed == removed) return;
+	self.stale = false;
+	self.removed = removed;
+	for (sz i = self.strips.len(); i-- > 0;)
+	{
+		bool used;
+		foreach (pane : shown) used |= pane.terminal.images.has(self.strips[i].image);
+		if (!used) self.remove(i);
+	}
 }
 
 <* Returns the rows described by `wanted`, with at least as many columns. *>

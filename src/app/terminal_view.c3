@@ -12,6 +12,22 @@ const char DIM_OPACITY @private = 150;
 const uint STATUS_BACKGROUND @private = 0x3B4656;
 const uint STATUS_TEXT @private = 0xE8EDF3;
 
+<* Where the cells of a terminal are in the window. *>
+struct Place
+{
+	<* With the margins and the scroll bar. *>
+	Rect area;
+	int left;
+	int top;
+	int columns;
+	int rows;
+}
+
+fn bool Place.equals(self, Place other) @operator(==)
+{
+	return self.area == other.area && self.left == other.left && self.top == other.top && self.columns == other.columns && self.rows == other.rows;
+}
+
 <* All coordinates are physical pixels. *>
 struct View
 {
@@ -33,18 +49,17 @@ struct View
 
 	int cell_width;
 	int cell_height;
-	int columns;
-	int rows;
-	int left;
-	int top;
+	<* Of a terminal that has the whole window for itself. *>
+	Place whole;
 	<* Of the title bar or the tabs. 0 if the compositor draws a title or the window fills the screen, and there is one tab. *>
 	int title_height;
+	StripCache strips;
+
+	// Of the terminal whose rows are drawn.
 	<* The number of the link to be underlined, 0 for none. *>
 	uint hovered_link;
 	<* What a search has found in the visible rows. *>
 	Match[] matches;
-	StripCache strips;
-
 	<* Colors of the row being drawn. *>
 	uint[] foreground;
 	uint[] background;
@@ -159,40 +174,51 @@ fn bool View.show_tabs(&self, int count)
 <* Divides the window. *>
 fn void View.arrange(&self)
 {
-	Scale scale = self.scale;
-	self.title_height = self.bare && self.tab_count < 2 ? 0 : math::min(scale.pixels(TITLE_BAR_HEIGHT), self.height);
-	int margin = scale.pixels(self.padding);
-	self.left = margin;
-	self.top = self.title_height + margin;
-	self.columns = math::max((self.width - 2 * margin - scale.pixels(BAR_WIDTH)) / self.cell_width, 1);
-	self.rows = math::max((self.height - self.top - margin) / self.cell_height, 1);
-	if (self.foreground.len < self.columns)
+	self.title_height = self.bare && self.tab_count < 2 ? 0 : math::min(self.scale.pixels(TITLE_BAR_HEIGHT), self.height);
+	self.whole = self.place_in({ 0, self.title_height, self.width, self.height - self.title_height });
+	int columns = self.whole.columns;
+	if (self.foreground.len < columns)
 	{
 		mem::free(self.foreground);
 		mem::free(self.background);
-		self.foreground = mem::new_array(uint, self.columns);
-		self.background = mem::new_array(uint, self.columns);
+		self.foreground = mem::new_array(uint, columns);
+		self.background = mem::new_array(uint, columns);
 	}
 }
 
-<* The area of some rows of cells. *>
-fn Rect View.row_area(&self, int row, int count = 1)
+<* As many cells as an area has room for, but at least one. *>
+fn Place View.place_in(&self, Rect area)
 {
-	return { self.left, self.top + row * self.cell_height, self.columns * self.cell_width, count * self.cell_height };
+	int margin = self.scale.pixels(self.padding);
+	return {
+		.area = area,
+		.left = area.x + margin,
+		.top = area.y + margin,
+		.columns = math::max((area.width - 2 * margin - self.scale.pixels(BAR_WIDTH)) / self.cell_width, 1),
+		.rows = math::max((area.height - 2 * margin) / self.cell_height, 1),
+	};
+}
+
+<* The area of some rows of cells, as far as there is room for them. *>
+fn Rect View.row_area(&self, Place* place, int row, int count = 1)
+{
+	Rect rows = { place.left, place.top + row * self.cell_height, place.columns * self.cell_width, count * self.cell_height };
+	return rows.overlap(place.area);
 }
 
 <* Where the scroll bar moves. *>
-fn Rect View.bar_track(&self)
+fn Rect View.bar_track(&self, Place* place)
 {
 	int inset = self.scale.pixels(2);
 	int width = self.scale.pixels(BAR_WIDTH);
-	return { self.width - width - inset, self.title_height + inset, width, math::max(self.height - self.title_height - 2 * inset, 0) };
+	Rect area = place.area;
+	return { area.x + area.width - width - inset, area.y + inset, width, math::max(area.height - 2 * inset, 0) };
 }
 
 <* The visible part of all lines. Its height is 0 if they fit. *>
-fn Rect View.bar_thumb(&self, Terminal* terminal)
+fn Rect View.bar_thumb(&self, Place* place, Terminal* terminal)
 {
-	Rect track = self.bar_track();
+	Rect track = self.bar_track(place);
 	sz history = terminal.grid.history;
 	if (!history || track.height <= 0) return {};
 	long total = history + terminal.rows;
@@ -203,21 +229,21 @@ fn Rect View.bar_thumb(&self, Terminal* terminal)
 }
 
 <* Brings the thumb to a position and returns the view that belongs to it. *>
-fn sz View.view_for_thumb(&self, Terminal* terminal, double thumb_top)
+fn sz View.view_for_thumb(&self, Place* place, Terminal* terminal, double thumb_top)
 {
-	Rect track = self.bar_track();
-	int room = track.height - self.bar_thumb(terminal).height;
+	Rect track = self.bar_track(place);
+	int room = track.height - self.bar_thumb(place, terminal).height;
 	if (room <= 0) return 0;
 	double position = math::clamp((thumb_top - track.y) / room, 0.0, 1.0);
 	return terminal.grid.history - (sz)math::round(position * terminal.grid.history);
 }
 
 <* The cell at a position, clamped to the grid. *>
-fn Position View.cell_at(&self, double x, double y)
+fn Position View.cell_at(&self, Place* place, double x, double y)
 {
 	return {
-		math::clamp((int)math::floor((x - self.left) / self.cell_width), 0, self.columns - 1),
-		math::clamp((int)math::floor((y - self.top) / self.cell_height), 0, self.rows - 1),
+		math::clamp((int)math::floor((x - place.left) / self.cell_width), 0, place.columns - 1),
+		math::clamp((int)math::floor((y - place.top) / self.cell_height), 0, place.rows - 1),
 	};
 }
 
@@ -233,9 +259,9 @@ fn uint blend(uint over, uint under, uint alpha) @private
 }
 
 <* Draws one visible row including its background. *>
-fn void View.draw_row(&self, Framebuffer* target, Terminal* terminal, int row, CursorLook* cursor)
+fn void View.draw_row(&self, Framebuffer* target, Place* place, Terminal* terminal, int row, CursorLook* cursor)
 {
-	Rect area = gfx::clip(self.row_area(row), target.width, target.height);
+	Rect area = gfx::clip(self.row_area(place, row), target.width, target.height);
 	if (!area.width) return;
 	// Everything is clipped to the row, so that no glyph can leave traces in a neighbour.
 	Framebuffer strip = { &target.row(area.y)[area.x], area.width, area.height, target.stride };
@@ -246,7 +272,8 @@ fn void View.draw_row(&self, Framebuffer* target, Terminal* terminal, int row, C
 	Cell[] cells = line.cells[:line.used];
 	bool has_cursor = cursor.visible && y == cursor.y;
 	bool block = has_cursor && cursor.focused && cursor.shape == BLOCK;
-	self.choose_colors(terminal, cells, terminal.grid.pushed + y);
+	int columns = place.columns;
+	self.choose_colors(terminal, cells, terminal.grid.pushed + y, columns);
 	bool wide_cursor = has_cursor && line.at(cursor.x).flags & term::WIDE;
 	if (block)
 	{
@@ -257,7 +284,6 @@ fn void View.draw_row(&self, Framebuffer* target, Terminal* terminal, int row, C
 
 	int width = self.cell_width;
 	int height = self.cell_height;
-	int columns = self.columns;
 	bool has_images = terminal.images.placements.len() != 0;
 	sz number = terminal.grid.pushed + y;
 	uint empty = terminal.modes.reverse_screen ? terminal.palette.foreground : terminal.palette.background;
@@ -373,9 +399,9 @@ fn void View.underline(&self, Canvas* canvas, int column, uint style, uint color
 }
 
 <* Shows a line of ASCII over the last row. If it is too long, the end is left out and marked. *>
-fn void View.draw_status(&self, Framebuffer* target, String text)
+fn void View.draw_status(&self, Framebuffer* target, Place* place, String text)
 {
-	Rect area = gfx::clip(self.row_area(self.rows - 1), target.width, target.height);
+	Rect area = gfx::clip(self.row_area(place, place.rows - 1), target.width, target.height);
 	int columns = area.width / self.cell_width;
 	if (columns < 2 || !text.len) return;
 	int length = (int)math::min(text.len, (sz)columns - 1);
@@ -415,7 +441,7 @@ fn int View.operator_run(&self, Cell[] cells, int x, int cursor, uint[text::MAX_
 }
 
 <* Resolves the colors and attributes of a row into `foreground` and `background`. *>
-fn void View.choose_colors(&self, Terminal* terminal, Cell[] cells, sz number)
+fn void View.choose_colors(&self, Terminal* terminal, Cell[] cells, sz number, int columns)
 {
 	Palette* palette = &terminal.palette;
 	uint default_foreground = palette.foreground;
@@ -441,7 +467,7 @@ fn void View.choose_colors(&self, Terminal* terminal, Cell[] cells, sz number)
 		self.foreground[x] = foreground;
 		self.background[x] = background;
 	}
-	for (int x = (int)cells.len; x < self.columns; x++)
+	for (int x = (int)cells.len; x < columns; x++)
 	{
 		self.foreground[x] = default_foreground;
 		self.background[x] = selected && terminal.is_selected(number, x) ? self.selection_color : default_background;
@@ -450,8 +476,8 @@ fn void View.choose_colors(&self, Terminal* terminal, Cell[] cells, sz number)
 	{
 		if (number < match.start.line || number > match.end.line) continue;
 		int from = number == match.start.line ? match.start.x : 0;
-		int to = number == match.end.line ? match.end.x + 1 : self.columns;
+		int to = number == match.end.line ? match.end.x + 1 : columns;
 		uint found = blend(palette.colors[3], default_background, MATCH_OPACITY);
-		for (int x = from; x < math::min(to, self.columns); x++) if (!terminal.is_selected(number, x)) self.background[x] = found;
+		for (int x = from; x < math::min(to, columns); x++) if (!terminal.is_selected(number, x)) self.background[x] = found;
 	}
 }

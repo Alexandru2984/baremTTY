@@ -137,9 +137,9 @@ fn void View.draw_text(&self, Canvas* canvas, InputText* text, TextPlace place, 
 }
 
 <* Shows what an input method is working on, over the row of the cursor. *>
-fn void View.draw_preedit(&self, Framebuffer* target, Terminal* terminal, InputText* preedit)
+fn void View.draw_preedit(&self, Framebuffer* target, Place* place, Terminal* terminal, InputText* preedit)
 {
-	Rect area = gfx::clip(self.row_area(terminal.cursor.y), target.width, target.height);
+	Rect area = gfx::clip(self.row_area(place, terminal.cursor.y), target.width, target.height);
 	if (!area.width) return;
 	Framebuffer strip = { &target.row(area.y)[area.x], area.width, area.height, target.stride };
 	Canvas canvas = { &strip, self.kernels };
@@ -150,5 +150,5 @@ fn void View.draw_preedit(&self, Framebuffer* target, Terminal* terminal, InputT
 		.caret = terminal.palette.cursor,
 		.underlined = true,
 	};
-	self.draw_text(&canvas, preedit, preedit.place(terminal.cursor.x, self.columns), self.columns, look);
+	self.draw_text(&canvas, preedit, preedit.place(terminal.cursor.x, place.columns), place.columns, look);
 }

@@ -47,6 +47,8 @@ struct Clipboard @private
 	ZString dragged_type;
 	<* Both sides agree on what happens, without which it cannot be finished. *>
 	bool drag_agreed;
+	double drag_x;
+	double drag_y;
 
 	<* Transfer in progress. *>
 	bool receiving;
@@ -134,8 +136,10 @@ fn void Window.receive_paste(&self)
 	defer text.free();
 	clipboard.received = {};
 	bool uris = clipboard.receiving_uris;
-	if (clipboard.dropped) clipboard.dropped.finish();
+	bool dropped = clipboard.dropped != null;
+	if (dropped) clipboard.dropped.finish();
 	clipboard.cancel_transfer();
+	if (dropped) self.handler.dropped_at(clipboard.drag_x, clipboard.drag_y);
 	if (uris)
 	{
 		self.handler.uris_dropped(text.str_view());
@@ -337,6 +341,8 @@ fn void on_drag_enter(void* data, WlDataDevice* self, uint serial, WlSurface* su
 	clipboard.dragged = offer;
 	clipboard.dragged_type = null;
 	clipboard.drag_agreed = false;
+	clipboard.drag_x = x.to_double();
+	clipboard.drag_y = y.to_double();
 	// Null if the drag belongs to the same client, which never starts any.
 	if (!offer || offer != clipboard.announced) return;
 	clipboard.announced = null;
@@ -380,5 +386,11 @@ fn void on_offer_action(void* data, WlDataOffer* offer, uint action) @private
 	if (offer == clipboard.dragged) clipboard.drag_agreed = action != wl::WL_DATA_DEVICE_MANAGER_DND_ACTION_NONE;
 }
 
-fn void on_drag_motion(void* data, WlDataDevice* self, uint time, WlFixed x, WlFixed y) @private {}
+fn void on_drag_motion(void* data, WlDataDevice* self, uint time, WlFixed x, WlFixed y) @private
+{
+	Clipboard* clipboard = data;
+	clipboard.drag_x = x.to_double();
+	clipboard.drag_y = y.to_double();
+}
+
 fn void on_source_actions(void* data, WlDataOffer* offer, uint actions) @private {}

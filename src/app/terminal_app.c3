@@ -1,6 +1,6 @@
 <*
- The terminal window: connects the window with the program that is shown and the state of its terminal.
- tabs.c3 handles several of them.
+ The terminal window: connects the window with the programs that are shown and the state of their terminals.
+ tabs.c3 and panes.c3 handle several of them.
 *>
 module bt::app;
 import libc, std::io, std::core::log, std::math @norecurse, std::time;
@@ -10,8 +10,8 @@ const int LINES_PER_WHEEL_STEP @private = 3;
 
 <* Output is processed for at most this long before other events get their turn. *>
 const long READ_SLICE @private = 4_000_000;
-<* The same for programs that are not shown. *>
-const long HIDDEN_READ_SLICE @private = 1_000_000;
+<* The same for programs that do not receive the input. *>
+const long OTHER_READ_SLICE @private = 1_000_000;
 <* In the meantime the compositor is asked this often whether it wants something, like the next frame. *>
 const long EVENT_INTERVAL @private = 100_000;
 <* A program that announces a frame has to finish it within this time, in milliseconds. *>
@@ -39,6 +39,8 @@ enum Drag @private
 	SELECTION,
 	SCROLL_BAR,
 	TAB,
+	<* The line between two panes. *>
+	LINE,
 	<* The button was pressed for the program. *>
 	REPORTED,
 }
@@ -52,10 +54,15 @@ struct TerminalApp (WindowHandler)
 	View view;
 	Tab*[MAX_TABS] tabs;
 	int tab_count;
-	<* The one that is shown. *>
+	<* The one that is shown. Its pane receives input. *>
 	Tab* tab;
-	<* Programs that have not ended yet although their tab was closed. *>
-	Pty[MAX_TABS] leaving;
+	<* Those of all tabs. *>
+	Pane*[MAX_PANES] panes;
+	int pane_count;
+	<* The one below the pointer, or where a button is held. *>
+	Pane* pointed;
+	<* Programs that have not ended yet although their pane was closed. *>
+	Pty[MAX_PANES] leaving;
 	int leaving_count;
 	<* Of the command from the command line. *>
 	int exit_status;
@@ -65,6 +72,7 @@ struct TerminalApp (WindowHandler)
 	int notice_length;
 	<* What the user was asked about and may close now. *>
 	Tab* closing;
+	Pane* closing_pane;
 	bool closing_window;
 
 	bool focused;
@@ -76,13 +84,11 @@ struct TerminalApp (WindowHandler)
 	<* Numbers of the frames that have to show a change, like those in Terminal. *>
 	ulong layout_changed;
 	ulong title_changed;
-	ulong bar_changed;
+	<* Of the marks that say which pane receives input. *>
+	ulong marks_changed;
 	<* The frame shown last, 0 if there was none. *>
 	ulong shown;
-	CursorLook cursor;
 	InputText preedit;
-	Rect thumb;
-	uint background;
 
 	<* In physical pixels. *>
 	double pointer_x;
@@ -92,22 +98,23 @@ struct TerminalApp (WindowHandler)
 	<* Cell under the pointer in the latest report to the program. *>
 	Position reported;
 	double thumb_grip;
+	<* What is dragged, and where it was taken hold of. *>
+	Part* held_line;
+	double line_grip;
 	bool over_bar;
 	<* Consecutive clicks on the same cell. *>
 	int clicks;
 	Clock clicked;
 	Position clicked_cell;
+	Pane* clicked_pane;
 	<* A button of the title bar, or the cross of a tab. *>
 	TitlePlace pressed_place;
 	double scroll_rest;
-	<* The link under the pointer while Ctrl is held, 0 for none. *>
-	uint hovered_link;
 	uint pressed_link;
 	<* The key whose press was meant for the terminal itself, so its release is too. *>
 	uint own_key;
 
 	<* Deadlines, 0 if there is none. *>
-	Clock show_anyway;
 	Clock autoscroll;
 	Clock blink;
 	<* The cursor is in the invisible phase. *>
@@ -126,12 +133,13 @@ struct TerminalApp (WindowHandler)
 fn int? run_terminal(Options* options, KernelSet kernels, Problems* problems)
 {
 	Config* config = &options.config;
-	TerminalApp app = { .config = config, .arguments = options.arguments, .view.kernels = kernels, .layout_changed = 1, .title_changed = 1, .bar_changed = 1 };
+	TerminalApp app = { .config = config, .arguments = options.arguments, .view.kernels = kernels, .layout_changed = 1, .title_changed = 1 };
 	View* view = &app.view;
 	defer app.free();
 	view.load_fonts(options.font_path, config, problems)!;
 	app.tab = app.add_tab(options.command.len ? options.command : shell_command(config), "", config.columns, config.rows, problems)!;
-	app.tab.command = options.command.len != 0;
+	app.tab.pane.command = options.command.len != 0;
+	app.pointed = app.tab.pane;
 	view.show_tabs(1);
 
 	app.window = wayland::open({
@@ -142,7 +150,7 @@ fn int? run_terminal(Options* options, KernelSet kernels, Problems* problems)
 		.input_method = config.input_method,
 		.log_frames = config.frame_log.len != 0,
 	}, &app)!;
-	app.watch(app.tab);
+	app.watch(app.tab.pane);
 	app.tell_crash();
 	defer if (config.diagnostics) app.report(kernels);
 	defer if (config.frame_log.len) app.write_frames(config.frame_log);
@@ -206,10 +214,18 @@ fn void print_problems(Terminal* terminal, Problems* problems) @private
 fn void TerminalApp.free(&self)
 {
 	if (self.window) self.window.close();
-	foreach (tab : self.tabs[:self.tab_count]) tab.free();
+	foreach (pane : self.panes[:self.pane_count]) pane.free();
+	foreach (tab : self.tabs[:self.tab_count])
+	{
+		tab.root.free();
+		mem::free(tab);
+	}
 	foreach (&pty : self.leaving[:self.leaving_count]) pty.close();
 	self.view.free();
 }
+
+<* The number of the next frame. All panes that are shown count together. *>
+fn ulong TerminalApp.frame(&self) => self.tab.pane.terminal.frame;
 
 fn void TerminalApp.write_frames(&self, String path)
 {
@@ -218,7 +234,12 @@ fn void TerminalApp.write_frames(&self, String path)
 
 fn void TerminalApp.preferred_size(&self, Scale scale, bool decorated, int* width, int* height) @dynamic
 {
-	if (catch err = self.view.size_for(scale, decorated, self.tab.terminal.columns, self.tab.terminal.rows, width, height))
+	// Several panes share the cells of the window.
+	Place* whole = &self.view.whole;
+	bool single = self.tab.root.pane != null;
+	int columns = single ? self.tab.pane.terminal.columns : whole.columns;
+	int rows = single ? self.tab.pane.terminal.rows : whole.rows;
+	if (catch err = self.view.size_for(scale, decorated, columns, rows, width, height))
 	{
 		log::warn("cannot scale the font: %s", err);
 	}
@@ -228,11 +249,12 @@ fn void TerminalApp.report(&self, KernelSet kernels)
 {
 	report_window(self.window, kernels);
 	io::eprintfn("tabs=%d", self.tab_count);
-	io::eprintfn("columns=%d", self.tab.terminal.columns);
-	io::eprintfn("rows=%d", self.tab.terminal.rows);
-	io::eprintfn("history=%d", self.tab.terminal.grid.history);
+	io::eprintfn("panes=%d", self.pane_count);
+	io::eprintfn("columns=%d", self.tab.pane.terminal.columns);
+	io::eprintfn("rows=%d", self.tab.pane.terminal.rows);
+	io::eprintfn("history=%d", self.tab.pane.terminal.grid.history);
 	io::eprintfn("bytes_read=%d", self.bytes_read);
-	io::eprintfn("image_bytes=%d", self.tab.terminal.images.bytes);
+	io::eprintfn("image_bytes=%d", self.tab.pane.terminal.images.bytes);
 	io::eprintfn("scaled_image_bytes=%d", self.view.strips.bytes);
 	GlyphCache* glyphs = &self.view.font.cache;
 	io::eprintfn("glyph_cache_hits=%d", glyphs.hits);
@@ -252,43 +274,26 @@ fn void TerminalApp.draw(&self, Framebuffer* target, FrameInfo* info) @dynamic
 		self.window.request_close();
 		return;
 	}
-	self.find_changes();
+	Pane*[MAX_PANES] buffer;
+	Pane*[] panes = self.shown_panes(&buffer);
+	foreach (pane : panes) self.find_changes(pane);
+	self.return_memory(panes);
 
-	Terminal* terminal = &self.tab.terminal;
 	View* view = &self.view;
 	Canvas canvas = { target, view.kernels };
 	ulong base = info.contents;
 	bool everything = !base || self.layout_changed > base;
-	self.return_memory();
-	if (everything) canvas.clear(self.background);
-
-	if (view.title_height && (everything || self.title_changed > base))
-	{
-		TabLook[MAX_TABS] looks;
-		foreach (i, tab : self.tabs[:self.tab_count]) looks[i] = { .title = self.title_of(tab), .mark = tab.mark, .shown = tab == self.tab };
-		self.title_bar.draw(view, target, looks[:self.tab_count], self.background);
-	}
 	Damage* damage = &info.damage;
+	if (view.title_height && (everything || self.title_changed > base)) self.draw_title_bar(target);
 	if (view.title_height && self.title_changed > self.shown) damage.add({ 0, 0, view.width, view.title_height });
-
-	int first_damaged = -1;
-	for (int row = 0; row <= view.rows; row++)
+	foreach (pane : panes) self.draw_pane(target, pane, info, everything);
+	if (everything || self.marks_changed > base) self.draw_lines(&canvas);
+	if (self.marks_changed > self.shown && !self.tab.root.pane)
 	{
-		if (row < view.rows && (everything || self.row_changed(row, base))) self.draw_row(target, row);
-		bool damaged = row < view.rows && self.row_changed(row, self.shown);
-		if (damaged && first_damaged < 0) first_damaged = row;
-		if (!damaged && first_damaged >= 0)
-		{
-			damage.add(view.row_area(first_damaged, row - first_damaged));
-			first_damaged = -1;
-		}
+		int height = view.mark_height();
+		foreach (pane : panes) damage.add({ pane.place.area.x, pane.place.area.y - height, pane.place.area.width, height });
 	}
-	if (everything || self.bar_changed > base) self.draw_bar(&canvas);
-	if (self.bar_changed > self.shown) damage.add(view.bar_track());
-	// Any change of the link redraws all rows.
-	if (view.hovered_link) view.draw_status(target, terminal.link_uri(view.hovered_link));
-	if (self.tab.search.active) self.draw_search(target);
-	if (self.notice_length) view.draw_status(target, (String)self.notice[:self.notice_length]);
+	if (self.notice_length) view.draw_status(target, &view.whole, (String)self.notice[:self.notice_length]);
 
 	if (self.layout_changed > self.shown)
 	{
@@ -298,40 +303,83 @@ fn void TerminalApp.draw(&self, Framebuffer* target, FrameInfo* info) @dynamic
 	// Not visible outside of the window, which an empty list would not say.
 	if (!damage.count) damage.add({ 0, 0, 1, 1 });
 	self.tell_cursor();
-	self.shown = terminal.drawn();
+	foreach (pane : panes) self.shown = pane.terminal.drawn();
 	info.input = self.answered_input;
 	self.answered_input = {};
 	info.contents = self.shown;
 }
 
-<* Frees the scaled rows of images that are gone, and gives memory back if much less is in use than before. *>
-fn void TerminalApp.return_memory(&self)
+fn void TerminalApp.draw_title_bar(&self, Framebuffer* target) => @pool()
 {
-	self.view.strips.clean(&self.tab.terminal);
+	TabLook[MAX_TABS] looks;
+	foreach (i, tab : self.tabs[:self.tab_count]) looks[i] = { .title = self.title_of(tab), .mark = tab.mark, .shown = tab == self.tab };
+	self.title_bar.draw(&self.view, target, looks[:self.tab_count], self.tab.pane.background);
+}
+
+<* Draws what the buffer lacks of a pane. *>
+fn void TerminalApp.draw_pane(&self, Framebuffer* target, Pane* pane, FrameInfo* info, bool everything)
+{
+	View* view = &self.view;
+	Place* place = &pane.place;
+	Terminal* terminal = &pane.terminal;
+	Canvas canvas = { target, view.kernels };
+	ulong base = info.contents;
+	Damage* damage = &info.damage;
+	everything |= pane.changed > base;
+	if (everything) canvas.fill_rect(place.area, pane.background);
+	if (pane.changed > self.shown) damage.add(place.area);
+
+	view.hovered_link = pane.hovered_link;
+	view.matches = pane.matches;
+	int first_damaged = -1;
+	for (int row = 0; row <= place.rows; row++)
+	{
+		if (row < place.rows && (everything || pane.row_changed(row, base))) self.draw_row(target, pane, row);
+		bool damaged = row < place.rows && pane.row_changed(row, self.shown);
+		if (damaged && first_damaged < 0) first_damaged = row;
+		if (!damaged && first_damaged >= 0)
+		{
+			damage.add(view.row_area(place, first_damaged, row - first_damaged));
+			first_damaged = -1;
+		}
+	}
+	if (everything || pane.bar_changed > base) self.draw_bar(&canvas, pane);
+	if (pane.bar_changed > self.shown) damage.add(view.bar_track(place));
+	// Any change of the link redraws all rows.
+	if (pane.hovered_link) view.draw_status(target, place, terminal.link_uri(pane.hovered_link));
+	if (pane.search.active) view.draw_search(target, pane);
+}
+
+<* Frees the scaled rows of images that are gone, and gives memory back if much less is in use than before. *>
+fn void TerminalApp.return_memory(&self, Pane*[] shown)
+{
+	self.view.strips.clean(shown);
 	sz bytes = self.view.strips.bytes;
-	foreach (tab : self.tabs[:self.tab_count]) bytes += tab.terminal.images.bytes + tab.terminal.primary.store.bytes;
+	foreach (pane : self.panes[:self.pane_count]) bytes += pane.terminal.images.bytes + pane.terminal.primary.store.bytes;
 	self.most_bytes = math::max(self.most_bytes, bytes);
 	if (self.most_bytes - bytes < BYTES_WORTH_RETURNING) return;
 	self.most_bytes = bytes;
 	malloc_trim(0);
 }
 
-fn void TerminalApp.draw_row(&self, Framebuffer* target, int row)
+fn void TerminalApp.draw_row(&self, Framebuffer* target, Pane* pane, int row)
 {
-	self.view.draw_row(target, &self.tab.terminal, row, &self.cursor);
-	bool has_preedit = self.preedit.active() && !self.tab.terminal.view && row == self.tab.terminal.cursor.y;
-	if (has_preedit) self.view.draw_preedit(target, &self.tab.terminal, &self.preedit);
+	Terminal* terminal = &pane.terminal;
+	self.view.draw_row(target, &pane.place, terminal, row, &pane.cursor);
+	bool has_preedit = pane == self.tab.pane && self.preedit.active() && !terminal.view && row == terminal.cursor.y;
+	if (has_preedit) self.view.draw_preedit(target, &pane.place, terminal, &self.preedit);
 }
 
 <* Input methods show their suggestions next to the cursor. *>
 fn void TerminalApp.tell_cursor(&self)
 {
 	View* view = &self.view;
-	Cursor* cursor = &self.tab.terminal.cursor;
+	Pane* pane = self.tab.pane;
+	Cursor* cursor = &pane.terminal.cursor;
 	int column = cursor.x;
-	if (self.preedit.active()) column = self.preedit.place(cursor.x, view.columns).caret;
-	if (self.tab.search.active) column = self.search_caret();
-	Rect row = view.row_area(self.tab.search.active ? self.search_row() : cursor.y);
+	if (self.preedit.active()) column = self.preedit.place(cursor.x, pane.place.columns).caret;
+	if (pane.search.active) column = pane.search_caret();
+	Rect row = view.row_area(&pane.place, pane.search.active ? pane.search_row() : cursor.y);
 	double factor = view.scale.factor();
 	self.window.set_text_cursor({
 		(int)((double)(row.x + column * view.cell_width) / factor),
@@ -342,11 +390,11 @@ fn void TerminalApp.tell_cursor(&self)
 }
 
 <* Whether a visible row differs from how it was in an earlier frame. *>
-fn bool TerminalApp.row_changed(&self, int row, ulong frame)
+fn bool Pane.row_changed(&self, int row, ulong frame)
 {
-	sz y = row - self.tab.terminal.view;
-	if (self.tab.terminal.all_changed > frame) return true;
-	return y >= 0 && self.tab.terminal.row_changed[y] > frame;
+	sz y = row - self.terminal.view;
+	if (self.terminal.all_changed > frame) return true;
+	return y >= 0 && self.terminal.row_changed[y] > frame;
 }
 
 fn void? TerminalApp.update_layout(&self, FrameInfo* info)
@@ -354,95 +402,108 @@ fn void? TerminalApp.update_layout(&self, FrameInfo* info)
 	if (self.title_bar.maximized != self.window.maximized)
 	{
 		self.title_bar.maximized = self.window.maximized;
-		self.title_changed = self.tab.terminal.frame;
+		self.title_changed = self.frame();
 	}
-	if (self.view.layout(info)!) self.layout_changed = self.tab.terminal.frame;
-	// A tab that was hidden while the size changed learns about it now, so that its lines are not wrapped again and again.
+	if (self.view.layout(info)!) self.layout_changed = self.frame();
+	self.arrange_panes();
+	// Those that were hidden while the size changed learn about it now, so that their lines are not wrapped again and again.
+	Pane*[MAX_PANES] buffer;
+	foreach (pane : self.shown_panes(&buffer)) self.fit(pane);
+}
+
+<* Tells a program the size of its pane. *>
+fn void TerminalApp.fit(&self, Pane* pane)
+{
 	View* view = &self.view;
-	Terminal* terminal = &self.tab.terminal;
+	Terminal* terminal = &pane.terminal;
+	int columns = pane.place.columns;
+	int rows = pane.place.rows;
 	bool same_cells = view.cell_width == terminal.cell_width && view.cell_height == terminal.cell_height;
-	bool same_size = view.columns == terminal.columns && view.rows == terminal.rows;
+	bool same_size = columns == terminal.columns && rows == terminal.rows;
 	if (same_cells && same_size) return;
 	terminal.set_cell_size(view.cell_width, view.cell_height);
 	if (!same_size)
 	{
-		terminal.resize(view.columns, view.rows);
-		self.search_resized();
-		self.drag = NOTHING;
+		terminal.resize(columns, rows);
+		self.search_resized(pane);
+		if (pane == self.pointed && self.drag != LINE) self.drag = NOTHING;
 	}
-	self.tab.pty.resize(view.columns, view.rows, view.columns * view.cell_width, view.rows * view.cell_height);
+	pane.pty.resize(columns, rows, columns * view.cell_width, rows * view.cell_height);
 }
 
 <* Finds out about changes that are not recorded where they happen. *>
-fn void TerminalApp.find_changes(&self)
+fn void TerminalApp.find_changes(&self, Pane* pane)
 {
-	Terminal* terminal = &self.tab.terminal;
-	SearchBar* search = &self.tab.search;
-	self.view.matches = {};
+	Terminal* terminal = &pane.terminal;
+	SearchBar* search = &pane.search;
+	bool receives = pane == self.tab.pane;
+	pane.matches = {};
 	if (search.active)
 	{
 		// Any output can add or remove some.
 		search.visible_count = terminal.visible_matches(&search.needle, search.visible);
-		self.view.matches = search.visible[:search.visible_count];
+		pane.matches = search.visible[:search.visible_count];
 		terminal.touch_all();
 	}
+	bool covered = receives && (self.blinked_off || self.preedit.active());
 	CursorLook cursor = {
-		.visible = !terminal.modes.hide_cursor && !self.blinked_off && !self.preedit.active() && terminal.cursor.y + terminal.view < terminal.rows,
-		.focused = self.focused,
+		.visible = !terminal.modes.hide_cursor && !covered && terminal.cursor.y + terminal.view < terminal.rows,
+		.focused = self.focused && receives,
 		.x = terminal.cursor.x,
 		.y = terminal.cursor.y,
 		.shape = terminal.cursor_shape,
 		.color = terminal.palette.cursor,
 	};
 	if (cursor.x > 0 && terminal.grid.line(cursor.y).at(cursor.x).flags & term::WIDE_TAIL) cursor.x--;
-	if (cursor != self.cursor)
+	if (cursor != pane.cursor)
 	{
-		terminal.refresh_row(self.cursor.y);
+		terminal.refresh_row(pane.cursor.y);
 		terminal.refresh_row(cursor.y);
-		self.cursor = cursor;
+		pane.cursor = cursor;
 	}
-	Rect thumb = self.view.bar_thumb(terminal);
-	if (thumb.y != self.thumb.y || thumb.height != self.thumb.height) self.bar_changed = terminal.frame;
+	Rect thumb = self.view.bar_thumb(&pane.place, terminal);
+	if (thumb.y != pane.thumb.y || thumb.height != pane.thumb.height) pane.bar_changed = terminal.frame;
 	// A new layout redraws everything, and then the bar may only have moved sideways.
-	self.thumb = thumb;
+	pane.thumb = thumb;
 	uint background = terminal.modes.reverse_screen ? terminal.palette.foreground : terminal.palette.background;
-	if (background != self.background)
+	if (background != pane.background)
 	{
-		// Also the color of the margins.
-		self.background = background;
-		self.layout_changed = terminal.frame;
+		// Also the color of the margins, and of the tab.
+		pane.background = background;
+		pane.changed = terminal.frame;
+		if (receives) self.title_changed = terminal.frame;
 	}
 }
 
-fn void TerminalApp.draw_bar(&self, Canvas* canvas)
+fn void TerminalApp.draw_bar(&self, Canvas* canvas, Pane* pane)
 {
-	canvas.fill_rect(self.view.bar_track(), self.background);
-	bool active = self.over_bar || self.drag == SCROLL_BAR;
-	if (self.thumb.height) canvas.fill_rect(self.thumb, active ? BAR_COLOR_ACTIVE : BAR_COLOR);
+	canvas.fill_rect(self.view.bar_track(&pane.place), pane.background);
+	bool active = pane == self.pointed && (self.over_bar || self.drag == SCROLL_BAR);
+	if (pane.thumb.height) canvas.fill_rect(pane.thumb, active ? BAR_COLOR_ACTIVE : BAR_COLOR);
 }
 
 // ---- The program ----
 
 fn void TerminalApp.descriptor_ready(&self, CInt descriptor) @dynamic
 {
-	foreach (tab : self.tabs[:self.tab_count])
+	foreach (pane : self.panes[:self.pane_count])
 	{
-		if (descriptor != tab.pty.master && descriptor != tab.pty.process) continue;
-		self.read_output(tab);
+		if (descriptor != pane.pty.master && descriptor != pane.pty.process) continue;
+		self.read_output(pane);
 		// Everything the program has written before its end was read above.
-		if (descriptor != tab.pty.process || !tab.pty.ended()) return;
-		if (tab.command) self.exit_status = tab.pty.exit_status;
-		self.close_tab(tab);
+		if (descriptor != pane.pty.process || !pane.pty.ended()) return;
+		if (pane.command) self.exit_status = pane.pty.exit_status;
+		self.close_pane(pane);
 		return;
 	}
 	self.forget_program(descriptor);
 }
 
-fn void TerminalApp.read_output(&self, Tab* tab)
+fn void TerminalApp.read_output(&self, Pane* pane)
 {
-	Terminal* terminal = &tab.terminal;
-	bool shown = tab == self.tab;
-	long slice = shown ? READ_SLICE : HIDDEN_READ_SLICE;
+	Terminal* terminal = &pane.terminal;
+	bool receives = pane == self.tab.pane;
+	long slice = receives ? READ_SLICE : OTHER_READ_SLICE;
 	// As much as the kernel queues, so that the program can go on writing during feed().
 	char[65536] buffer @noinit;
 	Clock start = clock::now();
@@ -450,7 +511,7 @@ fn void TerminalApp.read_output(&self, Tab* tab)
 	bool changed;
 	while (true)
 	{
-		char[] data = tab.pty.read(&buffer);
+		char[] data = pane.pty.read(&buffer);
 		if (!data.len) break;
 		terminal.feed(data);
 		self.bytes_read += data.len;
@@ -463,62 +524,77 @@ fn void TerminalApp.read_output(&self, Tab* tab)
 
 	if (terminal.reply.len())
 	{
-		tab.pty.write(terminal.reply.str_view(), pty::MAX_QUEUED_ANSWERS);
+		pane.pty.write(terminal.reply.str_view(), pty::MAX_QUEUED_ANSWERS);
 		terminal.reply.clear();
 	}
 	else
 	{
-		tab.pty.flush();
+		pane.pty.flush();
 	}
-	if (tab.pty.hung_up)
+	if (pane.pty.hung_up)
 	{
-		self.window.unwatch(tab.pty.master);
+		self.window.unwatch(pane.pty.master);
 	}
 	else
 	{
-		self.window.watch(tab.pty.master, tab.pty.wants_to_write());
+		self.window.watch(pane.pty.master, pane.pty.wants_to_write());
 	}
 	if (!changed) return;
 	if (terminal.title_changed)
 	{
 		terminal.title_changed = false;
-		if (shown) self.announce_title();
-		self.titles_changed();
+		if (receives) self.announce_title();
+		if (pane == pane.tab.pane) self.titles_changed();
 	}
-	// The label of a window with a single tab is not shown.
-	if (!terminal.title_length && self.tab_count > 1 && tab.look == (Clock)0) tab.look = after(LABEL_DELAY);
+	// The label of a single pane is not shown.
+	if (!terminal.title_length && self.pane_count > 1 && pane.look == (Clock)0) pane.look = after(LABEL_DELAY);
 	self.hand_over_clipboard(terminal);
 	bool bell = terminal.bell;
 	terminal.bell = false;
-	if (!shown)
+	if (pane.tab != self.tab)
 	{
-		self.mark_output(tab);
-		if (bell && tab.mark != BELL)
+		self.mark_output(pane.tab);
+		if (bell && pane.tab.mark != BELL)
 		{
-			tab.mark = BELL;
+			pane.tab.mark = BELL;
 			self.titles_changed();
 		}
-		self.update_timer();
-		return;
 	}
-	if (self.input.received)
+	if (receives)
 	{
-		self.input.answered = (long)start;
-		self.input.interpreted = (long)clock::now();
-		if (!self.answered_input.received) self.answered_input = self.input;
-		self.input = {};
+		if (self.input.received)
+		{
+			self.input.answered = (long)start;
+			self.input.interpreted = (long)clock::now();
+			if (!self.answered_input.received) self.answered_input = self.input;
+			self.input = {};
+		}
+		self.restart_blinking();
 	}
-	self.restart_blinking();
-	if (!terminal.modes.synchronized)
+	if (self.shows(pane))
 	{
-		self.show_anyway = (Clock)0;
-		self.window.request_redraw();
-	}
-	else if (self.show_anyway == (Clock)0)
-	{
-		self.show_anyway = clock::now() + (NanoDuration)(SYNCHRONIZED_LIMIT * 1_000_000);
+		if (terminal.modes.synchronized)
+		{
+			if (pane.show_anyway == (Clock)0) pane.show_anyway = after(SYNCHRONIZED_LIMIT);
+		}
+		else
+		{
+			bool finished = pane.show_anyway != (Clock)0;
+			pane.show_anyway = (Clock)0;
+			if (receives || finished || !self.waits_for_frame()) self.window.request_redraw();
+		}
 	}
 	self.update_timer();
+}
+
+<*
+ Whether a pane is in the middle of a frame that would be shown in parts. Then what is new in another one waits
+ for its end, unless it could be the answer to a key or completes a frame itself.
+*>
+fn bool TerminalApp.waits_for_frame(&self)
+{
+	foreach (pane : self.panes[:self.pane_count]) if (pane.show_anyway != (Clock)0) return true;
+	return false;
 }
 
 <* Text that the program has sent for the clipboard, see Terminal.allow_clipboard. *>
@@ -533,28 +609,23 @@ fn void TerminalApp.hand_over_clipboard(&self, Terminal* terminal)
 	terminal.clipboard.clear();
 }
 
-fn void TerminalApp.send(&self, String data)
+fn void TerminalApp.send(&self, String data) => self.send_to(self.tab.pane, data);
+
+fn void TerminalApp.send_to(&self, Pane* pane, String data)
 {
-	if (!self.tab.pty.write(data)) log::warn("the program does not read its input, %d bytes were dropped", data.len);
-	if (!self.tab.pty.hung_up) self.window.watch(self.tab.pty.master, self.tab.pty.wants_to_write());
+	if (!pane.pty.write(data)) log::warn("the program does not read its input, %d bytes were dropped", data.len);
+	if (!pane.pty.hung_up) self.window.watch(pane.pty.master, pane.pty.wants_to_write());
 }
+
+<* The earlier one of two deadlines, of which 0 is none. *>
+fn Clock sooner(Clock a, Clock b) @private => a == (Clock)0 || (b != (Clock)0 && b < a) ? b : a;
 
 <* There is a single timer for all deadlines. *>
 fn void TerminalApp.update_timer(&self)
 {
-	Clock next;
-	Clock[*] deadlines = { self.show_anyway, self.autoscroll, self.blink };
-	foreach (deadline : deadlines)
-	{
-		if (deadline != (Clock)0 && (next == (Clock)0 || deadline < next)) next = deadline;
-	}
-	foreach (tab : self.tabs[:self.tab_count])
-	{
-		foreach (deadline : (Clock[2]) { tab.quiet, tab.look })
-		{
-			if (deadline != (Clock)0 && (next == (Clock)0 || deadline < next)) next = deadline;
-		}
-	}
+	Clock next = sooner(self.autoscroll, self.blink);
+	foreach (tab : self.tabs[:self.tab_count]) next = sooner(next, tab.quiet);
+	foreach (pane : self.panes[:self.pane_count]) next = sooner(next, sooner(pane.show_anyway, pane.look));
 	if (next == (Clock)0)
 	{
 		self.window.stop_timer();
@@ -566,10 +637,11 @@ fn void TerminalApp.update_timer(&self)
 fn void TerminalApp.timer_expired(&self) @dynamic
 {
 	Clock now = clock::now();
-	if (self.show_anyway != (Clock)0 && now >= self.show_anyway)
+	foreach (pane : self.panes[:self.pane_count])
 	{
-		self.tab.terminal.modes.synchronized = false;
-		self.show_anyway = (Clock)0;
+		if (pane.show_anyway == (Clock)0 || now < pane.show_anyway) continue;
+		pane.terminal.modes.synchronized = false;
+		pane.show_anyway = (Clock)0;
 		self.window.request_redraw();
 	}
 	if (self.autoscroll != (Clock)0 && now >= self.autoscroll)
@@ -590,7 +662,7 @@ fn void TerminalApp.timer_expired(&self) @dynamic
 <* Shows the cursor and starts from there, if it blinks at all. The caller updates the timer. *>
 fn void TerminalApp.restart_blinking(&self)
 {
-	Terminal* terminal = &self.tab.terminal;
+	Terminal* terminal = &self.tab.pane.terminal;
 	self.blinked_off = false;
 	self.blinks = 0;
 	bool blinks = self.focused && !terminal.modes.hide_cursor && (terminal.cursor_blink || terminal.modes.blink_cursor);
@@ -604,8 +676,9 @@ fn void TerminalApp.focus_changed(&self, bool focused) @dynamic
 	self.focused = focused;
 	self.focused_since = clock::now();
 	self.title_bar.focused = focused;
-	self.title_changed = self.tab.terminal.frame;
-	if (self.tab.terminal.modes.focus_events) self.send(focused ? "\e[I" : "\e[O");
+	self.title_changed = self.frame();
+	if (!self.tab.root.pane) self.marks_changed = self.frame();
+	if (self.tab.pane.terminal.modes.focus_events) self.send(focused ? "\e[I" : "\e[O");
 	self.restart_blinking();
 	self.update_timer();
 	self.window.request_redraw();
@@ -629,7 +702,7 @@ fn void TerminalApp.key_event(&self, KeyEvent* event) @dynamic
 		return;
 	}
 	if (event.pressed && !event.is_modifier()) self.hide_notice();
-	if (self.tab.search.active && !event.is_modifier())
+	if (self.tab.pane.search.active && !event.is_modifier())
 	{
 		if (event.pressed) self.own_key = event.code;
 		self.search_key(event);
@@ -639,14 +712,14 @@ fn void TerminalApp.key_event(&self, KeyEvent* event) @dynamic
 	DString bytes;
 	bytes.init(mem);
 	defer bytes.free();
-	self.tab.terminal.encode_key(event, &bytes);
+	self.tab.pane.terminal.encode_key(event, &bytes);
 	self.send_typed(bytes.str_view(), received, event.pressed && !event.is_modifier());
 }
 
 <* From a dead key and a letter, or a compose sequence. *>
 fn void TerminalApp.text_entered(&self, String text) @dynamic
 {
-	if (self.tab.search.active)
+	if (self.tab.pane.search.active)
 	{
 		self.enter_search_text(text);
 		return;
@@ -655,20 +728,20 @@ fn void TerminalApp.text_entered(&self, String text) @dynamic
 	DString bytes;
 	bytes.init(mem);
 	defer bytes.free();
-	self.tab.terminal.encode_text(text, &bytes);
+	self.tab.pane.terminal.encode_text(text, &bytes);
 	self.send_typed(bytes.str_view(), received, true);
 }
 
 fn void TerminalApp.preedit_changed(&self, String text, int begin, int end) @dynamic
 {
-	if (self.tab.search.active)
+	if (self.tab.pane.search.active)
 	{
 		self.show_search(text, begin, end);
 		return;
 	}
-	self.preedit.set(text, begin, end, self.tab.terminal.ambiguous_width);
-	if (self.preedit.active()) self.scroll_view(-self.tab.terminal.view);
-	self.tab.terminal.refresh_row(self.tab.terminal.cursor.y);
+	self.preedit.set(text, begin, end, self.tab.pane.terminal.ambiguous_width);
+	if (self.preedit.active()) self.scroll_view(-self.tab.pane.terminal.view);
+	self.tab.pane.terminal.refresh_row(self.tab.pane.terminal.cursor.y);
 	self.window.request_redraw();
 }
 
@@ -676,7 +749,7 @@ fn void TerminalApp.preedit_changed(&self, String text, int begin, int end) @dyn
 fn void TerminalApp.send_typed(&self, String bytes, long received, bool show_end)
 {
 	if (!bytes.len) return;
-	if (show_end) self.scroll_view(-self.tab.terminal.view);
+	if (show_end) self.scroll_view(-self.tab.pane.terminal.view);
 	if (self.blink != (Clock)0 || self.blinks)
 	{
 		self.restart_blinking();
@@ -691,7 +764,7 @@ fn void TerminalApp.send_typed(&self, String bytes, long received, bool show_end
 fn bool TerminalApp.shortcut(&self, KeyEvent* event)
 {
 	Modifiers held = event.modifiers;
-	if (self.tab_shortcut(event)) return true;
+	if (self.tab_shortcut(event) || self.pane_shortcut(event)) return true;
 	if (held.alt || held.logo) return false;
 	if (held.shift && !held.ctrl)
 	{
@@ -699,20 +772,20 @@ fn bool TerminalApp.shortcut(&self, KeyEvent* event)
 		{
 			case input::KEY_PAGE_UP:
 			case input::KEY_KP_PAGE_UP:
-				self.scroll_view(math::max(self.tab.terminal.rows - 1, 1));
+				self.scroll_view(math::max(self.tab.pane.terminal.rows - 1, 1));
 			case input::KEY_PAGE_DOWN:
 			case input::KEY_KP_PAGE_DOWN:
-				self.scroll_view(-(sz)math::max(self.tab.terminal.rows - 1, 1));
+				self.scroll_view(-(sz)math::max(self.tab.pane.terminal.rows - 1, 1));
 			case input::KEY_HOME:
-				self.scroll_view(self.tab.terminal.grid.history);
+				self.scroll_view(self.tab.pane.terminal.grid.history);
 			case input::KEY_END:
-				self.scroll_view(-self.tab.terminal.view);
+				self.scroll_view(-self.tab.pane.terminal.view);
 			case input::KEY_INSERT:
 				self.window.request_paste();
 			default:
 				return false;
 		}
-		return !self.tab.terminal.in_alternate() || event.keysym == input::KEY_INSERT;
+		return !self.tab.pane.terminal.in_alternate() || event.keysym == input::KEY_INSERT;
 	}
 	if (!held.ctrl) return false;
 	switch (event.keysym)
@@ -777,7 +850,7 @@ fn bool TerminalApp.tab_shortcut(&self, KeyEvent* event)
 		case 'w':
 		case 'W':
 			if (!held.shift) return false;
-			if (!event.repeated) self.ask_to_close(self.tab);
+			if (!event.repeated) self.ask_to_close_pane(self.tab.pane);
 		case input::KEY_TAB:
 		case input::KEY_BACK_TAB:
 			if (!several) return false;
@@ -812,7 +885,7 @@ fn void TerminalApp.copy_selection(&self, bool primary = false)
 	DString text;
 	text.init(mem);
 	defer text.free();
-	self.tab.terminal.copy_selection(&text);
+	self.tab.pane.terminal.copy_selection(&text);
 	if (!text.len()) return;
 	if (primary)
 	{
@@ -822,6 +895,15 @@ fn void TerminalApp.copy_selection(&self, bool primary = false)
 	{
 		self.window.copy_text(text.str_view());
 	}
+}
+
+<* What is dropped goes to the pane below the pointer, which reports no other events during a drag. *>
+fn void TerminalApp.dropped_at(&self, double x, double y) @dynamic
+{
+	self.pointer_x = x * self.view.scale.factor();
+	self.pointer_y = y * self.view.scale.factor();
+	self.point_to(self.pane_at_pointer());
+	self.focus_pane(self.pointed);
 }
 
 fn void TerminalApp.uris_dropped(&self, String list) @dynamic
@@ -836,7 +918,7 @@ fn void TerminalApp.uris_dropped(&self, String list) @dynamic
 
 fn void TerminalApp.text_pasted(&self, String text) @dynamic
 {
-	if (self.tab.search.active)
+	if (self.tab.pane.search.active)
 	{
 		self.enter_search_text(text);
 		return;
@@ -844,16 +926,18 @@ fn void TerminalApp.text_pasted(&self, String text) @dynamic
 	DString bytes;
 	bytes.init(mem);
 	defer bytes.free();
-	self.tab.terminal.encode_paste(text, &bytes);
-	self.scroll_view(-self.tab.terminal.view);
+	self.tab.pane.terminal.encode_paste(text, &bytes);
+	self.scroll_view(-self.tab.pane.terminal.view);
 	self.send(bytes.str_view());
 }
 
-fn void TerminalApp.scroll_view(&self, sz count)
+fn void TerminalApp.scroll_view(&self, sz count) => self.scroll_pane(self.tab.pane, count);
+
+fn void TerminalApp.scroll_pane(&self, Pane* pane, sz count)
 {
-	sz before = self.tab.terminal.view;
-	self.tab.terminal.scroll_view(count);
-	if (self.tab.terminal.view != before) self.window.request_redraw();
+	sz before = pane.terminal.view;
+	pane.terminal.scroll_view(count);
+	if (pane.terminal.view != before) self.window.request_redraw();
 }
 
 // ---- Pointer ----
@@ -862,6 +946,7 @@ fn void TerminalApp.pointer_event(&self, PointerEvent* event) @dynamic
 {
 	self.pointer_x = event.x * self.view.scale.factor();
 	self.pointer_y = event.y * self.view.scale.factor();
+	if (self.drag == NOTHING) self.point_to(self.pane_at_pointer());
 	switch (event.action)
 	{
 		case PRESS:
@@ -885,20 +970,20 @@ fn void TerminalApp.pointer_event(&self, PointerEvent* event) @dynamic
 fn void TerminalApp.find_link(&self, Modifiers held)
 {
 	uint link;
-	Rect area = self.view.row_area(0, self.view.rows);
+	Rect area = self.view.row_area(&self.pointed.place, 0, self.pointed.place.rows);
 	if (held.ctrl && self.config.open_links && contains(area, self.pointer_x, self.pointer_y) && !self.reports_mouse())
 	{
-		Position cell = self.view.cell_at(self.pointer_x, self.pointer_y);
-		if (cell.x < self.tab.terminal.columns && cell.y < self.tab.terminal.rows) link = self.tab.terminal.link_at(cell.x, cell.y - self.tab.terminal.view);
+		Position cell = self.view.cell_at(&self.pointed.place, self.pointer_x, self.pointer_y);
+		if (cell.x < self.pointed.terminal.columns && cell.y < self.pointed.terminal.rows) link = self.pointed.terminal.link_at(cell.x, cell.y - self.pointed.terminal.view);
 	}
 	self.show_link(link);
 }
 
 fn void TerminalApp.show_link(&self, uint link)
 {
-	if (link == self.view.hovered_link) return;
-	self.view.hovered_link = link;
-	self.tab.terminal.touch_all();
+	if (link == self.pointed.hovered_link) return;
+	self.pointed.hovered_link = link;
+	self.pointed.terminal.touch_all();
 	self.window.request_redraw();
 }
 
@@ -946,7 +1031,7 @@ fn void TerminalApp.open_window(&self) => @pool()
 		}
 		command[count++] = argument;
 	}
-	String directory = self.tab.pty.directory(tmem);
+	String directory = self.tab.pane.pty.directory(tmem);
 	foreach (path : (String[2]) { program, "/proc/self/exe" })
 	{
 		command[0] = path;
@@ -957,11 +1042,12 @@ fn void TerminalApp.open_window(&self) => @pool()
 
 fn bool TerminalApp.over_bar_area(&self)
 {
-	Rect track = self.view.bar_track();
-	// Reaches to the edge of the window.
+	Rect track = self.view.bar_track(&self.pointed.place);
+	// Reaches to the edge of the pane.
 	track.x -= self.view.scale.pixels(2);
-	track.width = self.view.width - track.x;
-	return self.thumb.height && contains(track, self.pointer_x, self.pointer_y);
+	Rect area = self.pointed.place.area;
+	track.width = area.x + area.width - track.x;
+	return self.pointed.thumb.height && contains(track, self.pointer_x, self.pointer_y);
 }
 
 <* An edge of the window that can be dragged at the position of the event. *>
@@ -974,7 +1060,7 @@ fn ResizeEdge? TerminalApp.edge_at(&self, PointerEvent* event)
 <* Whether the program wants mouse events. Shift always keeps them for the terminal. *>
 fn bool TerminalApp.reports_mouse(&self)
 {
-	return self.tab.terminal.modes.mouse != OFF && !self.window.held_modifiers().shift;
+	return self.pointed.terminal.modes.mouse != OFF && !self.window.held_modifiers().shift;
 }
 
 fn void TerminalApp.hover(&self, TitlePlace place, bool bar)
@@ -987,7 +1073,7 @@ fn void TerminalApp.hover(&self, TitlePlace place, bool bar)
 	if (bar != self.over_bar)
 	{
 		self.over_bar = bar;
-		self.bar_changed = self.tab.terminal.frame;
+		self.pointed.bar_changed = self.frame();
 		self.window.request_redraw();
 	}
 }
@@ -1011,18 +1097,41 @@ fn void TerminalApp.press(&self, PointerEvent* event)
 		return;
 	}
 	self.hide_notice();
+	Part* part = self.line_at_pointer();
+	if (part)
+	{
+		if (event.button != input::BUTTON_LEFT) return;
+		if (same_place)
+		{
+			self.clicks = 0;
+			self.tab.root.balance();
+			self.window.request_redraw();
+			return;
+		}
+		Rect line = part.line();
+		self.held_line = part;
+		self.line_grip = part.stacked ? self.pointer_y - line.y : self.pointer_x - line.x;
+		self.drag = LINE;
+		return;
+	}
+	if (self.pointed != self.tab.pane)
+	{
+		self.focus_pane(self.pointed);
+		// Like one that only activates the window.
+		self.focused_since = clock::now();
+	}
 	if (event.button == input::BUTTON_LEFT && self.over_bar_area())
 	{
 		// Keep the grabbed point under the pointer. Outside of the thumb, center it there first.
-		double grabbed = self.pointer_y - self.thumb.y;
-		self.thumb_grip = grabbed >= 0 && grabbed < self.thumb.height ? grabbed : self.thumb.height / 2.0;
+		double grabbed = self.pointer_y - self.pointed.thumb.y;
+		self.thumb_grip = grabbed >= 0 && grabbed < self.pointed.thumb.height ? grabbed : self.pointed.thumb.height / 2.0;
 		self.drag = SCROLL_BAR;
-		self.bar_changed = self.tab.terminal.frame;
+		self.pointed.bar_changed = self.frame();
 		self.window.request_redraw();
 		self.drag_bar();
 		return;
 	}
-	Position cell = view.cell_at(self.pointer_x, self.pointer_y);
+	Position cell = view.cell_at(&self.pointed.place, self.pointer_x, self.pointer_y);
 	if (self.reports_mouse())
 	{
 		int button = mouse_button(event.button);
@@ -1030,23 +1139,23 @@ fn void TerminalApp.press(&self, PointerEvent* event)
 		self.drag = REPORTED;
 		self.drag_button = event.button;
 		self.reported = cell;
-		self.report_mouse(PRESS, button, cell);
+		self.report_mouse(self.pointed, PRESS, button, cell);
 		return;
 	}
 	if (event.button == input::BUTTON_MIDDLE) self.window.request_primary_paste();
 	if (event.button != input::BUTTON_LEFT) return;
 	self.find_link(self.window.held_modifiers());
-	self.pressed_link = self.view.hovered_link;
-	bool selected = self.tab.terminal.selection.active;
+	self.pressed_link = self.pointed.hovered_link;
+	bool selected = self.pointed.terminal.selection.active;
 	self.drag = SELECTION;
-	Point point = self.tab.terminal.point_at(cell.x, cell.y);
+	Point point = self.pointed.terminal.point_at(cell.x, cell.y);
 	if (self.window.held_modifiers().shift && selected)
 	{
-		self.tab.terminal.extend_selection(point);
+		self.pointed.terminal.extend_selection(point);
 	}
 	else
 	{
-		self.tab.terminal.start_selection(point, self.clicks == 2 ? SelectionUnit.WORD : self.clicks == 3 ? SelectionUnit.LINE : SelectionUnit.CELL);
+		self.pointed.terminal.start_selection(point, self.clicks == 2 ? SelectionUnit.WORD : self.clicks == 3 ? SelectionUnit.LINE : SelectionUnit.CELL);
 	}
 	self.window.request_redraw();
 }
@@ -1054,12 +1163,13 @@ fn void TerminalApp.press(&self, PointerEvent* event)
 <* Counts up to three clicks in a row on the same cell. *>
 fn bool TerminalApp.count_click(&self)
 {
-	Position cell = self.view.cell_at(self.pointer_x, self.pointer_y);
+	Position cell = self.view.cell_at(&self.pointed.place, self.pointer_x, self.pointer_y);
 	Clock now = clock::now();
-	bool again = self.clicks && (long)(now - self.clicked) < DOUBLE_CLICK_TIME && cell.x == self.clicked_cell.x && cell.y == self.clicked_cell.y;
+	bool again = self.clicks && (long)(now - self.clicked) < DOUBLE_CLICK_TIME && self.pointed == self.clicked_pane && cell.x == self.clicked_cell.x && cell.y == self.clicked_cell.y;
 	self.clicks = again && self.clicks < 3 ? self.clicks + 1 : 1;
 	self.clicked = now;
 	self.clicked_cell = cell;
+	self.clicked_pane = self.pointed;
 	return again;
 }
 
@@ -1124,14 +1234,14 @@ fn void TerminalApp.release(&self, PointerEvent* event)
 	switch (drag)
 	{
 		case REPORTED:
-			self.report_mouse(RELEASE, mouse_button(event.button), self.view.cell_at(self.pointer_x, self.pointer_y));
+			self.report_mouse(self.pointed, RELEASE, mouse_button(event.button), self.view.cell_at(&self.pointed.place, self.pointer_x, self.pointer_y));
 		case SCROLL_BAR:
-			self.bar_changed = self.tab.terminal.frame;
+			self.pointed.bar_changed = self.frame();
 			self.window.request_redraw();
 		case SELECTION:
 			self.autoscroll = (Clock)0;
 			self.update_timer();
-			if (self.tab.terminal.selection.active)
+			if (self.pointed.terminal.selection.active)
 			{
 				self.copy_selection(primary: true);
 				break;
@@ -1139,7 +1249,7 @@ fn void TerminalApp.release(&self, PointerEvent* event)
 			if (self.pressed_link)
 			{
 				self.find_link(self.window.held_modifiers());
-				if (self.view.hovered_link == self.pressed_link) open_link(self.tab.terminal.link_uri(self.pressed_link));
+				if (self.pointed.hovered_link == self.pressed_link) open_link(self.pointed.terminal.link_uri(self.pressed_link));
 				break;
 			}
 			self.move_shell_cursor();
@@ -1155,10 +1265,10 @@ fn void TerminalApp.release(&self, PointerEvent* event)
 *>
 fn void TerminalApp.move_shell_cursor(&self)
 {
-	Terminal* terminal = &self.tab.terminal;
+	Terminal* terminal = &self.pointed.terminal;
 	if (terminal.in_alternate() || terminal.view || (long)(clock::now() - self.focused_since) < FOCUS_CLICK_TIME) return;
-	if (!self.tab.pty.in_foreground()) return;
-	Position cell = self.view.cell_at(self.pointer_x, self.pointer_y);
+	if (!self.pointed.pty.in_foreground()) return;
+	Position cell = self.view.cell_at(&self.pointed.place, self.pointer_x, self.pointer_y);
 	int distance = terminal.distance_from_cursor(terminal.point_at(cell.x, cell.y));
 	if (!distance) return;
 	KeyEvent key = { .keysym = distance < 0 ? input::KEY_LEFT : input::KEY_RIGHT, .pressed = true };
@@ -1166,7 +1276,7 @@ fn void TerminalApp.move_shell_cursor(&self)
 	bytes.init(mem);
 	defer bytes.free();
 	for (int i = 0; i < math::abs(distance); i++) terminal.encode_key(&key, &bytes);
-	self.send(bytes.str_view());
+	self.send_to(self.pointed, bytes.str_view());
 }
 
 fn void TerminalApp.motion(&self, PointerEvent* event)
@@ -1183,38 +1293,43 @@ fn void TerminalApp.motion(&self, PointerEvent* event)
 			int over = title_place_at(&self.view, self.pointer_x, self.view.title_height / 2.0).tab;
 			if (over && self.tabs[over - 1] != self.tab) self.move_tab(over - 1);
 			return;
+		case LINE:
+			self.drag_line();
+			return;
 		default:
 			break;
 	}
-	Position cell = self.view.cell_at(self.pointer_x, self.pointer_y);
+	Position cell = self.view.cell_at(&self.pointed.place, self.pointer_x, self.pointer_y);
 	bool inside = self.pointer_y >= self.view.title_height;
 	if (self.drag == REPORTED || (inside && self.reports_mouse()))
 	{
 		if (cell.x != self.reported.x || cell.y != self.reported.y)
 		{
 			self.reported = cell;
-			self.report_mouse(MOVE, self.drag == REPORTED ? mouse_button(self.drag_button) : term::MOUSE_NONE, cell);
+			self.report_mouse(self.pointed, MOVE, self.drag == REPORTED ? mouse_button(self.drag_button) : term::MOUSE_NONE, cell);
 		}
 	}
 	self.find_link(self.window.held_modifiers());
 	bool bar = self.over_bar_area();
 	self.hover(title_place_at(&self.view, self.pointer_x, self.pointer_y), bar);
 	ZString cursor = inside && !bar && !self.reports_mouse() ? (ZString)"text" : (ZString)"default";
-	if (self.view.hovered_link) cursor = "pointer";
+	if (self.pointed.hovered_link) cursor = "pointer";
+	Part* part = self.line_at_pointer();
+	if (part) cursor = part.stacked ? "row-resize" : "col-resize";
 	if (try edge = self.edge_at(event)) cursor = resize_cursor(edge);
 	self.window.set_cursor(cursor);
 }
 
 fn void TerminalApp.drag_bar(&self)
 {
-	sz view = self.view.view_for_thumb(&self.tab.terminal, self.pointer_y - self.thumb_grip);
-	self.scroll_view(view - self.tab.terminal.view);
+	sz view = self.view.view_for_thumb(&self.pointed.place, &self.pointed.terminal, self.pointer_y - self.thumb_grip);
+	self.scroll_pane(self.pointed, view - self.pointed.terminal.view);
 }
 
 fn void TerminalApp.drag_selection(&self)
 {
-	Terminal* terminal = &self.tab.terminal;
-	Rect area = self.view.row_area(0, self.view.rows);
+	Terminal* terminal = &self.pointed.terminal;
+	Rect area = self.view.row_area(&self.pointed.place, 0, self.pointed.place.rows);
 	// Beyond the edge, the text scrolls as long as the pointer stays there.
 	bool above = self.pointer_y < area.y;
 	int bottom = area.y + area.height;
@@ -1223,7 +1338,7 @@ fn void TerminalApp.drag_selection(&self)
 	{
 		if (self.autoscroll == (Clock)0)
 		{
-			self.scroll_view(above ? 1 : -1);
+			self.scroll_pane(self.pointed, above ? 1 : -1);
 			self.autoscroll = clock::now() + (NanoDuration)(AUTOSCROLL_INTERVAL * 1_000_000);
 			self.update_timer();
 		}
@@ -1233,7 +1348,7 @@ fn void TerminalApp.drag_selection(&self)
 		self.autoscroll = (Clock)0;
 		self.update_timer();
 	}
-	Position cell = self.view.cell_at(self.pointer_x, self.pointer_y);
+	Position cell = self.view.cell_at(&self.pointed.place, self.pointer_x, self.pointer_y);
 	Point point = terminal.point_at(cell.x, cell.y);
 	Selection* selection = &terminal.selection;
 	bool moved = point.line != selection.anchor.line || point.x != selection.anchor.x;
@@ -1254,18 +1369,18 @@ fn int mouse_button(uint button) @private
 	}
 }
 
-fn void TerminalApp.report_mouse(&self, MouseAction action, int button, Position cell)
+fn void TerminalApp.report_mouse(&self, Pane* pane, MouseAction action, int button, Position cell)
 {
 	DString bytes;
 	bytes.init(mem);
 	defer bytes.free();
-	self.tab.terminal.encode_mouse(action, button, cell.x, cell.y, self.window.held_modifiers(), &bytes);
-	self.send(bytes.str_view());
+	pane.terminal.encode_mouse(action, button, cell.x, cell.y, self.window.held_modifiers(), &bytes);
+	self.send_to(pane, bytes.str_view());
 }
 
 fn void TerminalApp.wheel(&self, PointerEvent* event)
 {
-	Terminal* terminal = &self.tab.terminal;
+	Terminal* terminal = &self.pointed.terminal;
 	int lines = event.scroll_steps * LINES_PER_WHEEL_STEP;
 	if (!event.scroll_steps)
 	{
@@ -1288,13 +1403,13 @@ fn void TerminalApp.wheel(&self, PointerEvent* event)
 	if (self.reports_mouse())
 	{
 		int count = event.scroll_steps ? math::abs(event.scroll_steps) : math::abs(lines);
-		Position cell = self.view.cell_at(self.pointer_x, self.pointer_y);
-		for (int i = 0; i < count; i++) self.report_mouse(PRESS, lines < 0 ? term::MOUSE_WHEEL_UP : term::MOUSE_WHEEL_DOWN, cell);
+		Position cell = self.view.cell_at(&self.pointed.place, self.pointer_x, self.pointer_y);
+		for (int i = 0; i < count; i++) self.report_mouse(self.pointed, PRESS, lines < 0 ? term::MOUSE_WHEEL_UP : term::MOUSE_WHEEL_DOWN, cell);
 		return;
 	}
 	if (!terminal.in_alternate())
 	{
-		self.scroll_view(-(sz)lines);
+		self.scroll_pane(self.pointed, -(sz)lines);
 		return;
 	}
 	if (terminal.modes.no_alternate_scroll) return;
@@ -1304,5 +1419,5 @@ fn void TerminalApp.wheel(&self, PointerEvent* event)
 	bytes.init(mem);
 	defer bytes.free();
 	for (int i = 0; i < math::abs(lines); i++) terminal.encode_key(&key, &bytes);
-	self.send(bytes.str_view());
+	self.send_to(self.pointed, bytes.str_view());
 }

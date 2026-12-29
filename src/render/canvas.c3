@@ -23,16 +23,24 @@ struct Canvas
 
 const uint OPAQUE @private = 0xFF000000;
 
-<* Intersects a rectangle with (0, 0, width, height). An empty result has zero width and height. *>
-fn Rect clip(Rect rect, int width, int height)
+<* What two rectangles have in common. An empty result has zero width and height. *>
+fn Rect Rect.overlap(self, Rect other)
 {
 	// 64-bit arithmetic: x + width may exceed the int range.
-	long left = math::max((long)rect.x, 0L);
-	long top = math::max((long)rect.y, 0L);
-	long right = math::min((long)rect.x + (long)rect.width, (long)width);
-	long bottom = math::min((long)rect.y + (long)rect.height, (long)height);
+	long left = math::max((long)self.x, (long)other.x);
+	long top = math::max((long)self.y, (long)other.y);
+	long right = math::min((long)self.x + (long)self.width, (long)other.x + (long)other.width);
+	long bottom = math::min((long)self.y + (long)self.height, (long)other.y + (long)other.height);
 	if (right <= left || bottom <= top) return {};
 	return { (int)left, (int)top, (int)(right - left), (int)(bottom - top) };
+}
+
+<* Intersects a rectangle with (0, 0, width, height). *>
+fn Rect clip(Rect rect, int width, int height) => rect.overlap({ 0, 0, width, height });
+
+fn bool Rect.equals(self, Rect other) @operator(==)
+{
+	return self.x == other.x && self.y == other.y && self.width == other.width && self.height == other.height;
 }
 
 fn void Canvas.clear(&self, uint rgb)

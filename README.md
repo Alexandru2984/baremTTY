@@ -25,6 +25,7 @@ rendering.
 - **Search** in everything the window still remembers, while you type.
 - **Tabs** for several shells or agents in one window. A mark shows which of the hidden ones are working, have become
   quiet or have rung the bell. [Details](docs/terminal.md#tabs)
+- **Panes** divide a tab, so that several programs are visible at once. [Details](docs/terminal.md#panes)
 - **Images** through the graphics protocol of kitty, as used by `kitten icat`, chafa and timg, also inside of tmux.
   [Details](docs/terminal.md#images)
 - **Selection and clipboard:** select by dragging, double click (word) or triple click (line), copy and
@@ -61,7 +62,7 @@ limits, and measurements of input latency and frame pacing.
 - Wayland on x86-64 Linux only. No X11, no GPU renderer.
 - Only the first seat is used. Input methods were tested with that of GNOME only.
 - No bidirectional layout: Arabic and Hebrew appear from left to right and unjoined.
-- No split windows. Blinking text is steady.
+- Blinking text is steady.
 - Images only through the protocol of kitty, not Sixel or iTerm2, and [no animations](docs/terminal.md#images).
 - Ligatures are off by default. Emoji fonts in the formats SVG and COLR version 1 are not supported.
 - `TERM` is `xterm-256color`; the terminfo entry of baremTTY is [optional](docs/terminal.md#terminfo).
@@ -91,8 +92,10 @@ make install                        # into ~/.local, with a desktop entry
 | Drag, double click, triple click | select characters, words, lines |
 | Click in the command line | move the cursor of the shell there |
 | Ctrl+click | open the link under the pointer |
-| Ctrl+Shift+T, Ctrl+Shift+W | open and close a [tab](docs/terminal.md#tabs) |
+| Ctrl+Shift+T, Ctrl+Shift+W | open a [tab](docs/terminal.md#tabs), close a tab or pane |
 | Ctrl+Tab, Ctrl+Shift+Tab, Alt+1 to 9 | go to another tab |
+| Ctrl+Shift+O, Ctrl+Shift+E | divide the [pane](docs/terminal.md#panes), side by side or one below the other |
+| Ctrl+Shift+arrows, Alt+Shift+arrows, Ctrl+Shift+Enter | go to another pane, move the line, show one alone |
 | Ctrl+Shift+N | another window with the same options, in the current directory |
 | Ctrl+Shift+F11 | fullscreen |
 | Shift with the mouse | select even if the program uses the mouse |

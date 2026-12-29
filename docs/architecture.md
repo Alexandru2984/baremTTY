@@ -4,7 +4,7 @@ baremTTY is a single-threaded program. Dependencies point downwards only:
 
 ```
 bt                      src/main.c3              command line, exit status
-bt::app                 src/app/                 terminal window: tabs, drawing, input, options
+bt::app                 src/app/                 terminal window: tabs, panes, drawing, input, options
 bt::demo                src/demo/                demonstration of the renderer (--demo, --frame-test)
 bt::platform::wayland   src/platform/wayland/    window, buffers, seat, input methods, outputs, clipboard, dragging
 bt::platform            src/platform/platform.c3 interface between application and backend
@@ -58,14 +58,20 @@ Answers to queries collect in `reply`, which the application sends back.
   a mark along for every placement. `src/term/graphics.c3` interprets the commands.
 - **Widths** and clusters come from tables generated from the data of Unicode, not from the C library.
 
-## Tabs
+## Tabs and panes
 
-A `Tab` has all that belongs to one program: `Terminal`, `Pty`, the open search. The window has one `View`, whose fonts and
-glyphs they share, and shows one tab. The numbers of the frames, by which a buffer knows what it lacks, go on in the next
-terminal where the last one was (`Terminal.continue_from()`).
+A `Pane` has all that belongs to one program: `Terminal`, `Pty`, the open search, and its `Place` in the window. A `Tab` has
+a tree of `Part`s (`src/app/parts.c3`): each one is a pane, or two halves with a line between them and the share of the first.
+The tree knows nothing about terminals and is tested on its own, with random divisions, removals and sizes.
 
-Hidden programs are read as well, in shorter turns, so they never wait for somebody to look. A closed tab leaves its pidfd
-behind until its program has ended, because somebody has to collect the status.
+The window has one `View`, whose fonts and glyphs all panes share, and shows one tab. All panes that are visible count
+the frames together. The numbers, by which a buffer knows what it lacks, go on in the next terminal where the last one was
+(`Terminal.continue_from()`).
+
+Hidden programs are read as well, in shorter turns, so they never wait for somebody to look. The same is true for visible panes
+without the input, so a flood in one does not delay the keys of another. While one pane is in the middle of a synchronized
+frame, the others wait with theirs, except for the one with the input. A closed pane leaves its pidfd behind until its
+program has ended, because somebody has to collect the status.
 
 ## Program and pseudoterminal
 

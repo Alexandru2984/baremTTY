@@ -107,10 +107,12 @@ together with modifiers, which the text of the protocol excludes and kitty repor
 Keys that the terminal uses itself never reach the program, nor do their releases: Ctrl+Shift+C, V, F, N, T, W and F11,
 Ctrl with +, - and 0, Shift+Insert, and Shift with Page Up, Page Down, Home and End while the normal
 screen is shown. With more than one tab there are also Alt+1 to 9, and Ctrl with Tab, Page Up and Page Down.
+With more than one pane there are also Ctrl+Shift and Alt+Shift with an arrow key, and Ctrl+Shift+Enter.
 
 ## Tabs
 
-A window can have up to 32 tabs, each with a program and a history of its own.
+A window can have several tabs, each with a program and a history of its own, or with several of them in [panes](#panes). There
+can be 32 tabs and panes in all.
 
 | Key or mouse | Effect |
 |---|---|
@@ -119,7 +121,7 @@ A window can have up to 32 tabs, each with a program and a history of its own.
 | Ctrl+Shift+Tab, Ctrl+Page Up | the previous one |
 | Alt+1 to 9 | the tab with this number. The keypad does not count |
 | Ctrl+Shift+Page Up, Ctrl+Shift+Page Down; dragging | move the tab |
-| Ctrl+Shift+W, the cross, middle button | close the tab, and the window with the last one |
+| the cross, middle button; Ctrl+Shift+W | close the tab, and the window with the last one |
 
 The mark at the end of a hidden tab tells what has happened there since it was last seen:
 
@@ -141,6 +143,32 @@ Where the compositor draws no title bar, the tabs are in that of baremTTY and ta
 fullscreen, they get a line of their own as soon as there are two. A hidden terminal keeps its size, and its program learns
 about a new one when it is shown again. In the history a line needs 16 bytes for each cell up to its last character: about 9 MiB
 for each tab with 10 000 lines of 60 characters.
+
+## Panes
+
+A tab can be divided, so that several programs are visible at once.
+
+| Key or mouse | Effect |
+|---|---|
+| Ctrl+Shift+O | a new pane with the shell at the right side of the present one, in its directory |
+| Ctrl+Shift+E | the same below it |
+| Ctrl+Shift with an arrow key; click | go to another pane |
+| Alt+Shift with an arrow key; dragging the line | move the line between two panes |
+| Double click on a line | give all panes of the tab the same size |
+| Ctrl+Shift+Enter | show the pane alone, and all of them again |
+| Ctrl+Shift+W | close the pane, and the tab with the last one |
+
+The pane that receives the input has a blue line at its upper edge, and its cursor is not hollow. The title is that of its program.
+A pane that is shown alone has the number of the hidden ones behind its title, as in `vim (+2)`. Going to another one shows all of them again.
+
+Ctrl+Shift with a letter always belongs to the terminal, the other keys only if there are several panes. The arrows with Ctrl+Alt, which
+other terminals use, change the workspace on GNOME.
+
+The wheel, the scroll bar, links and what is dropped belong to the pane below the pointer, also without a click before. A search and a
+selection stay in their pane. A pane has at least 10 columns and 2 rows; if there is no room for two of them, it cannot be divided.
+When the window becomes smaller, all panes do in proportion. Panes that are hidden behind another one keep their size, like hidden tabs.
+
+If something other than the shell runs in a pane, closing it takes a second time, as with tabs.
 
 ## Images
 

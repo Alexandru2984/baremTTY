@@ -41,7 +41,7 @@ the program, and every failure gives the same answer, so nothing can be learned 
 | Different clusters, different links | 32768, 4096; unused ones make room |
 | Lines of the history | `scrollback.lines`, at most a million |
 | Side of an image; data of one; one sequence with a part of it | 10000 pixels; 64 MiB; 1 MiB |
-| Images of a tab; places where they are shown | 256 MiB of pixels and 4096; 4096. The oldest make room, first those that are not shown |
+| Images of a tab or pane; places where they are shown | 256 MiB of pixels and 4096; 4096. The oldest make room, first those that are not shown |
 | Scaled rows of images of a window | 80 MiB |
 | Fallback fonts, cached glyphs | 24; 4096 or 16 MiB |
 | Pasted text | 16 MiB |
@@ -52,10 +52,10 @@ Sequences that exceed a limit are ignored as a whole, except that parameters are
 
 ## After a crash
 
-A failed bounds check, a signal like SIGSEGV or a damaged heap ends the window with all its tabs. A report in
+A failed bounds check, a signal like SIGSEGV or a damaged heap ends the window with all its tabs and panes. A report in
 `$XDG_STATE_HOME/baremtty` (`~/.local/state/baremtty`) then says why and in which functions, readable by the user only. It contains the
 version, the reason, addresses and names of functions, and nothing that was shown or typed. Nothing is sent anywhere. There is no core
-dump, because it would contain the text of all tabs. The names come from `/usr/bin/addr2line`, if there is one.
+dump, because it would contain the text of all tabs and panes. The names come from `/usr/bin/addr2line`, if there is one.
 
 ## Processes
 

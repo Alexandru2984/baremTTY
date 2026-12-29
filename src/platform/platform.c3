@@ -99,6 +99,8 @@ interface WindowHandler
 	fn void close_requested();
 	<* The answer to a paste request. `text` comes from another program and is only valid during the call. *>
 	fn void text_pasted(String text);
+	<* Something was dropped at a position in logical coordinates, and will follow as text or addresses. *>
+	fn void dropped_at(double x, double y);
 	<* Files or addresses were dragged into the window. `list` is a `text/uri-list` and only valid during the call. *>
 	fn void uris_dropped(String list);
 	<* A descriptor passed to watch() is ready, or its other end was closed. *>

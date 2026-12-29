@@ -53,10 +53,10 @@ fn void Picture.draw(&self, String input)
 	self.terminal.feed("\e[H\e[m\e[2J");
 	self.terminal.feed(input);
 	CursorLook cursor;
-	self.view.draw_row(&self.target, &self.terminal, 0, &cursor);
+	self.view.draw_row(&self.target, &self.view.whole, &self.terminal, 0, &cursor);
 }
 
-fn uint Picture.at(&self, int x, int y) => self.target.get(self.view.left + x, self.view.top + y) & 0xFFFFFF;
+fn uint Picture.at(&self, int x, int y) => self.target.get(self.view.whole.left + x, self.view.whole.top + y) & 0xFFFFFF;
 
 fn void Picture.expect_filled(&self, int column, uint color, int line = $$LINE)
 {
@@ -164,7 +164,7 @@ fn void ligatures_are_optional()
 	// The cursor does too, to show what is edited.
 	p.terminal.feed("\e[H\e[m\e[2J->");
 	CursorLook cursor = { .visible = true, .focused = true, .x = 1, .shape = BAR, .color = 0x123456 };
-	p.view.draw_row(&p.target, &p.terminal, 0, &cursor);
+	p.view.draw_row(&p.target, &p.view.whole, &p.terminal, 0, &cursor);
 	test::eq(p.at(5, 5), p.terminal.palette.background);
 	test::eq(p.at(11, 5), p.terminal.palette.foreground);
 	// There is none for this.
@@ -245,7 +245,7 @@ fn void the_link_under_the_mouse_is_underlined()
 	p.view.hovered_link = p.terminal.grid.line(0).at(0).flags >> term::LINK_SHIFT;
 	assert(p.view.hovered_link);
 	CursorLook cursor;
-	p.view.draw_row(&p.target, &p.terminal, 0, &cursor);
+	p.view.draw_row(&p.target, &p.view.whole, &p.terminal, 0, &cursor);
 	test::eq(p.at(3, 14), line);
 	test::eq(p.at(11, 14), none);
 }
@@ -275,7 +275,7 @@ fn void colors_of_text_and_background()
 	p.terminal.start_selection(p.terminal.point_at(1, 0), CELL);
 	p.terminal.extend_selection(p.terminal.point_at(2, 0));
 	CursorLook none;
-	p.view.draw_row(&p.target, &p.terminal, 0, &none);
+	p.view.draw_row(&p.target, &p.view.whole, &p.terminal, 0, &none);
 	int[4] selected = { 0, 1, 1, 0 };
 	foreach (i, s : selected) test::eq(p.at((int)i * 8, 0), s ? p.view.selection_color : palette.background);
 	test::eq(p.at(11, 8), palette.foreground);
@@ -324,11 +324,11 @@ fn void shapes_of_the_cursor()
 	{
 		cursor.shape = c.shape;
 		cursor.focused = c.focused;
-		p.view.draw_row(&p.target, &p.terminal, 0, &cursor);
+		p.view.draw_row(&p.target, &p.view.whole, &p.terminal, 0, &cursor);
 		assert((p.at(c.x, c.y) == COLOR) == c.drawn, "case %d: %06x", i, p.at(c.x, c.y));
 	}
 	cursor = { .visible = true, .focused = true, .shape = BLOCK, .color = COLOR };
-	p.view.draw_row(&p.target, &p.terminal, 0, &cursor);
+	p.view.draw_row(&p.target, &p.view.whole, &p.terminal, 0, &cursor);
 	test::eq(p.at(3, 8), p.terminal.palette.background);
 }
 

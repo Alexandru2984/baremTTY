@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Panes:** Ctrl+Shift+O and Ctrl+Shift+E divide a tab, so that several programs are visible at once. The lines between them can be
+  dragged, and one pane can be shown alone. [Details](docs/terminal.md#panes)
+- What is dropped into the window goes to the pane below the pointer.
+
 ## 0.5.0
 
 ### Added

@@ -35,17 +35,17 @@ fn void several_tabs_need_a_bar_everywhere()
 	View view;
 	init(&view, 800, true, 1);
 	defer view.free();
-	int rows = view.rows;
+	int rows = view.whole.rows;
 	test::eq(view.title_height, 0);
 	assert(app::title_place_at(&view, 10, 10) == (TitlePlace) {});
 	test::eq(view.show_tabs(2), true);
 	test::eq(view.title_height, 34);
-	test::eq(view.rows, rows - 3);
+	test::eq(view.whole.rows, rows - 3);
 	test::eq(view.show_tabs(3), false);
 	// The window has its buttons in the title bar of the compositor.
 	assert(app::title_place_at(&view, 790, 10) == (TitlePlace) {});
 	test::eq(view.show_tabs(1), true);
-	test::eq(view.rows, rows);
+	test::eq(view.whole.rows, rows);
 }
 
 fn void tabs_become_narrower()
