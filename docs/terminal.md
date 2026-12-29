@@ -13,8 +13,8 @@ ECMA-48, xterm or any DEC terminal.
 | Question | Answer | Meaning |
 |---|---|---|
 | `CSI c` (DA1) | `CSI ? 62 ; 22 c` | a VT220 with colors; `; 52` is added if programs may write to the clipboard |
-| `CSI > c` (DA2) | `CSI > 1 ; 400 ; 0 c` | a VT220, and the version: 400 is 0.4.0 |
-| `CSI > q` (XTVERSION) | `DCS > \| baremTTY(0.4.0) ST` | name and version |
+| `CSI > c` (DA2) | `CSI > 1 ; 500 ; 0 c` | a VT220, and the version: 500 is 0.5.0 |
+| `CSI > q` (XTVERSION) | `DCS > \| baremTTY(0.5.0) ST` | name and version |
 | `TERM_PROGRAM`, `TERM_PROGRAM_VERSION` | `baremTTY` | the same in the environment |
 
 Until 0.2.0 the second answer was that of xterm 354, which was not true. Programs hardly use it.

@@ -19,7 +19,7 @@ them: each was used through a few of its functions, not all.
 ## Matrix
 
 Measured on Ubuntu 26.04 with 0.3.0; Vim, Neovim, Zsh, Fish and SSH later, and plugins and the rows below them with
-0.5.0-dev, see the [changelog](../CHANGELOG.md).
+0.5.0, see the [changelog](../CHANGELOG.md).
 
 | Program | Compared with tmux | In a window | By hand |
 |---|---|---|---|

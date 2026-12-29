@@ -105,7 +105,7 @@ make install                        # into ~/.local, with a desktop entry
 make -j2 test        # unit, differential, ABI and picture tests, unoptimized and optimized
 make test-wayland    # end-to-end tests inside private headless compositors
 make test-tmux       # compares the screen with tmux after random control sequences
-make fuzz            # eight fuzz targets with AddressSanitizer
+make fuzz            # ten fuzz targets with AddressSanitizer
 make bench-parser    # interpretation of output
 ```
 

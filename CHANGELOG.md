@@ -1,21 +1,34 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
+
+### Added
 
 - **Tabs** with Ctrl+Shift+T or the button in the title bar. Hidden ones are marked while they work, when they have become
   quiet, and when they have rung the bell. [Details](docs/terminal.md#tabs)
 - **Images** through the graphics protocol of kitty, which `kitten icat`, chafa and timg use. They scroll with the text,
   move with it when the window changes its size, and work inside of tmux. [Details](docs/terminal.md#images)
+- **After a crash** there is a report in `~/.local/state/baremtty` that says where it happened, without any text of the terminal.
+  The next window names the file. [Details](docs/security.md#after-a-crash)
+- **Tests:** shells and editors with plugins, fzf, Midnight Commander, ranger, lazygit, tig and delta
+  ([Details](docs/compatibility.md#matrix)), and hours of work in eleven tabs that are never cleared
+  (`make workday`, [Details](docs/benchmarks.md#hours-of-work-in-several-tabs)).
+
+### Changed
+
 - **Less memory for the history:** a line takes as much as its text and no longer the whole width. 100 000 lines of `seq` need 10 MiB
   instead of 216, and changing the size of the window or of the text no longer needs the history twice. It is also faster, and memory
   that becomes free is returned to the system. [Details](docs/benchmarks.md#the-memory-of-the-history)
-- **Tests** of shells and editors with plugins, and of fzf, Midnight Commander, ranger, lazygit, tig and delta.
-  [Details](docs/compatibility.md#matrix)
-- **After a crash** there is a report in `~/.local/state/baremtty` that says where it happened, without any text of the terminal.
-  The next window names the file. [Details](docs/security.md#after-a-crash)
+- A new icon.
+
+### Fixed
+
 - With the cursor far above the last line of text, a narrower window could show the wrong lines or lose some of the history.
 - A title that fits exactly no longer ends in an ellipsis.
-- A new icon.
+
+### Known limitations
+
+See [README](README.md#limitations).
 
 ## 0.4.0
 
