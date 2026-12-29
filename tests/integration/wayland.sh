@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text takes_drops opens_windows opens_tabs clicks_tabs marks_tabs sizes_hidden_tabs asks_before_closing keeps_no_zombies opens_panes sizes_panes clicks_panes marks_panes points_at_panes draws_panes asks_before_closing_panes leaks_no_panes scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle shows_images images_as_text reads_image_files leaks_nothing leaks_no_tabs leaks_no_images draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes reports_crashes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text takes_drops opens_windows opens_tabs clicks_tabs marks_tabs sizes_hidden_tabs asks_before_closing keeps_no_zombies opens_panes sizes_panes clicks_panes marks_panes points_at_panes draws_panes resizes_panes asks_before_closing_panes leaks_no_panes scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle shows_images images_as_text reads_image_files leaks_nothing leaks_no_tabs leaks_no_images draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes reports_crashes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -1240,6 +1240,41 @@ draws_panes() {
     pane -k Return
     grim -t ppm anew.ppm
     cmp partly.ppm anew.ppm || fail 'something was not drawn'
+    window kill
+    finish
+}
+
+# Whatever the sizes were in between, the panes return to their places.
+resizes_panes() {
+    printf '#!/bin/sh\nn=$(ls "%s" | grep -c ^dir)\n: >"%s/dir.$n"; printf "\\033[4$((n + 1))m$n"; exec cat\n' "$PWD" "$PWD" >shell
+    chmod +x shell
+    start_app --set=shell.program="$PWD/shell"
+    pane o
+    pane e
+    pane o
+    window 'resize set 924 556'
+    sleep 0.3
+    grim -t ppm before.ppm
+    window 'resize set 60 40'
+    sleep 0.2
+    pane -k Return # nothing of this can be seen, but it must not fail
+    pane -k Return
+    pane e # no room
+    window 'resize set 300 1000'
+    sleep 0.2
+    type_keys -M ctrl -k equal -k equal -k equal -k equal -m ctrl
+    swaymsg -q 'output * scale 2'
+    sleep 0.3
+    pane -k Left
+    window 'resize set 700 200'
+    sleep 0.2
+    swaymsg -q 'output * scale 1'
+    type_keys -M ctrl 0 -m ctrl
+    window 'resize set 924 556'
+    sleep 0.4
+    grim -t ppm after.ppm
+    cmp before.ppm after.ppm || fail 'the panes have changed'
+    [ ! -e dir.4 ] || fail 'there was no room for another pane'
     window kill
     finish
 }
