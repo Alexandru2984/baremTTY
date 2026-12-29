@@ -219,6 +219,15 @@ def main():
                 keys("leftctrl", "d")
                 time.sleep(0.1)
 
+        def panes():
+            """Three more shells in panes, closed again."""
+            for key in "oeo":
+                keys("leftctrl", "leftshift", key)
+                time.sleep(0.2)
+            for _ in range(3):
+                keys("leftctrl", "d")
+                time.sleep(0.1)
+
         def screenshot():
             tell("picture")
             return subprocess.run(["grim", "-t", "ppm", "-"], env=session.environment, capture_output=True, check=True).stdout
@@ -249,7 +258,7 @@ def main():
             for step, load in {
                 "lines": lambda: tell(f"lines {seed}"), "characters": lambda: tell("characters"), "sequences": lambda: tell("sequences"),
                 "alternate": lambda: tell("alternate"), "noise": lambda: tell(f"noise {seed}"), "zoom": zoom, "paste": paste,
-                "tabs": tabs, "resizes": lambda: resizes(seed),
+                "tabs": tabs, "panes": panes, "resizes": lambda: resizes(seed),
             }.items():
                 load()
                 cycle[step] = memory_of(pid)

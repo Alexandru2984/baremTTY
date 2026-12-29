@@ -21,6 +21,7 @@ and a summary. After a failure the test goes on. A file called `stop` in DIRECTO
 """
 import csv
 import fcntl
+import itertools
 import json
 import os
 import random
@@ -337,6 +338,68 @@ def beside(d):
         time.sleep(0.3)
 
 
+# What runs in panes: something that comes to rest, or something that never does.
+QUIET = ["seq 300", "ls --color=always /usr/bin | head -200", "printf '\\e[44m%s\\e[m\\n' {1..400} | column", "cat /etc/services"]
+RESTLESS = ["top -d 0.5", "while sleep 0.02; do date; done", "while :; do seq 1000; done", "while sleep 0.1; do printf '\\e[?2026h\\e[H\\e[2J'; seq 60; printf '\\e[?2026l'; done"]
+
+
+def splitting(d):
+    """Panes with something in them next to the shell, which goes on working."""
+    before = len(d.owner.shells())
+    quiet = d.rng.random() < 0.5
+    count = d.rng.randrange(1, 4)
+    keys = ("leftctrl", "leftshift")
+
+    columns = itertools.cycle(range(1, 7))
+
+    def first():
+        # The shell stays in the upper left corner. Clicks into the same cell would select a word or a line.
+        d.mouse(d.cell(next(columns), 1), "press", "release")
+
+    def other_pane():
+        d.press(*keys, "right")
+        d.press(*keys, "down")
+
+    def alone():
+        d.press(*keys, "enter")
+        d.run(d.rng.choice(everyday.COMMANDS), None)
+        d.press(*keys, "enter")
+
+    for i in range(count):
+        d.press(*keys, d.rng.choice("oe"))
+        d.wait(lambda: len(d.owner.shells()) == before + i + 1, "another pane")
+        time.sleep(0.5)
+        d.type(d.rng.choice(QUIET if quiet else RESTLESS) + "\n")
+        d.pause()
+    for _ in range(d.rng.randrange(3, 7)):
+        first()
+        d.rng.choice((
+            lambda: d.run(d.rng.choice(everyday.COMMANDS + everyday.PIPELINES), None),
+            lambda: [d.press("leftalt", "leftshift", d.rng.choice(("left", "right", "up", "down"))) for _ in range(5)],
+            lambda: d.mouse(f"move {WIDTH - 100} {HEIGHT - 100}", "scroll -3", "scroll 2", "scroll 1"),
+            lambda: (d.temporary("seq 50; exit"), d.back(before + count)),
+            other_pane, alone,
+        ))()
+        d.pause()
+    first()
+    if quiet:
+        time.sleep(0.5)
+        picture = d.look()
+        # Alone and together again, after which everything is drawn anew.
+        d.press(*keys, "enter")
+        d.press(*keys, "enter")
+        d.looks_like(picture, "the panes")
+    for left in reversed(range(count)):
+        first()
+        other_pane()
+        d.press(*keys, "w")
+        if not quiet:
+            time.sleep(0.1)
+            d.press(*keys, "w")  # yes, although something runs
+        d.wait(lambda: len(d.owner.shells()) == before + left, "the end of a pane")
+        time.sleep(0.1)
+
+
 def building(d):
     """A small program in C, first with a mistake."""
     d.run("mkdir -p program")
@@ -376,7 +439,7 @@ def thinking(d):
 
 
 INSTEAD = {everyday.garbage: wreck, everyday.idling: thinking}
-ACTIVITIES = [INSTEAD.get(activity, activity) for activity in everyday.ACTIVITIES] + [arranging, beside, building, viewing, oldest]
+ACTIVITIES = [INSTEAD.get(activity, activity) for activity in everyday.ACTIVITIES] + [arranging, beside, splitting, building, viewing, oldest]
 NEEDS = everyday.NEEDS | {building: ["make", "gcc"], viewing: ["kitten"]}
 # After these the lines may be broken elsewhere: in this window, or in all of them.
 CHANGE_WINDOW = [everyday.agent, everyday.multiplexer, everyday.ssh, everyday.resizing, everyday.zooming, everyday.fullscreen, everyday.dropping, everyday.windows, everyday.screens, beside]

@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text takes_drops opens_windows opens_tabs clicks_tabs marks_tabs sizes_hidden_tabs asks_before_closing keeps_no_zombies scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle shows_images images_as_text reads_image_files leaks_nothing leaks_no_tabs leaks_no_images draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes reports_crashes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text takes_drops opens_windows opens_tabs clicks_tabs marks_tabs sizes_hidden_tabs asks_before_closing keeps_no_zombies opens_panes sizes_panes clicks_panes marks_panes points_at_panes draws_panes asks_before_closing_panes leaks_no_panes scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle shows_images images_as_text reads_image_files leaks_nothing leaks_no_tabs leaks_no_images draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes reports_crashes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -1005,6 +1005,311 @@ leaks_no_tabs() {
     window kill
     finish
     expect tabs 2
+}
+
+# pane KEYSYM: Ctrl+Shift with it. The panes of a window of 100 columns and 30 rows begin at the pixels 0 and 463, and
+# after a line and a mark of 2 pixels their cells 8 pixels further.
+pane() { type_keys -M ctrl -M shift "$@" -m shift -m ctrl; sleep 0.2; }
+
+opens_panes() {
+    start_tabs
+    type_keys a -k Return
+    pane o
+    expect_file dir.1 /usr # where the first one has gone in the meantime
+    title 'shell 1'
+    type_keys b -k Return
+    pane e
+    title 'shell 2'
+    type_keys c -k Return
+    # The shells 0 | 1 above 2. The middle of the first one is at the line between the others.
+    pane -k Right
+    type_keys 2 -k Return
+    pane -k Left
+    type_keys 0 -k Return
+    pane -k Right
+    type_keys 1 -k Return
+    pane -k Down
+    type_keys 2 -k Return
+    pane -k Up
+    type_keys 1 -k Return
+    pane -k Left
+    pane -k Up
+    type_keys 0 -k Return
+    pane -k Return # without the others
+    title 'shell 0 (+2)'
+    pane -k Down # there is nothing below it
+    title 'shell 0 (+2)'
+    pane -k Right
+    title 'shell 1'
+    pane -k Return
+    title 'shell 1 (+2)'
+    pane -k Return
+    title 'shell 1'
+    expect_file in.0 "$(printf 'a\n0\n0')"
+    expect_file in.1 "$(printf 'b\n1\n1')"
+    expect_file in.2 "$(printf 'c\n2\n2')"
+    new_tab # hides all of them
+    title 'shell 3'
+    type_keys d -k Return -M alt 1 -m alt
+    title 'shell 1'
+    type_keys -M ctrl d -m ctrl # the one below takes its room
+    title 'shell 2'
+    type_keys -M ctrl d -m ctrl
+    title 'shell 0'
+    # A single one leaves the keys to the program.
+    pane -k Right
+    type_keys -M alt -M shift -k Left -m shift -m alt -k Return
+    expect_file in.0 "$(printf 'a\n0\n0\n\033[1;6C\033[1;4D')"
+    type_keys -M ctrl d -m ctrl
+    sleep 0.2
+    type_keys -M ctrl d -m ctrl
+    finish
+    expect_file in.3 d
+    expect tabs 1
+    expect panes 1
+}
+
+# Every program learns its size, before it starts and later, and never one that is not true.
+sizes_panes() {
+    printf '#!/bin/sh\nn=$(ls "%s" | grep -c ^size)\nsize() { new=$(stty size); [ "$new" = "$old" ] || echo "$new" >>"%s/size.$n"; old=$new; }\ntrap size WINCH; size; while :; do sleep 0.02; done\n' "$PWD" "$PWD" >shell
+    chmod +x shell
+    start_app --set=shell.program="$PWD/shell"
+    expect_file size.0 '30 100'
+    pane o
+    # Columns: (924 - 1) / 2 pixels without margins and the scroll bar.
+    expect_file size.0 "$(printf '30 100\n29 48')"
+    expect_file size.1 '29 48'
+    pane e
+    expect_file size.1 "$(printf '29 48\n14 48')"
+    expect_file size.2 '14 48'
+    type_keys -M alt -M shift -k Left -k Left -k Up -m shift -m alt
+    sleep 0.2
+    [ "$(tail -n 1 size.0)" = '29 44' ] || fail "$(cat size.0)"
+    [ "$(tail -n 1 size.1)" = '13 52' ] || fail "$(cat size.1)"
+    [ "$(tail -n 1 size.2)" = '15 52' ] || fail "$(cat size.2)"
+    # Hidden ones keep their size.
+    pane -k Return
+    [ "$(tail -n 1 size.2)" = '29 100' ] || fail "$(cat size.2)"
+    [ "$(tail -n 1 size.1)" = '13 52' ] || fail "$(cat size.1)"
+    window 'resize set 500 400'
+    sleep 0.3
+    pane -k Return
+    [ "$(tail -n 1 size.0)" = '21 22' ] || fail "$(cat size.0)"
+    [ "$(tail -n 1 size.1)" = '9 27' ] || fail "$(cat size.1)"
+    [ "$(tail -n 1 size.2)" = '10 27' ] || fail "$(cat size.2)"
+    # There is room for two more, but not for a third one.
+    for key in o e e e; do pane "$key"; done
+    [ -e size.4 ] || fail 'there was room for another pane'
+    [ ! -e size.5 ] || fail 'there was no room for another pane'
+    window kill
+    window kill
+    finish
+}
+
+clicks_panes() {
+    start_tabs
+    attach_pointer
+    pane o
+    pane e
+    # Marks at the upper edges, and lines.
+    expect_pixel 100 0 2c3644
+    expect_pixel 600 0 2c3644
+    expect_pixel 461 100 10141a
+    expect_pixel 462 100 2c3644
+    expect_pixel 600 278 2c3644
+    title 'shell 2'
+    cursor 100 300
+    click
+    title 'shell 0'
+    type_keys a -k Return
+    cursor 600 100
+    click
+    type_keys b -k Return
+    cursor 600 400
+    button 'press right'
+    button 'release right'
+    type_keys c -k Return
+    # Dragging the lines, and a double click makes all panes equal.
+    cursor 462 200
+    button press
+    cursor 300 200
+    cursor 301 210
+    button release
+    expect_pixel 301 100 2c3644
+    expect_pixel 462 100 10141a
+    cursor 600 278
+    button press
+    cursor 600 5 # there have to be two rows at least
+    button release
+    expect_pixel 600 54 2c3644
+    cursor 301 300
+    click
+    click
+    expect_pixel 462 100 2c3644
+    expect_pixel 600 278 2c3644
+    title 'shell 2'
+    expect_file in.0 a
+    expect_file in.1 b
+    expect_file in.2 c
+    window kill
+    finish
+}
+
+# The pane that receives the input has a blue mark while the window has the focus.
+marks_panes() {
+    start_tabs
+    pane o
+    expect_pixel 100 0 2c3644
+    expect_pixel 600 0 2c3644
+    mkfifo keyboard.fifo
+    python3 "$here/virtual_keyboard.py" us <keyboard.fifo 8>&- &
+    exec 7>keyboard.fifo
+    held() { printf '%s\n' 'press leftctrl leftshift' "tap $1" 'release leftshift leftctrl' >&7; sleep 0.3; }
+    sleep 0.5
+    expect_pixel 100 0 2c3644
+    expect_pixel 600 0 4fa3e0
+    held left
+    expect_pixel 100 0 4fa3e0
+    expect_pixel 600 0 2c3644
+    held enter # alone, over the whole width
+    expect_pixel 100 0 4fa3e0
+    expect_pixel 600 0 4fa3e0
+    held enter
+    expect_pixel 600 0 2c3644
+    held e
+    expect_pixel 100 0 2c3644
+    expect_pixel 100 280 4fa3e0
+    held w
+    expect_pixel 100 0 4fa3e0
+    held w # a single pane has no mark
+    expect_pixel 100 0 10141a
+    exec 7>&-
+    window kill
+    finish
+    expect panes 1
+}
+
+# What is dropped or scrolled belongs to the pane below the pointer, a selection to the one where it was begun.
+points_at_panes() {
+    printf '#!/bin/sh\nn=$(ls "%s" | grep -c ^dir)\n: >"%s/dir.$n"; seq 100 199\nif [ $n = 1 ]; then stty raw -echo; printf "\\033[?1000h\\033[?1006h"; fi; exec cat >"%s/in.$n"\n' "$PWD" "$PWD" "$PWD" >shell
+    chmod +x shell
+    start_app --set=shell.program="$PWD/shell"
+    attach_pointer
+    pane o
+    pane e
+    cursor 100 100
+    scroll -1 # the first pane goes back by three lines
+    cursor 600 100
+    scroll 1
+    expect_file in.1 "$(printf '\033[<65;15;6M')"
+    # The first of 29 rows, of which the last one is empty, shows the line 169 now.
+    cursor 9 24
+    button press
+    cursor 37 24
+    cursor 700 24
+    button release
+    type_keys -M ctrl -M shift c -m shift -m ctrl
+    [ "$(wl-paste -n)" = 169 ] || fail "copied '$(wl-paste -n)'"
+    cursor 600 400
+    click
+    drag text/plain dropped # onto the first one
+    type_keys -k Return
+    expect_file in.0 dropped
+    window kill
+    finish
+}
+
+# One pane prints without a pause and one never finishes its frame. What the others show is what a new drawing shows.
+draws_panes() {
+    printf '#!/bin/sh\nn=$(ls "%s" | grep -c ^dir)\n: >"%s/dir.$n"\ncase $n in 1) while [ ! -e "%s/stop" ]; do seq 1000; done; clear;; 2) printf "\\033[?2026h\\033[41mx";; esac\nprintf "\\033[42m$n"; exec cat\n' "$PWD" "$PWD" "$PWD" >shell
+    chmod +x shell
+    start_app --set=shell.program="$PWD/shell"
+    pane o
+    pane e
+    pane -k Left
+    type_keys abc
+    expect_pixel 9 12 81c784
+    expect_pixel 45 12 10141a
+    expect_pixel 472 291 e5626b
+    touch stop
+    sleep 0.5
+    expect_pixel 472 12 81c784
+    grim -t ppm partly.ppm
+    # Everything is drawn anew after the pane was alone.
+    pane -k Return
+    pane -k Return
+    grim -t ppm anew.ppm
+    cmp partly.ppm anew.ppm || fail 'something was not drawn'
+    window kill
+    finish
+}
+
+asks_before_closing_panes() {
+    # The program of the shell keeps running.
+    printf '#!/bin/sh\nset -m\nn=$(ls "%s" | grep -c ^dir)\n: >"%s/dir.$n"; printf "\\033]2;shell $n\\007"\nsleep 1000\n' "$PWD" "$PWD" >shell
+    chmod +x shell
+    start_app --set=shell.program="$PWD/shell"
+    pane o
+    pane o
+    title 'shell 2'
+    expect_pixel 9 530 10141a
+    pane w
+    title 'shell 2'
+    expect_pixel 9 530 3b4656 # the question goes over the whole window
+    type_keys a
+    expect_pixel 9 530 10141a
+    pane w
+    pane w
+    title 'shell 1'
+    new_tab
+    title 'shell 3'
+    # The middle button closes the whole tab, and asks before as well.
+    attach_pointer
+    cursor 100 17
+    button 'press middle'
+    button 'release middle'
+    sleep 0.2
+    title 'shell 3'
+    button 'press middle'
+    button 'release middle'
+    sleep 0.2
+    title 'shell 3'
+    type_keys -M alt 1 -m alt # is a key for the program, as there is a single tab
+    pane o
+    window kill
+    sleep 0.3
+    kill -0 "$app_pid" || fail 'the window was closed at once'
+    window kill
+    finish
+    expect tabs 1
+    expect panes 2
+}
+
+leaks_no_panes() {
+    command -v valgrind >/dev/null || { echo "  valgrind is not installed" >&2; exit 77; }
+    printf '#!/bin/sh\nseq 300; printf "\\033]2;t\\a"; read _\n' >shell
+    chmod +x shell
+    wrapper="valgrind --quiet --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite"
+    start_app --title-bar --set=shell.program="$PWD/shell"
+    for key in o e o; do pane "$key"; sleep 0.5; done
+    new_tab
+    sleep 0.5
+    pane e
+    sleep 0.5
+    type_keys -M alt 1 -m alt
+    pane -k Left
+    pane -k Return
+    type_keys -M ctrl d -m ctrl
+    sleep 0.3
+    pane w
+    sleep 0.3
+    pane f
+    window 'resize set 500 400'
+    sleep 0.3
+    window kill
+    finish
+    expect tabs 2
+    expect panes 4
 }
 
 # Single pixels, enlarged to whole cells: red, green and blue are /wAA, AP8A and AAD/ in base64.

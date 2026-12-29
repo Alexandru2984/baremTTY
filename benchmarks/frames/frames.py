@@ -7,9 +7,10 @@ usage: frames.py latency|pacing|idle [OPTION...]
   --refresh=HZ,...     refresh rates of the simulated screen (60,120,144,165,240)
   --size=WxH,...       sizes of the screen, which the window fills (1920x1200)
   --keys=N             keys per combination for latency (200)
-  --echo=kernel|cat|load
+  --echo=kernel|cat|load|pane
                        who answers a key: the line discipline of the pseudoterminal, a program, or
-                       the line discipline while a program writes a line per millisecond
+                       the line discipline while a program writes a line per millisecond, or while one
+                       in another pane writes without a pause
   --workloads=NAME,... for pacing, see workload.py, and `resize` and `typing` (all but flood)
   --seconds=N          per combination for pacing and idle (3 and 30)
   --live               use the screen and compositor of this session instead of a simulated screen.
@@ -48,6 +49,7 @@ ECHO = {
     "kernel": "stty raw echo; exec sleep 600",
     "cat": "stty raw -echo; exec cat",
     "load": "stty raw echo; exec python3 -I '{}' scroll 600 </dev/null".format(WORKLOAD),
+    "pane": "stty raw echo; exec sleep 600",
 }
 # From one point in the life of a key to the next.
 STAGES = [
@@ -148,12 +150,34 @@ def type_keys(session, count, sent, low=0.020, high=0.060):
         time.sleep(rng.uniform(low, high))
 
 
+def divide(session):
+    """Opens a pane at the right side, and goes back to the first one."""
+    from virtual_keyboard import VirtualKeyboard
+
+    keyboard = VirtualKeyboard("us", session.environment)
+    time.sleep(0.4)
+    for name in ("o", "left"):
+        for key in ("leftctrl", "leftshift", name):
+            keyboard.key(key, 1)
+        for key in (name, "leftshift", "leftctrl"):
+            keyboard.key(key, 0)
+        time.sleep(0.5)
+
+
 def latency(options):
     results = []
     for size in options["size"]:
         for refresh in [None] if options["live"] else options["refresh"]:
             with (Live if options["live"] else Session)(*size, refresh or 60, options["software"]) as session:
-                run = Run(options, session, ["sh", "-c", ECHO[options["echo"]]])
+                extra = []
+                if options["echo"] == "pane":
+                    flood = session.directory / "flood"
+                    flood.write_text(f"#!/bin/sh\nexec python3 -I '{WORKLOAD}' flood 600\n")
+                    flood.chmod(0o700)
+                    extra = [f"--set=shell.program={flood}"]
+                run = Run(options, session, ["sh", "-c", ECHO[options["echo"]]], extra)
+                if extra:
+                    divide(session)
                 sent = []
                 if options["live"]:
                     print("Type into the new window for a while, then close it.")
@@ -162,7 +186,9 @@ def latency(options):
                     time.sleep(0.5)
                     type_keys(session, options["keys"], sent)
                     time.sleep(0.2)
-                    session.message('[app_id="baremtty"] kill')
+                    for _ in range(2 if extra else 1):  # with several programs the first time only asks
+                        session.message('[app_id="baremtty"] kill')
+                        time.sleep(0.2)
                     frames, _ = run.finish(5)
             keys = [frame for frame in frames if frame["received"]]
             for frame in keys:
