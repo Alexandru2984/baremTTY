@@ -481,8 +481,47 @@ Lines are copied now when they leave the screen. That costs 5 % with lines of a 
 faster, but its values are spread so widely that the size of the gain is uncertain.
 
 `workday` ran twice for 8 minutes with the new program and other seeds: 0 failures. After two rounds the window with three tabs of up to 100 000 lines
-had 38 and 92 MiB in use, where the old program had 650 after two rounds. At most it had 118 and 150 MiB with the frames. Four hours were
-not repeated.
+had 38 and 92 MiB in use, where the old program had 650 after two rounds. At most it had 118 and 150 MiB with the frames.
+
+### Four hours with the new history
+
+`make workday MINUTES=240` again, on 2026-12-29, with the program that became 0.5.0 (`c84f12a`) and another seed. In brackets the run
+[before the change](#hours-of-work-in-several-tabs):
+
+| | work | servers | archive |
+|---|--:|--:|--:|
+| Tabs, lines of history for each | 5, 10 000 | 3, 10 000 | 3, 100 000 |
+| Memory without the frames, median of the first quarter | 25 MiB (115) | 16 MiB (86) | 72 MiB (802) |
+| The same in the last quarter | 36 MiB (122) | 27 MiB (95) | 63 MiB (809) |
+| The most after a round | 45 MiB (138) | 38 MiB (113) | 159 MiB (888) |
+| The most at any time, with the frames | 98 MiB (232) | 88 MiB (195) | 240 MiB (1565) |
+| After clearing every tab | 19 MiB (107) | 15 MiB (113) | 19 MiB (815) |
+| Open files, threads, in every round | 15, 1 | 11, 1 | 11, 1 |
+| From Enter to the next prompt, first and last quarter | 2.1, 3.2 ms | 2.2, 3.1 ms | 2.1, 3.0 ms |
+| Output that was read | 19.6 GiB | 17.6 GiB | 9.4 GiB |
+| CPU time of the terminal in 4 h 3 min | 253 s | 218 s | 147 s |
+
+- **Done:** 4367 things in 57 rounds, 600 jobs, 2942 changes of the tab, of which 1061 could be compared to the pixel. No failures and no
+  crash reports.
+- **Answers became slower** in round 38, from about 2.2 to 3.1 ms, in all three windows at once. That is the machine and not the age of the
+  windows: after 17 minutes of the same work in another session, tabs in the three used windows, a new tab in one of them and a new window
+  were measured by turns, 9 times each. The medians were 2.99, 2.98, 3.05, 2.99 and 2.93 ms. In windows that had hardly been used the same
+  measurement gave anything from 1.3 to 3.5 ms, rising and falling in all of them together. The power profile changed to `power-saver`
+  in round 38 too, but new windows also answered in 2 ms with it, so it does not explain the difference alone. The time includes the shell, which
+  starts a program for every prompt.
+- **Memory:** two windows had 11 MiB more in the last quarter than in the first. To see whether something is lost, 40 of the 42 things
+  were repeated 8 times in a full tab, as [before](#hours-of-work-in-several-tabs). 37 of them left at most 0.02 MiB in the last four
+  repetitions, and the others fill caches with a limit: random bytes, many characters, colors. Then the same seed ran for 10 and for 48
+  minutes, and the allocator was asked after every tab had been cleared:
+
+  | In use after clearing | work | servers | archive |
+  |---|--:|--:|--:|
+  | 176 things in 10 minutes | 4.2 MiB | 6.3 MiB | 10.5 MiB |
+  | 808 things in 48 minutes | 7.6 MiB | 7.2 MiB | 12.8 MiB |
+
+  Growth at that rate would have left more than the 19 MiB of `work` after four hours, and those still contain free memory, which is only
+  returned from 16 MiB on. The scripts for this are not in the repository.
+- The seeds differ, and with them the output, so the CPU times cannot be compared directly.
 
 ## Drawing
 
