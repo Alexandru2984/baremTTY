@@ -6,7 +6,7 @@
  `process` for the end of the child.
 *>
 module bt::pty;
-import std::core::log, std::math, std::os::env, std::os::posix, libc;
+import std::core::log, std::math, std::os::env, std::os::posix, std::thread, libc;
 
 excuse SPAWN_FAILED;
 
@@ -25,6 +25,8 @@ const CInt F_SETFL @private = 4;
 const CInt FD_CLOEXEC @private = 1;
 const CULong TIOCSWINSZ @private = 0x5414;
 const CULong TCGETS @private = 0x5401;
+<* The kernel edits the line, and hands it over when it is complete. *>
+const uint ICANON @private = 2;
 const CULong TCSETS @private = 0x5402;
 const uint IUTF8 @private = 0x4000;
 const CInt SIGHUP @private = 1;
@@ -315,6 +317,23 @@ fn void Pty.flush(&self)
 
 <* Whether the program started first, usually the shell, is the one that receives input. *>
 fn bool Pty.in_foreground(&self) => tcgetpgrp(self.master) == self.pid;
+
+<*
+ Whether something else would end together with the shell. Between two commands of a loop the shell has the terminal
+ itself, as if it waited for a command. But then bash, zsh and fish read single keys, and the kernel edits no lines.
+ Where it does, a loop shows itself within a few milliseconds.
+*>
+fn bool Pty.runs_something(&self)
+{
+	for (int i = 0; i < 6; i++)
+	{
+		if (!self.in_foreground()) return true;
+		LineSettings settings;
+		if (ioctl_settings(self.master, TCGETS, &settings) || !(settings.local & ICANON)) return false;
+		thread::sleep_ms(1);
+	}
+	return false;
+}
 
 <* The name of the program that receives input, at most 15 bytes of anything. Empty if it cannot be found out. *>
 fn String Pty.program(&self, Allocator allocator) => @pool()

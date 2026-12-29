@@ -134,7 +134,7 @@ The mark at the end of a hidden tab tells what has happened there since it was l
 A tab has the title that its program has set. Without one it shows the program and its directory, or the directory alone if
 the shell waits for a command.
 
-If something other than the shell runs in a tab, closing it takes a second time; the first one says what runs. The same is
+If something other than the shell runs in a tab, or a loop of the shell, closing it takes a second time; the first one says what runs. The same is
 true for a window with several tabs. The programs then receive SIGHUP. The window also closes when the program in the
 last tab ends. With `-e COMMAND` the command runs in the first tab, the others have the shell, and the exit status is that of
 the command if it has ended.

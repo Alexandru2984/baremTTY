@@ -23,7 +23,7 @@ fn void read_until(Pty* pty, DString* out, String expected)
 }
 
 module bt::tests::pty @test;
-import std::core::test, std::net::os, std::time, libc;
+import std::core::test, std::net::os, std::thread, std::time, libc;
 import bt::pty @public;
 
 fn void a_program_runs_in_a_terminal_of_the_right_size()
@@ -195,6 +195,34 @@ fn void the_program_has_a_name()
 	String name;
 	while (name != "sleep" && (long)start.to_now() < 2_000_000_000) name = pty.program(tmem);
 	test::eq(name, "sleep");
+}
+
+<* A loop has the terminal itself between two commands, which must not look like a shell that waits. *>
+fn void a_loop_of_the_shell_is_noticed()
+{
+	String[][*] shells = { { "sh", "-i" }, { "bash", "--norc", "--noprofile", "-i" } };
+	foreach (shell : shells)
+	{
+		Pty pty = pty::spawn(shell, 80, 24, "xterm-256color", "1")!!;
+		defer pty.close();
+		DString out;
+		out.init(mem);
+		defer out.free();
+		read_until(&pty, &out, "$ ");
+		Clock start = clock::now();
+		while (pty.runs_something() && (long)start.to_now() < 2_000_000_000) thread::sleep_ms(1);
+		test::eq(pty.runs_something(), false);
+		pty.write("echo g''o; while :; do sleep 0.001; done\n");
+		read_until(&pty, &out, "go\r\n");
+		int missed;
+		for (int i = 0; i < 500; i++)
+		{
+			if (!pty.runs_something()) missed++;
+			thread::sleep_ms(1);
+		}
+		test::eq(missed, 0);
+		pty.hang_up();
+	}
 }
 
 fn void the_status_is_collected_after_hanging_up()

@@ -56,7 +56,7 @@ fn void Pane.free(&self)
 }
 
 <* Whether something would be lost with the pane. A shell that waits for a command is not worth a question. *>
-fn bool Pane.busy(&self) => self.command || !self.pty.in_foreground();
+fn bool Pane.busy(&self) => self.command || self.pty.runs_something();
 
 <* Finds out what runs where. Returns whether that is something new. *>
 fn bool Pane.find_label(&self) => @pool()
@@ -75,7 +75,7 @@ fn bool Pane.find_label(&self) => @pool()
 		}
 	}
 	String label = directory;
-	if (self.busy()) label = string::tformat(directory.len ? "%s · %s" : "%s", self.pty.program(tmem), directory);
+	if (self.command || !self.pty.in_foreground()) label = string::tformat(directory.len ? "%s · %s" : "%s", self.pty.program(tmem), directory);
 	int length = (int)math::min(label.len, (sz)self.label.len);
 	while (length < label.len && length > 0 && label[length] & 0xC0 == 0x80) length--;
 	label = label[:length];
