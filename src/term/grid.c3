@@ -294,7 +294,7 @@ fn void Reflow.add(&self, Cell cell)
 
 <*
  Changes the size of the screen. Wrapped lines are joined and wrapped again at the new width,
- and `cursor` moves with the character it is on. So do the marks, which keep their distance to the end of the
+ and `cursor` moves with the character it is on. Its column is `columns` behind the last one of a full row. So do the marks, which keep their distance to the end of the
  text if they are behind it.
  @param marks : "In the order of the text"
  @require columns > 0 && rows > 0
@@ -376,7 +376,7 @@ fn void Grid.resize(&self, int columns, int rows, Position* cursor, Mark[] marks
 		if (has_cursor && cursor.x >= length)
 		{
 			cursor_row = flow.written;
-			cursor_x = math::min(flow.line.used, columns - 1);
+			cursor_x = flow.line.used;
 			flow.stop = cursor_row + rows;
 		}
 		continued = line.wrapped && y < last;

@@ -267,6 +267,44 @@ fn void resizing_wraps_lines_again()
 	screen::expect(&t, "ab世界cd");
 }
 
+<* The next character goes behind the text, also if this has just as many characters as a row. *>
+fn void resizing_keeps_the_end_of_a_full_row()
+{
+	int[2][*] sizes = { { 5, 4 }, { 5, 2 }, { 10, 4 }, { 9, 4 }, { 1, 1 }, { 1, 30 }, { 10, 3 }, { 20, 4 } };
+	foreach (first : sizes)
+	{
+		foreach (second : sizes)
+		{
+			Terminal t;
+			t.init(10, 4, 100);
+			defer t.free();
+			t.feed("abcdefghij");
+			t.resize(first[0], first[1]);
+			screen::check_invariants(&t);
+			t.resize(second[0], second[1]);
+			screen::check_invariants(&t);
+			t.feed("k");
+			t.resize(20, 4);
+			screen::check_invariants(&t);
+			screen::expect(&t, "abcdefghijk", -t.grid.history);
+			test::eq(t.cursor.x, 11);
+		}
+	}
+	// In the other screen, where nothing is wrapped again.
+	Terminal t;
+	t.init(4, 3, 100);
+	defer t.free();
+	t.feed("\e[?1049h\e[Habcd");
+	t.resize(4, 2);
+	t.feed("e");
+	screen::expect(&t, "abcd|e");
+	// Without automatic wrapping the last cell is written again and again.
+	t.feed("\e[?1049l\e[2J\e[H\e[?7labc");
+	t.resize(3, 2);
+	t.feed("d");
+	screen::expect(&t, "abd");
+}
+
 fn void resizing_keeps_a_cleared_screen_at_the_top()
 {
 	Terminal t;

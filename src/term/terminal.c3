@@ -215,12 +215,12 @@ fn void Terminal.resize(&self, int columns, int rows) => @pool()
 	bool alternate = self.in_alternate();
 	Cursor* primary_cursor = alternate ? &self.saved[0] : &self.cursor;
 	Position position = { math::min(primary_cursor.x, self.columns - 1), math::min(primary_cursor.y, self.rows - 1) };
+	// The place behind a full row, which is the first one of the next row as soon as something is written there.
+	if (primary_cursor.wrap_pending) position.x = self.columns;
 	Mark[] marks = self.image_marks();
 	self.primary.resize(columns, rows, &position, marks);
 	self.alternate.crop(columns, rows);
-	primary_cursor.x = position.x;
-	primary_cursor.y = position.y;
-
+	bool same_width = columns == self.columns;
 	self.columns = columns;
 	self.rows = rows;
 	self.top = 0;
@@ -236,8 +236,11 @@ fn void Terminal.resize(&self, int columns, int rows) => @pool()
 	{
 		cursor.x = math::min(cursor.x, columns - 1);
 		cursor.y = math::min(cursor.y, rows - 1);
-		cursor.wrap_pending = false;
+		if (!same_width) cursor.wrap_pending = false;
 	}
+	primary_cursor.x = math::min(position.x, columns - 1);
+	primary_cursor.y = position.y;
+	primary_cursor.wrap_pending = position.x == columns && !self.modes.no_autowrap;
 	self.view = 0;
 	self.selection = {};
 	self.last = {};
