@@ -394,8 +394,11 @@ def splitting(d):
         other_pane()
         d.press(*keys, "w")
         if not quiet:
-            time.sleep(0.1)
-            d.press(*keys, "w")  # yes, although something runs
+            time.sleep(0.4)
+            # Also between two commands of a loop, when the shell has the terminal itself.
+            if len(d.owner.shells()) != before + left + 1:
+                raise Failure("a pane was closed without a question")
+            d.press(*keys, "w")
         d.wait(lambda: len(d.owner.shells()) == before + left, "the end of a pane")
         time.sleep(0.1)
 
