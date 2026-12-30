@@ -563,6 +563,41 @@ closed again.
   A separate script filled the history with 20 000 of those lines, 20 times, and changed the size of the window, the font, the scale and the panes: all
   200 pictures of the first and the last lines were the same afterwards. It is not in the repository.
 
+### Twenty-four hours of harder work
+
+`make workday MINUTES=1440 HARD=1` with 0.6.0 as of `e745a3d`, from 2026-12-29 to 2026-12-30: 29 tabs in five windows, up to twelve jobs at once,
+Git and file managers, up to twelve more tabs for a moment, and one window in which twelve panes show agents, logs, builds and `htop`
+all the time. After every 20 rounds nobody touches anything for ten minutes. **It ended with 17 failures of 20 952 things.** One mistake of the terminal
+caused 13 of them, and one is not explained.
+
+| | work | servers | archive | projects | standing |
+|---|--:|--:|--:|--:|--:|
+| Tabs, lines of history for each | 8, 30 000 | 6, 10 000 | 5, 100 000 | 6, 10 000 | 4 with 4 panes, 20 000 |
+| Memory without the frames, median of the first and the last 4 h | 75, 117 MiB | 39, 50 MiB | 139, 171 MiB | 34, 45 MiB | 115, 134 MiB |
+| The most after a round, and at any time with the frames | 188, 273 MiB | 68, 114 MiB | 431, 477 MiB | 65, 117 MiB | 156, 173 MiB |
+| After clearing every tab: this run | 24 MiB | 25 MiB | 27 MiB | 26 MiB | 6 MiB |
+| … a run of 11 h, and one of 4 h | 34, 15 MiB | 13, 18 MiB | 26, 20 MiB | 27, 24 MiB | 14, 16 MiB |
+| Open files, threads, in every round | 21, 1 | 17, 1 | 15, 1 | 17, 1 | 37, 1 |
+| From Enter to the next prompt, first and last 4 h | 2.2, 1.2 ms | 2.2, 1.2 ms | 2.1, 1.1 ms | 2.2, 1.2 ms | |
+| Output that was read | 92 GiB | 64 GiB | 63 GiB | 72 GiB | 25 GiB |
+| CPU time of the terminal in 24 h 4 min | 1566 s | 1072 s | 1031 s | 1140 s | 1776 s |
+
+- **Done:** 218 rounds, 3407 jobs, 14 787 changes of the tab, of which 3033 could be compared to the pixel. No terminal ended or wrote a message.
+- **A mistake of the terminal, after 20 hours:** of quick steps with Alt+Shift and an arrow key only those counted that a frame had been drawn for. The test
+  moves the lines between panes and takes every step back, so they wandered, until a pane was too narrow to be divided. That is corrected
+  in `98584fc`. After 300 such visits the panes had 58 and 92 instead of 68 columns before, and exactly 68 now.
+- **One key is not explained.** After 12.6 hours a `q` did not end `top`, which went on in the right tab. It did not happen again in 20 424 keys that were
+  typed right after a change of the tab, nor with about 3800 more `top`. A graphics card of the machine had failed an hour before, and the kernel logged
+  an error about it every five seconds, once within half a second of that key. Neither the terminal nor the test uses that card, so this may mean
+  nothing. Since then the test keeps what `top` reads, and a second case would show whether the key arrived.
+- **Three mistakes of the test**, corrected in `d6fb1ed` and `7396370`: twice it did not notice a new tab because another one ended at the same moment, and
+  once it did not wait until one of three imitated agents had rested.
+- **Two more runs had no failures:** 11 hours with the same program (9729 things), and 4 hours with the corrected one (3702 things).
+- **Memory** grows with the text in the histories, and most of it is free again after clearing. All windows together kept 94 MiB after 4 hours, 114 after
+  11, and 108 after 24, with up to 13 MiB more in swap. Most of that should be free memory that the allocator keeps: in a separate
+  measurement with the corrected program, in which it was asked, 1.7 to 2.9 MiB of a window were in use after clearing. After eight rounds of opening panes, working next to them and closing them, or of
+  many short tabs, that was at most 0.02 MiB more than after the first one. The script for it is not in the repository.
+
 ## Drawing
 
 `make bench-render` draws whole screens into memory, without a compositor. Median in milliseconds per frame,

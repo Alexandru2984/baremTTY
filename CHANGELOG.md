@@ -7,7 +7,7 @@
 - **Panes:** Ctrl+Shift+O and Ctrl+Shift+E divide a tab, so that several programs are visible at once. The lines between them can be
   dragged, and one pane can be shown alone. What is dropped into the window goes to the pane below the pointer.
   [Details](docs/terminal.md#panes)
-- **Tests:** panes, also in hours of work ([Details](docs/benchmarks.md#four-hours-with-panes)).
+- **Tests:** panes, also in [24 hours of work](docs/benchmarks.md#twenty-four-hours-of-harder-work).
 
 ### Fixed
 
