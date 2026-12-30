@@ -292,6 +292,10 @@ class Job:
         d.job = None
 
 
+# What a program reads from the terminal, to know after a failure whether a key has reached it. Into a pipe strace writes every line at once.
+TRACED = "strace -tt -o '|cat >keys.strace' -P $(tty) -e trace=read,ioctl,pselect6 " if shutil.which("strace") else ""
+
+
 def interrupt(d):
     d.press("leftctrl", "c")
 
@@ -318,7 +322,7 @@ def start_job(d):
         ("a loop", f"for i in {{1..{d.rng.randrange(100, 900)}}}; do date; sleep 0.1; done", None),
         ("a flood", f"timeout {d.rng.randrange(3, 15)} yes 'warning: the same line again and again'; true", None),
         ("a log", "(while sleep 0.05; do echo \"$(date) GET /index.html 200\"; done) >server.log & sleep 0.5; python3 -I follow.py server.log", lambda d: (interrupt(d), time.sleep(0.3), d.returned("the log", None), d.type("kill %1; wait\n"))),
-        ("top", "top -d 0.5", quit_program),
+        ("top", TRACED + "top -d 0.5", quit_program),
         ("watch", "watch -n 0.5 'date; ps aux | tail -20'", interrupt),
         ("less", "less /etc/services", quit_program),
         ("tmux", "tmux -L work -f /dev/null new-session 'while sleep 0.05; do date; done' ';' split-window -h 'top -d 0.5' ';' split-window 'bash --norc --noprofile'", quit_tmux),
@@ -627,6 +631,7 @@ class Day:
         self.failures, self.rows, self.done = [], [], {}
         self.same, self.top, self.notes = None, None, []
         self.returns = self.jobs = self.switches = 0
+        self.way = "at first"
         self.rounds = 0
         self.renew_pointer()
         self.owners = []
@@ -688,6 +693,7 @@ class Day:
             return
         self.leave()
         self.switches += 1
+        self.way = f"from {self.owner.name}/{self.shown().name}"
         owner = tab.owner
         if owner is not self.owner:
             self.session.message(f"workspace {owner.workspace}")
@@ -696,6 +702,7 @@ class Day:
         if tab is not owner.shown:
             steps, count = tab.position - owner.shown.position, len(owner.tabs)
             way = self.rng.randrange(4)
+            self.way += ", " + ("Ctrl+Tab", "Ctrl+PageUp", "a click", "Alt and its number")[way]
             if way == 0:
                 for _ in range(steps % count):
                     self.keyboard_keys("leftctrl", "tab")
@@ -755,6 +762,9 @@ class Day:
     def failed(self, name, tab, problem):
         self.failures.append({"round": self.rounds + 1, "activity": name, "tab": f"{tab.owner.name}/{tab.name}", "after": round(time.monotonic() - self.begin), "problem": str(problem)})
         self.say(f"FAIL {name} in {tab.owner.name}/{tab.name}, round {self.rounds + 1}, after {time.monotonic() - self.begin:.0f} s: {problem}")
+        print(f"     the last change of the tab: {self.way}", file=self.log)
+        if (trace := tab.home / "keys.strace").exists():
+            shutil.copy(trace, self.keep / f"failure-{len(self.failures)}.strace")
         try:
             subprocess.run(["grim", str(self.keep / f"failure-{len(self.failures)}.png")], env=self.session.environment, timeout=20, check=False)
         except subprocess.TimeoutExpired:
