@@ -406,9 +406,9 @@ def standing(d):
         action()
         d.to_shell()
         d.pause()
-    # Something moves all the time.
+    # Something moves, at the latest when the agents have rested, who may do so at the same time.
     picture = d.look()
-    d.wait(lambda: d.look() != picture, "something that moves")
+    d.wait(lambda: d.look() != picture, "something that moves", 90)
     if ended := set(d.owner.standing.values()) - set(d.owner.shells()):
         raise Failure(f"{len(ended)} panes have ended by themselves")
 
