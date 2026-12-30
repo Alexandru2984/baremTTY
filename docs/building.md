@@ -79,7 +79,7 @@ adds the optional [terminfo entry](terminal.md#terminfo).
 | `make test-resources` | memory, files, threads and wake-ups under load | as `test-wayland` |
 | `make soak MINUTES=60` | the same, repeated for a given time | as `test-wayland` |
 | `make everyday MINUTES=60` | one window in constant use: commands, editors, tmux, SSH, floods, copying, dragging, other screens; every result is checked. `--history=keep` for the script never clears the history | as `test-wayland`; what is not installed is left out |
-| `make workday MINUTES=60` | three windows with eleven tabs that are never closed or cleared, jobs that go on in hidden tabs, and the same things as above in any of them, also next to other panes. A tab has to look the same when one comes back. With `HARD=1` 29 tabs in five windows, more jobs, and twelve panes in which something runs all the time | as `everyday`; pictures also need kitten |
+| `make workday MINUTES=60` | three windows with eleven tabs that are never closed or cleared, jobs that go on in hidden tabs, and the same things as above in any of them, also next to other panes and on servers whose connection breaks. A tab has to look the same when one comes back. With `HARD=1` 29 tabs in five windows, more jobs, and twelve panes in which something runs all the time | as `everyday`; pictures also need kitten |
 | `make fuzz FUZZ_SECONDS=60` | twelve targets with AddressSanitizer, see [Security](security.md#testing) | GCC with libasan, python3 |
 
 Tests whose tools are missing say so and do not pass silently. The units need no display.

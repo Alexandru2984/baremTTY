@@ -16,6 +16,9 @@ What is checked, besides the results of every command:
 - in every round each window shows the same picture, and nothing happens in any of them while nobody does anything;
 - in the end everything is cleared for the first time. The memory that is still in use then would be lost.
 
+Servers are reached from the list of the terminal. Each connection has an sshd and keys of its own; it breaks now and then, and has to come back in
+the same place. Nothing of the user's configuration of ssh is read.
+
 With --hard=1 it is the day of somebody who does more at once: four windows with 25 tabs and up to twelve jobs, bursts of tabs that are opened,
 looked at and closed, programs such as lazygit and fzf, and a break of ten minutes now and then. A fifth window has four tabs of four panes each. In
 three of these something runs from morning to evening, and nothing may end them. The fourth has a shell that is used next to them.
@@ -570,6 +573,124 @@ def splitting(d):
         time.sleep(0.1)
 
 
+def reach_servers(home):
+    """Makes a configuration of ssh in which every server is an sshd for one connection, and a list with two more."""
+    (home / ".ssh").mkdir(mode=0o700)
+    (home / "bin").mkdir()
+    (home / "far").mkdir()
+    (home / "far" / "logins").touch()
+    for name in ("host", "key"):
+        subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", str(home / ".ssh" / name)], check=True, timeout=20)
+    (home / ".ssh" / "known").write_text("server " + (home / ".ssh" / "host.pub").read_text())
+    (home / ".ssh" / "sshd_config").write_text(f"HostKey {home}/.ssh/host\nAuthorizedKeysFile {home}/.ssh/key.pub\nSetEnv HOME={home}/far\nStrictModes no\nUsePAM no\n"
+                                               "PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitUserRC no\nPidFile none\n"
+                                               f"ForceCommand cd {home}/far; echo $PPID >>logins; exec bash --norc --noprofile\n")
+    user = subprocess.run(["id", "-un"], capture_output=True, text=True, check=True).stdout.strip()
+    (home / ".ssh" / "config").write_text(f"Host web\n  HostName 203.0.113.7\nHost db backup\n  Port 2222\nHost *\n  User {user}\n  HostKeyAlias server\n  IdentityFile {home}/.ssh/key\n  IdentityAgent none\n"
+                                          f"  IdentitiesOnly yes\n  UserKnownHostsFile {home}/.ssh/known\n  GlobalKnownHostsFile /dev/null\n  StrictHostKeyChecking yes\n"
+                                          f"  ProxyCommand /usr/sbin/sshd -i -f {home}/.ssh/sshd_config -E {home}/.ssh/sshd.log\n")
+    # The home directory of ssh is that of the account, whatever the variable says.
+    (home / "bin" / "ssh").write_text(f'#!/bin/sh\nexec {shutil.which("ssh")} -F {home}/.ssh/config "$@"\n')
+    (home / "bin" / "ssh").chmod(0o755)
+
+
+SERVERS = """# Servers of the day
+[production]
+address = "198.51.100.4"
+color = "#c94f4f"
+
+[staging]
+address = "198.51.100.5"
+port = 2200
+color = "#5fb36b"
+
+[web]
+color = "#4fa3e0"
+"""
+
+
+def connecting(d):
+    """A server from the list. Its connection breaks and comes back, and somebody needs it twice."""
+    home, keys = d.day.home, ("leftctrl", "leftshift")
+    far, file = home / "far", Path(d.session.environment["XDG_CONFIG_HOME"]) / "baremtty" / "servers.toml"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(SERVERS)
+    others = set(d.owner.shells())
+    before = len(others)
+
+    def logins():
+        return (far / "logins").read_text().split()
+
+    def connected(action, programs):
+        count = len(logins())
+        action()
+        d.wait(lambda: len(logins()) == count + 1 and len(d.owner.shells()) == before + programs, "a login")
+        time.sleep(0.5)
+        work()
+
+    def work():
+        """What is typed arrives on the other side, whatever was printed before."""
+        number = d.rng.randrange(10**6)
+        d.type(d.rng.choice(("seq 3000", "ls -la --color=always /etc", "cat /etc/services", "true")) + "\n")
+        d.type(f"echo {number} >here.txt\n")
+        d.wait(lambda: (far / "here.txt").exists() and (far / "here.txt").read_text() == f"{number}\n", "the other side")
+        d.pause()
+
+    def adding():
+        """One more in the list, which is removed again."""
+        name = f"new {d.rng.randrange(1000)}"
+        d.press(*keys, "s")
+        d.type(f"someone@192.0.2.{d.rng.randrange(255)}")
+        d.press("leftctrl", "n")
+        d.type(name + "\n")
+        d.wait(lambda: f'["{name}"]' in file.read_text(), "the new server in the file")
+        d.pause()
+        d.press("delete")
+        d.press("delete")
+        d.wait(lambda: file.read_text().strip() == SERVERS.strip(), "the file as it was")
+        d.press("esc")
+
+    way = d.rng.choice((("enter",), (*keys, "o"), (*keys, "e")))
+
+    def choose():
+        d.press(*keys, "s")
+        d.type(d.rng.choice(("web", "db", "backup", "prod", "198 5", "203.0")))
+        d.pause(0.05, 0.3)
+        d.press(*way)
+
+    try:
+        if d.rng.random() < 0.4:
+            adding()
+        connected(choose, 1)
+        for _ in range(d.rng.randrange(3)):
+            os.kill(int(logins()[-1]), signal.SIGKILL)
+            d.wait(lambda: len(d.owner.shells()) == before, "the end of the connection")
+            time.sleep(0.3)
+            d.type("nobody reads this")
+            connected(lambda: d.press("enter"), 1)
+        if d.rng.random() < 0.5:
+            connected(lambda: d.press(*keys, "d"), 2)
+            d.type("exit\n")
+            d.wait(lambda: len(d.owner.shells()) == before + 1, "the end of the second connection")
+            time.sleep(0.3)
+            if way != ("enter",):
+                # Now the last tab is shown, and not the one with the pane.
+                d.press("leftalt", str(d.position))
+                time.sleep(0.2)
+            work()
+        if d.rng.random() < 0.3:
+            os.kill((set(d.owner.shells()) - others).pop(), signal.SIGKILL)
+            d.wait(lambda: len(d.owner.shells()) == before, "the end of ssh")
+            time.sleep(0.3)
+            d.press("leftctrl", "d")
+        else:
+            d.type("exit\n")
+        d.back(before)
+    except Failure as problem:
+        # A pane without a program stays, and nobody knows which one receives input.
+        raise Lost(str(problem)) from problem
+
+
 def building(d):
     """A small program in C, first with a mistake."""
     d.run("mkdir -p program")
@@ -609,11 +730,11 @@ def thinking(d):
 
 
 INSTEAD = {everyday.garbage: wreck, everyday.idling: thinking}
-ACTIVITIES = [INSTEAD.get(activity, activity) for activity in everyday.ACTIVITIES] + [arranging, beside, splitting, building, viewing, oldest]
-HARD_ACTIVITIES = [juggling, tools] + [standing] * 5
-NEEDS = everyday.NEEDS | {building: ["make", "gcc"], viewing: ["kitten"], tools: ["git"]}
+ACTIVITIES = [INSTEAD.get(activity, activity) for activity in everyday.ACTIVITIES] + [arranging, beside, splitting, connecting, building, viewing, oldest]
+HARD_ACTIVITIES = [juggling, tools, connecting, connecting] + [standing] * 5
+NEEDS = everyday.NEEDS | {connecting: ["/usr/sbin/sshd", "ssh", "ssh-keygen"], building: ["make", "gcc"], viewing: ["kitten"], tools: ["git"]}
 # After these the lines may be broken elsewhere: in this window, or in all of them.
-CHANGE_WINDOW = [everyday.agent, everyday.multiplexer, everyday.ssh, everyday.resizing, everyday.zooming, everyday.fullscreen, everyday.dropping, everyday.windows, everyday.screens, beside]
+CHANGE_WINDOW = [everyday.agent, everyday.multiplexer, everyday.ssh, everyday.resizing, everyday.zooming, everyday.fullscreen, everyday.dropping, everyday.windows, everyday.screens, beside, connecting]
 CHANGE_ALL = [everyday.scales]
 
 
@@ -626,6 +747,9 @@ class Day:
         (self.home / "tabs").mkdir(parents=True)
         (self.home / ".bashrc").write_text(BASHRC)
         session.environment |= {"HOME": str(self.home), "SHELL": "/bin/bash", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8"}
+        if all(shutil.which(program) for program in NEEDS[connecting]):
+            reach_servers(self.home)
+            session.environment["PATH"] = f"{self.home}/bin:{session.environment.get('PATH') or os.environ['PATH']}"
         self.keyboard, self.pointer = VirtualKeyboard("us", session.environment), None
         self.messages = open(keep / "terminal.log", "w")
         self.failures, self.rows, self.done = [], [], {}

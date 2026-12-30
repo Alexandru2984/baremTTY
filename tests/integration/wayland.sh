@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text takes_drops opens_windows opens_tabs clicks_tabs marks_tabs sizes_hidden_tabs asks_before_closing keeps_no_zombies opens_panes sizes_panes clicks_panes marks_panes points_at_panes draws_panes resizes_panes asks_before_closing_panes leaks_no_panes connects_to_servers adds_servers adds_the_first_server connects_again keeps_lost_connections connects_a_second_time colors_servers points_at_servers draws_the_list works_with_servers leaks_no_servers scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle shows_images images_as_text reads_image_files leaks_nothing leaks_no_tabs leaks_no_images draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes reports_crashes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text takes_drops opens_windows opens_tabs clicks_tabs marks_tabs sizes_hidden_tabs asks_before_closing keeps_no_zombies opens_panes sizes_panes clicks_panes marks_panes points_at_panes draws_panes resizes_panes asks_before_closing_panes leaks_no_panes connects_to_servers adds_servers adds_the_first_server connects_again keeps_lost_connections connects_a_second_time colors_servers points_at_servers draws_the_list fits_the_list works_with_servers leaks_no_servers scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle shows_images images_as_text reads_image_files leaks_nothing leaks_no_tabs leaks_no_images draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes reports_crashes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -1658,6 +1658,38 @@ draws_the_list() {
     sleep 0.3
     grim -t ppm -g '100,80 924x540' - | tail -c +16 | od -An -v -tx1 -w3 | sort | uniq -c | sort -rn >colors
     [ "$(wc -l <colors)" -lt 6 ] || fail "something is left of the list: $(cat colors)"
+    window kill
+    window kill
+    finish
+}
+
+# In a window without room for it, the list cannot be seen, but nothing fails.
+fits_the_list() {
+    servers
+    start_app -e sh -c 'cat >shell.typed'
+    attach_pointer
+    window 'resize set 60 40'
+    sleep 0.2
+    pane s
+    type_keys -k Down -k Down -k End -k Page_Up x -k BackSpace
+    cursor 462 278 # the middle stays where it was
+    click
+    type_keys -k Escape
+    pane s
+    type_keys -M ctrl n -m ctrl
+    type_keys -k Tab a -k Tab b -k Tab -k Tab -k Right -k Tab -k Right
+    swaymsg -q 'output * scale 2'
+    sleep 0.3
+    window 'resize set 300 150'
+    sleep 0.2
+    type_keys -k Escape
+    swaymsg -q 'output * scale 1'
+    window 'resize set 924 556'
+    sleep 0.3
+    expect_pixel 700 245 1a2029
+    type_keys -k Escape
+    sleep 0.2
+    expect_pixel 700 245 10141a
     window kill
     window kill
     finish
