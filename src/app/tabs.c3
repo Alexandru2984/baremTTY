@@ -61,18 +61,30 @@ fn Tab*? TerminalApp.add_tab(&self, String[] command, String directory, int colu
 	return tab;
 }
 
-<* A shell in the directory of the program that receives input. *>
-fn void TerminalApp.open_tab(&self) => @pool()
+<*
+ A shell in the directory of the program that receives input, or a connection to a server.
+ @param connection : "Belongs to the new pane or is freed. Null for a shell"
+*>
+fn void TerminalApp.open_tab(&self, Connection* connection = null) => @pool()
 {
-	if (!self.has_room()) return;
+	if (!self.has_room())
+	{
+		free_connection(connection);
+		return;
+	}
 	self.view.show_tabs(self.tab_count + 1);
-	Tab*? tab = self.add_tab(shell_command(self.config), self.tab.pane.pty.directory(tmem), self.view.whole.columns, self.view.whole.rows);
+	String[] command = connection ? connection.command : shell_command(self.config);
+	String directory = connection ? connection.directory : self.tab.pane.directory(tmem);
+	Place place = self.view.place_below(self.view.whole.area, self.view.server_line(connection));
+	Tab*? tab = self.add_tab(command, directory, place.columns, place.rows);
 	if (catch tab)
 	{
 		self.view.show_tabs(self.tab_count);
-		self.show_notice("The shell cannot be started.");
+		self.show_notice(connection ? "ssh cannot be started." : "The shell cannot be started.");
+		free_connection(connection);
 		return;
 	}
+	tab.pane.connection = connection;
 	self.watch(tab.pane);
 	foreach (pane : self.panes[:self.pane_count]) pane.find_label();
 	self.show_tab(tab);
@@ -204,6 +216,7 @@ fn String TerminalApp.title_of(&self, Tab* tab)
 {
 	Pane* pane = tab.pane;
 	String title = self.pane_count > 1 && pane.label_length ? (String)pane.label[:pane.label_length] : "baremTTY";
+	if (pane.connection) title = pane.connection.name;
 	if (pane.terminal.title_length) title = pane.terminal.title();
 	if (!tab.zoomed) return title;
 	int hidden = -1;

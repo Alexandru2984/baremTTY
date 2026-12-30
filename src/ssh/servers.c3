@@ -206,6 +206,40 @@ fn bool parse_destination(String text, Server* server)
 	return true;
 }
 
+extern fn CInt access(ZString path, CInt mode) @private;
+
+<* The paths of private keys next to which a public one lies. None of them is opened. *>
+fn String[] find_keys()
+{
+	const String PUBLIC = ".pub";
+	String home = home_directory();
+	List{String} keys;
+	keys.tinit();
+	Glob found;
+	if (home.len && !glob(string::tformat("%s/.ssh/*%s", home, PUBLIC).zstr_tcopy(), 0, null, &found))
+	{
+		foreach (path : found.paths[:found.count])
+		{
+			String key = path.str_view();
+			key = key[:key.len - PUBLIC.len];
+			if (access(key.zstr_tcopy(), 0)) continue;
+			key = string::tformat("~%s", key[home.len..]);
+			if (valid_key(key)) keys.push(key);
+		}
+	}
+	if (home.len) globfree(&found);
+	return keys.array_view();
+}
+
+<* Why this cannot be the path of a private key, or nothing. *>
+fn String key_problem(String key)
+{
+	if (!valid_key(key)) return "The key is given by its path, like ~/.ssh/id_ed25519.";
+	if (key.ends_with(".pub")) return "This is the public key. ssh needs the one without .pub.";
+	if (access(expand_home(key).zstr_tcopy(), 0)) return "There is no such file.";
+	return "";
+}
+
 // ---- The file of the terminal ----
 
 fn String own_file()

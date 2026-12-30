@@ -60,6 +60,9 @@ struct TabLook
 	String title;
 	TabMark mark;
 	bool shown;
+	<* Of the server to which it is connected. *>
+	uint color;
+	bool colored;
 }
 
 fn bool contains(Rect rect, double x, double y) @private
@@ -154,6 +157,8 @@ fn void TitleBar.draw_tab(&self, View* view, Canvas* canvas, int index, TabLook*
 	uint background = tab.shown ? terminal_background : hovered ? TITLE_HOVER : TITLE_BACKGROUND;
 	canvas.fill_rect({ area.x, 0, area.width, tab.shown ? area.height : area.height - line }, background);
 	if (tab.shown && self.focused) canvas.fill_rect({ area.x, 0, area.width, 2 * line }, TAB_ACCENT);
+	int stripe = view.scale.pixels(SERVER_LINE);
+	if (tab.colored) canvas.fill_rect({ area.x, tab.shown ? area.height - stripe : area.height - line - stripe, area.width, stripe }, tab.color);
 	canvas.vertical_line(area.x + area.width - line, 0, area.height, TITLE_HOVER, line);
 
 	// Light text would vanish on the background of a light terminal.
@@ -214,8 +219,12 @@ fn void draw_dot(Canvas* canvas, Rect area, int size, uint color) @private
 <* Text in a number of cells. An ellipsis shows that there is no room for the rest. *>
 fn void draw_title(View* view, Canvas* canvas, String title, int x, int available, FontStyle style, uint color) @private
 {
+	draw_label(view, canvas, title, x, (view.title_height - view.font.line_height) / 2, available, style, color);
+}
+
+fn void draw_label(View* view, Canvas* canvas, String title, int x, int y, int available, FontStyle style, uint color) @private
+{
 	Font* font = &view.font;
-	int y = (view.title_height - font.line_height) / 2;
 	bool cut = title_cells(title) > available;
 	while (title.len && available > 0)
 	{

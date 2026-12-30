@@ -104,6 +104,8 @@ struct Pty
 	bool hung_up;
 	<* Of the child, as a shell would report it. Valid once ended() returns true. *>
 	int exit_status;
+	<* That has ended the child, 0 if it has ended by itself. *>
+	int ending_signal;
 }
 
 <* The shell of the user: $SHELL, the one in the user database, or /bin/sh. *>
@@ -253,6 +255,7 @@ fn WindowSize window_size(int columns, int rows, int width = 0, int height = 0) 
 <* Tells the program about a new size in cells and in pixels. It receives SIGWINCH. *>
 fn void Pty.resize(&self, int columns, int rows, int width = 0, int height = 0)
 {
+	if (!self.open()) return;
 	WindowSize size = window_size(columns, rows, width, height);
 	ioctl_size(self.master, TIOCSWINSZ, &size);
 }
@@ -287,7 +290,7 @@ fn char[] Pty.read(&self, char[] buffer)
 *>
 fn bool Pty.write(&self, String data, sz limit = MAX_QUEUE)
 {
-	if (!data.len) return true;
+	if (!data.len || !self.open()) return true;
 	if (self.queue.len() - self.queue_start + data.len > limit) return false;
 	self.queue.append_string(data);
 	self.flush();
@@ -315,8 +318,14 @@ fn void Pty.flush(&self)
 	self.queue_start = 0;
 }
 
+<* There is no program after close(). The number 0 would be the standard input then. *>
+fn bool Pty.open(&self) => self.master > 0;
+
+<* The group of processes that receives input, or -1. *>
+fn CInt Pty.foreground(&self) => self.open() ? tcgetpgrp(self.master) : -1;
+
 <* Whether the program started first, usually the shell, is the one that receives input. *>
-fn bool Pty.in_foreground(&self) => tcgetpgrp(self.master) == self.pid;
+fn bool Pty.in_foreground(&self) => self.open() && self.foreground() == self.pid;
 
 <*
  Whether something else would end together with the shell. Between two commands of a loop the shell has the terminal
@@ -325,7 +334,7 @@ fn bool Pty.in_foreground(&self) => tcgetpgrp(self.master) == self.pid;
 *>
 fn bool Pty.runs_something(&self)
 {
-	for (int i = 0; i < 6; i++)
+	for (int i = 0; self.open() && i < 6; i++)
 	{
 		if (!self.in_foreground()) return true;
 		LineSettings settings;
@@ -339,11 +348,33 @@ fn bool Pty.runs_something(&self)
 fn String Pty.program(&self, Allocator allocator) => @pool()
 {
 	char[16] name;
-	CInt descriptor = open_file(string::tformat("/proc/%d/comm", tcgetpgrp(self.master)).zstr_tcopy(), O_CLOEXEC);
+	CInt descriptor = open_file(string::tformat("/proc/%d/comm", self.foreground()).zstr_tcopy(), O_CLOEXEC);
 	if (descriptor < 0) return "";
 	defer libc::close(descriptor);
 	sz length = libc::read((Fd)descriptor, &name, name.len);
 	return length > 1 ? ((String)name[:length - 1]).copy(allocator) : "";
+}
+
+<* How the program that receives input was called. Empty if that cannot be found out, or if it is more than 64 KiB. *>
+fn String[] Pty.arguments(&self, Allocator allocator)
+{
+	char[65536] text @noinit;
+	sz length;
+	@pool()
+	{
+		CInt descriptor = open_file(string::tformat("/proc/%d/cmdline", self.foreground()).zstr_tcopy(), O_CLOEXEC);
+		if (descriptor < 0) return {};
+		defer libc::close(descriptor);
+		while (length < text.len)
+		{
+			sz count = libc::read((Fd)descriptor, &text[length], (usz)(text.len - length));
+			if (count <= 0) break;
+			length += count;
+		}
+	};
+	// Every one ends with a zero.
+	if (!length || length == text.len || text[length - 1]) return {};
+	return ((String)text[:length - 1]).copy(allocator).split(allocator, "\0");
 }
 
 <*
@@ -352,7 +383,7 @@ fn String Pty.program(&self, Allocator allocator) => @pool()
 *>
 fn String Pty.directory(&self, Allocator allocator)
 {
-	foreach (process : (CInt[2]) { tcgetpgrp(self.master), self.pid })
+	foreach (process : (CInt[2]) { self.foreground(), self.pid })
 	{
 		if (process <= 0) continue;
 		String path = link_target(allocator, string::tformat("/proc/%d/cwd", process));
@@ -376,8 +407,8 @@ fn bool Pty.ended(&self)
 	CInt status;
 	if (waitpid(self.pid, &status, WNOHANG) != self.pid) return false;
 	self.pid = 0;
-	int ending_signal = status & 0x7F;
-	self.exit_status = ending_signal ? 128 + ending_signal : status >> 8 & 0xFF;
+	self.ending_signal = status & 0x7F;
+	self.exit_status = self.ending_signal ? 128 + self.ending_signal : status >> 8 & 0xFF;
 	return true;
 }
 

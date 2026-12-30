@@ -117,7 +117,8 @@ fn void SshConfig.add(&self, Block* block)
 
 fn void SshConfig.add_name(&self, String name)
 {
-	if (!valid_alias(name) || self.names.len() >= MAX_SERVERS) return;
+	// systemd has names like machine/.host for what runs on this computer.
+	if (!valid_alias(name) || name[0] == '.' || name.contains_char('/') || self.names.len() >= MAX_SERVERS) return;
 	foreach (known : self.names) if (known == name) return;
 	self.names.push(name);
 }

@@ -26,6 +26,8 @@ struct Pane
 	SearchBar search;
 	<* Runs the command of the command line, whose exit status is passed on, and not a shell. *>
 	bool command;
+	<* To the server on which the shell runs. Null if it runs here. *>
+	Connection* connection;
 	<* What runs where. For programs that give themselves no title, and only up to date if there are several panes. *>
 	char[128] label;
 	int label_length;
@@ -50,17 +52,20 @@ struct Pane
 fn void Pane.free(&self)
 {
 	self.search.free();
+	free_connection(self.connection);
 	self.pty.close();
 	self.terminal.free();
 	mem::free(self);
 }
 
-<* Whether something would be lost with the pane. A shell that waits for a command is not worth a question. *>
-fn bool Pane.busy(&self) => self.command || self.pty.runs_something();
+<* Whether something would be lost with the pane. A shell that waits for a command is not worth a question, unless it runs elsewhere. *>
+fn bool Pane.busy(&self) => self.command || (self.connection && !self.connection.lost) || self.pty.runs_something();
 
 <* Finds out what runs where. Returns whether that is something new. *>
 fn bool Pane.find_label(&self) => @pool()
 {
+	// Its name was chosen by the user.
+	if (self.connection) return false;
 	String directory = self.pty.directory(tmem);
 	String home = env::tget_var("HOME") ?? "";
 	if (directory.len > 1)
@@ -112,15 +117,36 @@ fn Pane*[] TerminalApp.shown_panes(&self, Pane*[MAX_PANES]* buffer)
 	return (*buffer)[:count];
 }
 
+fn bool Pane.colored(&self) => self.connection && self.connection.colored;
+
+<* The height of the line in the color of the server. There may be none. *>
+fn int View.server_line(&self, Connection* connection) => connection && connection.colored ? self.scale.pixels(SERVER_LINE) : 0;
+
+<* With the mark at the upper edge. *>
+fn Rect TerminalApp.area_of(&self, Pane* pane)
+{
+	bool alone = pane.tab.root.pane || pane.tab.zoomed;
+	return alone ? self.view.whole.area : pane.part.area;
+}
+
+<* The height of what is above the text. A pane alone in its tab needs no mark, unless its server has a color. *>
+fn int TerminalApp.mark_of(&self, Pane* pane)
+{
+	int mark = pane.tab.root.pane ? 0 : self.view.mark_height();
+	return mark + self.view.server_line(pane.connection);
+}
+
 fn Place TerminalApp.place_of(&self, Pane* pane)
 {
-	View* view = &self.view;
-	if (pane.tab.root.pane) return view.whole;
-	Rect area = pane.tab.zoomed ? view.whole.area : pane.part.area;
-	int mark = math::min(view.mark_height(), area.height);
+	return self.view.place_below(self.area_of(pane), self.mark_of(pane));
+}
+
+fn Place View.place_below(&self, Rect area, int mark)
+{
+	mark = math::min(mark, area.height);
 	area.y += mark;
 	area.height -= mark;
-	return view.place_in(area);
+	return self.place_in(area);
 }
 
 <* Finds the places of all panes that are shown. *>
@@ -142,22 +168,23 @@ fn void TerminalApp.arrange_panes(&self)
 fn void TerminalApp.draw_lines(&self, Canvas* canvas)
 {
 	Tab* tab = self.tab;
-	if (tab.root.pane) return;
-	int height = self.view.mark_height();
-	uint accent = self.focused ? TAB_ACCENT : LINE_COLOR;
-	if (tab.zoomed)
-	{
-		Rect area = self.view.whole.area;
-		canvas.fill_rect({ area.x, area.y, area.width, height }, accent);
-		return;
-	}
-	draw_dividers(tab.root, canvas);
-	foreach (pane : self.panes[:self.pane_count])
-	{
-		if (pane.tab != tab) continue;
-		Rect area = pane.part.area;
-		canvas.fill_rect({ area.x, area.y, area.width, math::min(height, area.height) }, pane == tab.pane ? accent : LINE_COLOR);
-	}
+	if (!tab.zoomed) draw_dividers(tab.root, canvas);
+	Pane*[MAX_PANES] buffer;
+	foreach (pane : self.shown_panes(&buffer)) self.draw_mark(canvas, pane);
+}
+
+<* Which pane receives input, and the color of the server it is connected to. *>
+fn void TerminalApp.draw_mark(&self, Canvas* canvas, Pane* pane)
+{
+	Rect area = self.area_of(pane);
+	int height = math::min(self.mark_of(pane), area.height);
+	bool shares = !pane.tab.root.pane;
+	int thin = shares ? math::min(self.view.mark_height(), height) : 0;
+	bool active = pane == self.tab.pane && self.focused;
+	if (pane.colored()) canvas.fill_rect({ area.x, area.y, area.width, height }, pane.connection.color);
+	// A server may have any color, so the mark of the pane goes along the line and does not replace it.
+	uint color = active ? TAB_ACCENT : LINE_COLOR;
+	if (shares && (active || !pane.colored())) canvas.fill_rect({ area.x, area.y, area.width, thin }, color);
 }
 
 fn void draw_dividers(Part* part, Canvas* canvas) @private
@@ -191,10 +218,17 @@ fn bool TerminalApp.has_room(&self) => @pool()
 	return false;
 }
 
-<* Divides the pane that receives input, with a shell in its directory below it or at its right side. *>
-fn void TerminalApp.open_pane(&self, bool below) => @pool()
+<*
+ Divides the pane that receives input. The new one is below it or at its right side.
+ @param connection : "As for open_tab()"
+*>
+fn void TerminalApp.open_pane(&self, bool below, Connection* connection = null) => @pool()
 {
-	if (!self.has_room()) return;
+	if (!self.has_room())
+	{
+		free_connection(connection);
+		return;
+	}
 	self.zoom(false);
 	Tab* tab = self.tab;
 	Pane* last = tab.pane;
@@ -203,18 +237,21 @@ fn void TerminalApp.open_pane(&self, bool below) => @pool()
 	if (below ? area.height < 2 * rules.height + rules.line : area.width < 2 * rules.width + rules.line)
 	{
 		self.show_notice("There is no room for another pane.");
+		free_connection(connection);
 		return;
 	}
 	ulong frame = self.frame();
-	Pane* pane = mem::new(Pane, { .tab = tab });
+	Pane* pane = mem::new(Pane, { .tab = tab, .connection = connection });
 	last.part.divide(pane, below);
 	tab.root.arrange(self.view.whole.area, &rules);
 	Place place = self.place_of(pane);
-	if (catch self.start_pane(pane, shell_command(self.config), last.pty.directory(tmem), place.columns, place.rows))
+	String[] command = connection ? connection.command : shell_command(self.config);
+	String directory = connection ? connection.directory : last.directory(tmem);
+	if (catch self.start_pane(pane, command, directory, place.columns, place.rows))
 	{
+		self.show_notice(connection ? "ssh cannot be started." : "The shell cannot be started.");
 		pane.part.remove();
 		pane.free();
-		self.show_notice("The shell cannot be started.");
 		return;
 	}
 	self.watch(pane);
@@ -306,15 +343,21 @@ fn void TerminalApp.ask_to_close_pane(&self, Pane* pane) => @pool()
 
 // ---- Which one receives input ----
 
-<* Nothing that was begun in one pane goes on in another. *>
-fn void TerminalApp.leave_pane(&self)
+<* As if the button of the mouse was released, but without the effect of a click. *>
+fn void TerminalApp.end_drag(&self)
 {
 	if (self.drag == REPORTED && self.pointed) self.report_mouse(self.pointed, RELEASE, mouse_button(self.drag_button), self.reported);
-	if (self.focused && self.tab.pane.terminal.modes.focus_events) self.send("\e[O");
 	self.show_link(0);
 	self.drag = NOTHING;
 	self.autoscroll = (Clock)0;
 	self.pressed_link = 0;
+}
+
+<* Nothing that was begun in one pane goes on in another. *>
+fn void TerminalApp.leave_pane(&self)
+{
+	self.end_drag();
+	if (self.focused && self.tab.pane.terminal.modes.focus_events) self.send("\e[O");
 	self.preedit = {};
 	self.input = {};
 	self.answered_input = {};

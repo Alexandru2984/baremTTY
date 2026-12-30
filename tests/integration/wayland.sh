@@ -15,7 +15,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 app=$(realpath "${1:?usage: wayland.sh <baremtty binary> [scenario...]}")
 shift
 scenarios=("$@")
-[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text takes_drops opens_windows opens_tabs clicks_tabs marks_tabs sizes_hidden_tabs asks_before_closing keeps_no_zombies opens_panes sizes_panes clicks_panes marks_panes points_at_panes draws_panes resizes_panes asks_before_closing_panes leaks_no_panes scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle shows_images images_as_text reads_image_files leaks_nothing leaks_no_tabs leaks_no_images draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes reports_crashes compositor_dies idles paces no_display bad_font without_avx2 leaks)
+[ ${#scenarios[@]} -gt 0 ] || scenarios=(runs_shell runs_programs sets_size draws_cells sends_keys sends_modern_keys composes searches opens_links guards_clipboard reads_settings selects_primary edits_in_vim edits_in_nvim uses_zsh uses_fish works_over_ssh scales_fractionally fills_screen blinks limits_frames logs_frames copies pastes_text takes_drops opens_windows opens_tabs clicks_tabs marks_tabs sizes_hidden_tabs asks_before_closing keeps_no_zombies opens_panes sizes_panes clicks_panes marks_panes points_at_panes draws_panes resizes_panes asks_before_closing_panes leaks_no_panes connects_to_servers adds_servers adds_the_first_server connects_again keeps_lost_connections connects_a_second_time colors_servers points_at_servers draws_the_list works_with_servers leaks_no_servers scrolls_back keeps_bar_at_edge moves_cursor hangs_up title_bar reports_mouse floods zooms stays_idle shows_images images_as_text reads_image_files leaks_nothing leaks_no_tabs leaks_no_images draws resizes keyboard repeats pastes pastes_a_lot pastes_nothing edits scrolls pointer drags scales closes reports_crashes compositor_dies idles paces no_display bad_font without_avx2 leaks)
 
 for tool in sway swaymsg grim wtype wl-copy python3; do
     command -v "$tool" >/dev/null || { echo "SKIPPED: $tool is not installed"; exit 77; }
@@ -1353,6 +1353,413 @@ leaks_no_panes() {
     expect tabs 2
     expect panes 4
 }
+
+# ---- Scenarios: servers ----
+
+# Makes a home directory with servers, and an `ssh` that connects to nothing. It leaves its arguments in the files call.0, call.1 ...
+servers() {
+    export HOME=$PWD PATH=$PWD/bin:$PATH
+    mkdir -p .ssh bin "$XDG_CONFIG_HOME/baremtty"
+    printf '%s\n' 'Host web' '  HostName 203.0.113.7' '  Port 2222' 'Host db web' '  User deploy' 'Host *' '  ServerAliveInterval 30' >.ssh/config
+    printf '%s\n' '# mine' '[prod]' 'address = "198.51.100.4"' 'user = "root"' 'color = "#ff0000"' '' '[staging]' 'address = "198.51.100.5"' >"$XDG_CONFIG_HOME/baremtty/servers.toml"
+    cat >bin/ssh <<'EOF'
+#!/bin/sh
+cd "$HOME" || exit
+n=$(ls | grep -c ^call)
+stty size >"size.$n"
+printf '%s\n' "$*" >"call.$n"
+printf '\033[4%dm%s\033[m\r\n' $((n + 1)) "$n"
+while read -r line; do
+    case $line in
+        end*) exit "${line#end }" ;;
+        kill*) kill "-${line#kill }" $$ ;;
+        full) printf '\033[?1049h\033[?1003;1006h\033[45m\033[2Jfull' ;;
+        *) echo "$line" >>"typed.$n" ;;
+    esac
+done
+EOF
+    chmod +x bin/ssh
+}
+servers_file() { cat "$XDG_CONFIG_HOME/baremtty/servers.toml"; }
+calls() { find . -maxdepth 1 -name 'call.*' | wc -l; }
+
+connects_to_servers() {
+    servers
+    start_app -e sh -c 'cat >shell.typed'
+    pane s
+    # Nothing of this is for the shell.
+    type_keys 'nothing like this' -k Return
+    [ "$(calls)" = 0 ] || fail 'there is no such server'
+    type_keys -k Escape
+    pane s
+    type_keys -k Return
+    expect_file call.0 '-l root -- 198.51.100.4'
+    expect_file size.0 '27 100'
+    pane s # with the server of this tab
+    type_keys -k Down -k Down -k Return
+    expect_file call.1 '-- web'
+    pane s
+    type_keys 'STAG'
+    pane o
+    expect_file call.2 '-- 198.51.100.5'
+    pane s
+    type_keys 'me@192.0.2.1:22' -k BackSpace -k BackSpace -k BackSpace
+    pane e
+    expect_file call.3 '-l me -- 192.0.2.1'
+    type_keys 'to the last' -k Return
+    expect_file typed.3 'to the last'
+    [ ! -s shell.typed ] || fail "the shell got '$(cat shell.typed)'"
+    [ ! -e typed.0 ] && [ ! -e typed.1 ] && [ ! -e typed.2 ] || fail 'a hidden server has received something'
+    type_keys 'end 0' -k Return # a login that ends as it should leaves nothing behind
+    type_keys 'to web' -k Return
+    expect_file typed.2 'to web'
+    window kill
+    grep -q 'app_id": "baremtty"' <(swaymsg -t get_tree) || fail 'the window was closed without a question'
+    window kill
+    finish
+    expect panes 4
+}
+
+adds_servers() {
+    servers
+    touch .ssh/work .ssh/work.pub .ssh/lonely.pub
+    sha256sum .ssh/config >config.sum
+    # A symbolic link into a repository of configuration files stays one.
+    mv "$XDG_CONFIG_HOME/baremtty/servers.toml" real.toml
+    ln -s "$PWD/real.toml" "$XDG_CONFIG_HOME/baremtty/servers.toml"
+    start_app -e sh -c 'cat >shell.typed'
+    pane s
+    type_keys 'me@192.0.2.9:2200'
+    type_keys -M ctrl n -m ctrl
+    type_keys 'prod' -k Return # taken
+    sleep 0.2
+    grep -q 192.0.2.9 real.toml && fail 'two servers have the same name'
+    type_keys ' two' -k Tab -k Tab -k Tab -k Tab -k Right -k Tab -k Right -k Right -k Return
+    wait_for grep -q 192.0.2.9 real.toml
+    expect_file real.toml '# mine
+[prod]
+address = "198.51.100.4"
+user = "root"
+color = "#ff0000"
+
+[staging]
+address = "198.51.100.5"
+
+["prod two"]
+address = "192.0.2.9"
+user = "me"
+port = 2200
+key = "~/.ssh/work"
+color = "#e08a3c"'
+    [ -L "$XDG_CONFIG_HOME/baremtty/servers.toml" ] || fail 'the symbolic link was replaced'
+    # The new one is selected.
+    type_keys -k Return
+    expect_file call.0 "-p 2200 -l me -i $PWD/.ssh/work -o IdentitiesOnly=yes -- 192.0.2.9"
+    # Another name, and no key any more.
+    pane s
+    type_keys -M ctrl e -m ctrl
+    type_keys -k BackSpace -k BackSpace -k BackSpace -k BackSpace 2 -k Tab -k Tab -k Tab -k Tab -k Right -k Return
+    wait_for grep -q '^\[prod2\]$' real.toml
+    grep -q 'prod two\|^key' real.toml && fail "it was not changed: $(cat real.toml)"
+    # The first one is removed, but only if this is asked for twice.
+    type_keys -k Home -k Delete -k Down -k Up -k Delete
+    sleep 0.2
+    grep -q '^\[prod\]$' real.toml || fail 'it was removed without a question'
+    type_keys -k Delete
+    sleep 0.2
+    grep -q '^\[prod\]$' real.toml && fail 'it was not removed'
+    # Of what ssh knows, only the color is kept here.
+    type_keys web -k Delete -k Delete
+    type_keys -M ctrl e -m ctrl
+    type_keys -k Right -k Return
+    wait_for grep -q '^\[web\]$' real.toml
+    expect_file real.toml '# mine
+[staging]
+address = "198.51.100.5"
+
+[prod2]
+address = "192.0.2.9"
+user = "me"
+port = 2200
+color = "#e08a3c"
+
+[web]
+color = "#c94f4f"'
+    type_keys -k Escape
+    sha256sum --quiet -c config.sum || fail 'the configuration of ssh was changed'
+    [ ! -s shell.typed ] || fail "the shell got '$(cat shell.typed)'"
+    window kill
+    window kill
+    finish
+}
+
+# Without a file there is one after the first server was added, which only the user can read.
+adds_the_first_server() {
+    servers
+    rm -r .ssh "${XDG_CONFIG_HOME:?}/baremtty"
+    start_app -e sh -c 'cat >shell.typed'
+    pane s
+    type_keys -M ctrl n -m ctrl
+    type_keys -k Return # the address is missing
+    type_keys 'root@example.org' -k Return
+    wait_for test -s "$XDG_CONFIG_HOME/baremtty/servers.toml"
+    [ "$(servers_file)" = "$(printf '# Servers for the list of baremTTY (Ctrl+Shift+S).\n\n["example.org"]\naddress = "example.org"\nuser = "root"')" ] || fail "the file has $(servers_file)"
+    [ "$(stat -c %a "$XDG_CONFIG_HOME/baremtty/servers.toml")" = 600 ] || fail 'others can read the file'
+    [ "$(find "$XDG_CONFIG_HOME/baremtty" -type f | wc -l)" = 1 ] || fail 'another file was left'
+    type_keys -k Return
+    expect_file call.0 '-o ServerAliveInterval=15 -l root -- example.org'
+    window kill
+    window kill
+    finish
+}
+
+connects_again() {
+    servers
+    start_app -e sh -c 'cat >shell.typed'
+    pane s
+    type_keys -k Return
+    expect_file call.0 '-l root -- 198.51.100.4'
+    type_keys 'full' -k Return 'end 255' -k Return
+    sleep 0.2
+    # What was there before is still there, and nothing but Enter starts it again.
+    expect_pixel 9 47 e5626b
+    type_keys 'lost' -k space -k Up -k Escape
+    [ "$(calls)" = 1 ] || fail 'it was connected again without being asked for'
+    type_keys -k Return
+    expect_file call.1 '-l root -- 198.51.100.4'
+    expect_file size.1 '27 100'
+    type_keys 'back' -k Return
+    expect_file typed.1 'back'
+    expect_pixel 9 47 e5626b
+    # A program on the other side has ended with some other status: this is no accident.
+    type_keys 'kill KILL' -k Return
+    sleep 0.2
+    type_keys -k Return
+    wait_for test -s call.2
+    type_keys 'end 255' -k Return
+    sleep 0.2
+    type_keys -M ctrl d -m ctrl
+    sleep 0.2
+    type_keys 'for the shell' -k Return
+    window kill
+    window kill
+    finish
+    expect_file shell.typed 'for the shell'
+    expect tabs 1
+}
+
+# The last pane stays as well, and the window can be resized meanwhile.
+keeps_lost_connections() {
+    servers
+    start_app -e sh -c 'read _'
+    pane s
+    type_keys -k Return
+    wait_for test -s call.0
+    pane o
+    type_keys -M alt -k 1 -m alt
+    type_keys -k Return # ends the shell of the first tab
+    sleep 0.2
+    type_keys -M ctrl -M shift -k Left -m shift -m ctrl
+    type_keys 'end 255' -k Return
+    sleep 0.2
+    window 'resize set 700 400'
+    sleep 0.3
+    type_keys -k Return
+    wait_for test -s size.1
+    [ "$(cat size.1)" != "$(cat size.0)" ] || fail 'the server does not know the new size'
+    type_keys 'end 255' -k Return
+    sleep 0.2
+    # Nothing is lost with it.
+    pane w
+    window kill
+    window kill
+    finish
+    expect panes 1
+}
+
+connects_a_second_time() {
+    servers
+    start_app -e sh -c 'cat >shell.typed'
+    pane d # there is no connection
+    [ "$(calls)" = 0 ] || fail 'the shell is no connection'
+    pane s
+    type_keys -k Return
+    wait_for test -s call.0
+    pane d
+    expect_file call.1 '-l root -- 198.51.100.4'
+    type_keys 'second' -k Return
+    expect_file typed.1 second
+    window kill
+    window kill
+    finish
+    expect tabs 3
+}
+
+# The line above the text and the stripe of the tab have the color of the server.
+colors_servers() {
+    servers
+    start_app -e sh -c 'cat >shell.typed'
+    pane s
+    expect_pixel 121 170 ff0000 # in the list
+    type_keys -k Return
+    wait_for test -s call.0
+    sleep 0.2
+    expect_pixel 300 31 ff0000
+    expect_pixel 700 35 ff0000
+    expect_pixel 700 39 10141a
+    pane s
+    type_keys staging
+    pane o
+    wait_for test -s call.1
+    sleep 0.2
+    expect_pixel 100 37 ff0000
+    [ "$(cat size.1)" = '28 48' ] || fail "the pane without a color has $(cat size.1)"
+    type_keys -M alt -k 1 -m alt
+    sleep 0.2
+    expect_pixel 700 39 10141a
+    window kill
+    window kill
+    finish
+}
+
+points_at_servers() {
+    servers
+    start_app -e sh -c 'cat >shell.typed'
+    attach_pointer
+    pane s
+    cursor 300 190 # the second row
+    expect_pixel 600 186 2f4c6e
+    click
+    expect_file call.0 '-- 198.51.100.5'
+    pane s
+    cursor 20 500 # next to the list
+    click
+    type_keys 'after' -k Return
+    expect_file typed.0 after
+    [ "$(calls)" = 1 ] || fail 'a click outside has connected'
+    window kill
+    window kill
+    finish
+}
+
+# The window as a whole is drawn anew when the list closes, and output below the list does not cover it.
+draws_the_list() {
+    servers
+    printf '#!/bin/sh\nstty -echo; i=0; while [ ! -e stop ]; do i=$((i + 1)); printf "\\033[H\\033[4%%dm%%4000s" $((i %% 7 + 1)) ""; sleep 0.01; done; printf "\\033[m\\033[2J\\033[H"; : >stopped; read -r _\n' >paint
+    chmod +x paint
+    start_app -e ./paint
+    pane s
+    for _ in 1 2 3 4 5; do expect_pixel 700 245 1a2029; done
+    type_keys sta
+    for _ in 1 2 3 4 5; do expect_pixel 700 245 1a2029; done
+    : >stop
+    wait_for test -e stopped
+    type_keys -k Escape
+    sleep 0.3
+    grim -t ppm -g '100,80 924x540' - | tail -c +16 | od -An -v -tx1 -w3 | sort | uniq -c | sort -rn >colors
+    [ "$(wc -l <colors)" -lt 6 ] || fail "something is left of the list: $(cat colors)"
+    window kill
+    window kill
+    finish
+}
+
+leaks_no_servers() {
+    command -v valgrind >/dev/null || { echo '  valgrind is not installed' >&2; exit 77; }
+    servers
+    touch .ssh/work .ssh/work.pub
+    wrapper='valgrind --quiet --error-exitcode=99 --leak-check=full --errors-for-leak-kinds=definite'
+    start_app -e sh -c 'cat >shell.typed'
+    pane s
+    sleep 0.5
+    type_keys x -k BackSpace -k Down
+    type_keys -M ctrl e -m ctrl
+    type_keys -k Tab -k BackSpace 7 -k Up -k Return
+    sleep 0.3
+    type_keys -k Escape
+    pane s
+    type_keys -M ctrl n -m ctrl
+    pane s # closes the form as well
+    pane s
+    type_keys -k Return
+    wait_for test -s call.0
+    type_keys 'end 255' -k Return
+    sleep 0.3
+    type_keys -k Return
+    wait_for test -s call.1
+    pane d
+    wait_for test -s call.2
+    pane s
+    type_keys staging
+    pane o
+    wait_for test -s call.3
+    type_keys 'end 0' -k Return
+    sleep 0.3
+    pane s
+    window kill
+    window kill
+    finish
+}
+
+# A real connection breaks and comes back.
+works_with_servers() {
+    local server=/usr/sbin/sshd
+    [ -x "$server" ] || { echo '  sshd is not installed' >&2; exit 77; }
+    servers
+    ssh-keygen -q -t ed25519 -N '' -f host || fail 'cannot make a key'
+    ssh-keygen -q -t ed25519 -N '' -f .ssh/key || fail 'cannot make a key'
+    echo "server $(cat host.pub)" >known
+    printf '%s\n' "HostKey $PWD/host" "AuthorizedKeysFile $PWD/.ssh/key.pub" "SetEnv HOME=$PWD" 'StrictModes no' 'UsePAM no' 'PasswordAuthentication no' \
+        'KbdInteractiveAuthentication no' 'PermitUserRC no' 'PidFile none' "ForceCommand cd '$PWD' && exec bash --norc remote.sh" >sshd_config
+    printf '%s\n' 'Host server' "User $(id -un)" 'IdentityFile ~/.ssh/key' 'IdentityAgent none' 'IdentitiesOnly yes' "UserKnownHostsFile $PWD/known" \
+        'GlobalKnownHostsFile /dev/null' 'StrictHostKeyChecking yes' "ProxyCommand $server -i -f $PWD/sshd_config -E $PWD/sshd.log" >.ssh/config
+    cat >remote.sh <<'EOF'
+n=$(ls | grep -c ^login)
+echo $PPID >"login.$n"
+printf '\033[41mremote\033[m\r\n'
+while read -r line; do [ "$line" = exit ] && exit 3; echo "$line" >"remote.$n"; done
+EOF
+    # The home directory of ssh is not the variable but that of the account.
+    printf '#!/bin/sh\nexec /usr/bin/ssh -F "%s/.ssh/config" "$@"\n' "$PWD" >bin/ssh
+    sed -i "s|~/|$PWD/|" .ssh/config
+    printf '[server]\ncolor = "#00ff00"\n' >"$XDG_CONFIG_HOME/baremtty/servers.toml"
+    start_app -e bash --norc --noprofile
+    pane s
+    type_keys -k Return
+    wait_for test -s login.0
+    kill "$(cat login.0)"
+    sleep 0.4
+    type_keys -k Return
+    wait_for test -s login.1
+    type_keys 'again' -k Return
+    expect_file remote.1 again
+    expect_pixel 700 35 00ff00
+    type_keys exit -k Return
+    sleep 0.4
+    # The same for one that was typed in a shell.
+    type_keys 'ssh server' -k Return
+    wait_for test -s login.2
+    pane d
+    wait_for test -s login.3
+    sleep 0.2
+    expect_pixel 700 35 00ff00
+    type_keys 'both' -k Return
+    expect_file remote.3 both
+    type_keys exit -k Return
+    sleep 0.4
+    type_keys exit -k Return
+    # A command on the other side is not started a second time.
+    type_keys 'ssh server sleep 1000' -k Return
+    wait_for test -s login.4
+    pane d
+    sleep 0.3
+    [ ! -e login.5 ] || fail 'a command was started again'
+    window kill
+    window kill
+    finish
+    expect tabs 1
+}
+
+# ---- Scenarios: images ----
 
 # Single pixels, enlarged to whole cells: red, green and blue are /wAA, AP8A and AAD/ in base64.
 image() { printf '\033_G%s,q=2;%s\033\134' "f=24,s=1,v=1,$1" "$2"; }

@@ -67,6 +67,7 @@ struct TerminalApp (WindowHandler)
 	<* Of the command from the command line. *>
 	int exit_status;
 	TitleBar title_bar;
+	ServerPanel servers;
 
 	char[128] notice;
 	int notice_length;
@@ -221,6 +222,7 @@ fn void TerminalApp.free(&self)
 		mem::free(tab);
 	}
 	foreach (&pty : self.leaving[:self.leaving_count]) pty.close();
+	self.servers.free();
 	self.view.free();
 }
 
@@ -236,7 +238,7 @@ fn void TerminalApp.preferred_size(&self, Scale scale, bool decorated, int* widt
 {
 	// Several panes share the cells of the window.
 	Place* whole = &self.view.whole;
-	bool single = self.tab.root.pane != null;
+	bool single = self.tab.root.pane && !self.tab.pane.colored();
 	int columns = single ? self.tab.pane.terminal.columns : whole.columns;
 	int rows = single ? self.tab.pane.terminal.rows : whole.rows;
 	if (catch err = self.view.size_for(scale, decorated, columns, rows, width, height))
@@ -290,9 +292,13 @@ fn void TerminalApp.draw(&self, Framebuffer* target, FrameInfo* info) @dynamic
 	if (everything || self.marks_changed > base) self.draw_lines(&canvas);
 	if (self.marks_changed > self.shown && !self.tab.root.pane)
 	{
-		int height = view.mark_height();
-		foreach (pane : panes) damage.add({ pane.place.area.x, pane.place.area.y - height, pane.place.area.width, height });
+		foreach (pane : panes)
+		{
+			int height = self.mark_of(pane);
+			damage.add({ pane.place.area.x, pane.place.area.y - height, pane.place.area.width, height });
+		}
 	}
+	if (self.servers.active()) self.draw_panel(target);
 	if (self.notice_length) view.draw_status(target, &view.whole, (String)self.notice[:self.notice_length]);
 
 	if (self.layout_changed > self.shown)
@@ -312,7 +318,13 @@ fn void TerminalApp.draw(&self, Framebuffer* target, FrameInfo* info) @dynamic
 fn void TerminalApp.draw_title_bar(&self, Framebuffer* target) => @pool()
 {
 	TabLook[MAX_TABS] looks;
-	foreach (i, tab : self.tabs[:self.tab_count]) looks[i] = { .title = self.title_of(tab), .mark = tab.mark, .shown = tab == self.tab };
+	foreach (i, tab : self.tabs[:self.tab_count])
+	{
+		looks[i] = { .title = self.title_of(tab), .mark = tab.mark, .shown = tab == self.tab };
+		if (!tab.pane.colored()) continue;
+		looks[i].color = tab.pane.connection.color;
+		looks[i].colored = true;
+	}
 	self.title_bar.draw(&self.view, target, looks[:self.tab_count], self.tab.pane.background);
 }
 
@@ -380,10 +392,12 @@ fn void TerminalApp.tell_cursor(&self)
 	if (self.preedit.active()) column = self.preedit.place(cursor.x, pane.place.columns).caret;
 	if (pane.search.active) column = pane.search_caret();
 	Rect row = view.row_area(&pane.place, pane.search.active ? pane.search_row() : cursor.y);
+	Rect place = { row.x + column * view.cell_width, row.y, view.cell_width, view.cell_height };
+	if (self.servers.active()) place = self.panel_caret();
 	double factor = view.scale.factor();
 	self.window.set_text_cursor({
-		(int)((double)(row.x + column * view.cell_width) / factor),
-		(int)((double)row.y / factor),
+		(int)((double)place.x / factor),
+		(int)((double)place.y / factor),
 		math::max((int)((double)view.cell_width / factor), 1),
 		math::max((int)((double)view.cell_height / factor), 1),
 	});
@@ -493,7 +507,14 @@ fn void TerminalApp.descriptor_ready(&self, CInt descriptor) @dynamic
 		// Everything the program has written before its end was read above.
 		if (descriptor != pane.pty.process || !pane.pty.ended()) return;
 		if (pane.command) self.exit_status = pane.pty.exit_status;
-		self.close_pane(pane);
+		if (pane.is_lost())
+		{
+			self.lose_connection(pane);
+		}
+		else
+		{
+			self.close_pane(pane);
+		}
 		return;
 	}
 	self.forget_program(descriptor);
@@ -613,6 +634,7 @@ fn void TerminalApp.send(&self, String data) => self.send_to(self.tab.pane, data
 
 fn void TerminalApp.send_to(&self, Pane* pane, String data)
 {
+	if (!pane.pty.open()) return;
 	if (!pane.pty.write(data)) log::warn("the program does not read its input, %d bytes were dropped", data.len);
 	if (!pane.pty.hung_up) self.window.watch(pane.pty.master, pane.pty.wants_to_write());
 }
@@ -686,7 +708,14 @@ fn void TerminalApp.focus_changed(&self, bool focused) @dynamic
 
 fn void TerminalApp.key_event(&self, KeyEvent* event) @dynamic
 {
-	if (event.is_modifier()) self.find_link(event.modifiers);
+	if (self.servers.active() && !event.is_modifier())
+	{
+		if (event.pressed) self.own_key = event.code;
+		if (event.pressed) self.hide_notice();
+		self.panel_key(event);
+		return;
+	}
+	if (event.is_modifier() && !self.servers.active()) self.find_link(event.modifiers);
 	if (event.pressed)
 	{
 		self.own_key = 0;
@@ -708,6 +737,11 @@ fn void TerminalApp.key_event(&self, KeyEvent* event) @dynamic
 		self.search_key(event);
 		return;
 	}
+	if (self.tab.pane.connection && self.tab.pane.connection.lost)
+	{
+		self.lost_key(event);
+		return;
+	}
 	long received = (long)clock::now();
 	DString bytes;
 	bytes.init(mem);
@@ -719,6 +753,11 @@ fn void TerminalApp.key_event(&self, KeyEvent* event) @dynamic
 <* From a dead key and a letter, or a compose sequence. *>
 fn void TerminalApp.text_entered(&self, String text) @dynamic
 {
+	if (self.servers.active())
+	{
+		self.panel_text(text);
+		return;
+	}
 	if (self.tab.pane.search.active)
 	{
 		self.enter_search_text(text);
@@ -734,6 +773,11 @@ fn void TerminalApp.text_entered(&self, String text) @dynamic
 
 fn void TerminalApp.preedit_changed(&self, String text, int begin, int end) @dynamic
 {
+	if (self.servers.active())
+	{
+		self.panel_changed(text, begin, end);
+		return;
+	}
 	if (self.tab.pane.search.active)
 	{
 		self.show_search(text, begin, end);
@@ -802,6 +846,10 @@ fn bool TerminalApp.shortcut(&self, KeyEvent* event)
 		case 'N':
 			if (!held.shift) return false;
 			self.open_window();
+		case 's':
+		case 'S':
+			if (!held.shift) return false;
+			if (!event.repeated) self.open_servers();
 		case 'v':
 		case 'V':
 			if (!held.shift) return false;
@@ -851,6 +899,10 @@ fn bool TerminalApp.tab_shortcut(&self, KeyEvent* event)
 		case 'W':
 			if (!held.shift) return false;
 			if (!event.repeated) self.ask_to_close_pane(self.tab.pane);
+		case 'd':
+		case 'D':
+			if (!held.shift) return false;
+			if (!event.repeated) self.open_same();
 		case input::KEY_TAB:
 		case input::KEY_BACK_TAB:
 			if (!several) return false;
@@ -918,6 +970,11 @@ fn void TerminalApp.uris_dropped(&self, String list) @dynamic
 
 fn void TerminalApp.text_pasted(&self, String text) @dynamic
 {
+	if (self.servers.active())
+	{
+		self.panel_text(text);
+		return;
+	}
 	if (self.tab.pane.search.active)
 	{
 		self.enter_search_text(text);
@@ -947,6 +1004,7 @@ fn void TerminalApp.pointer_event(&self, PointerEvent* event) @dynamic
 	self.pointer_x = event.x * self.view.scale.factor();
 	self.pointer_y = event.y * self.view.scale.factor();
 	if (self.drag == NOTHING) self.point_to(self.pane_at_pointer());
+	if (self.servers.active() && self.panel_pointer(event)) return;
 	switch (event.action)
 	{
 		case PRESS:
@@ -1031,7 +1089,7 @@ fn void TerminalApp.open_window(&self) => @pool()
 		}
 		command[count++] = argument;
 	}
-	String directory = self.tab.pane.pty.directory(tmem);
+	String directory = self.tab.pane.directory(tmem);
 	foreach (path : (String[2]) { program, "/proc/self/exe" })
 	{
 		command[0] = path;

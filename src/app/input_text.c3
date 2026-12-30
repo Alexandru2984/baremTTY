@@ -74,6 +74,22 @@ fn void InputText.set(&self, String text, int begin, int end, int ambiguous_widt
 	if (offset == begin) self.caret = self.part_count;
 }
 
+<*
+ Takes away the last character, with everything that belongs to it.
+ @param text : "What is shown here, and nothing else"
+ @return "Whether there was one"
+*>
+fn bool InputText.remove_last(&self, DString* text)
+{
+	if (!self.part_count) return false;
+	DString rest;
+	rest.init(mem);
+	foreach (c : self.codepoints[:self.parts[self.part_count - 1].first]) rest.append_char32((Char32)c);
+	text.free();
+	*text = rest;
+	return true;
+}
+
 <* Where the preedit goes in a row of `columns`, so that its end or the caret can be seen. *>
 struct TextPlace
 {

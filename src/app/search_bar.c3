@@ -145,15 +145,7 @@ fn void TerminalApp.search_key(&self, KeyEvent* event)
 		case input::KEY_KP_DOWN:
 			self.move_search(self.tab.pane, false);
 		case input::KEY_BACKSPACE:
-			InputText* shown = &search.shown;
-			if (!shown.part_count) return;
-			// A character with everything that belongs to it.
-			DString rest;
-			rest.init(mem);
-			foreach (c : shown.codepoints[:shown.parts[shown.part_count - 1].first]) rest.append_char32((Char32)c);
-			search.text.free();
-			search.text = rest;
-			self.search_changed();
+			if (search.shown.remove_last(&search.text)) self.search_changed();
 		default:
 			if (held.ctrl || held.alt || held.logo) return;
 			self.enter_search_text(event.text());

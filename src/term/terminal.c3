@@ -275,6 +275,19 @@ fn void Terminal.reset(&self)
 	self.expect_room();
 }
 
+<* The program has ended, and another one may follow. What it has asked for is over, but what it has printed stays. *>
+fn void Terminal.prepare_next(&self)
+{
+	// Ends a sequence that was not finished.
+	self.feed("\x18");
+	if (self.in_alternate()) self.feed("\e[?1049l");
+	self.soft_reset();
+	self.modes = {};
+	self.keys = {};
+	self.touch_all();
+	if (self.cursor.x) self.feed("\r\n");
+}
+
 // ---- Damage ----
 
 fn void Terminal.touch(&self, int row) @inline
