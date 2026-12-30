@@ -37,7 +37,7 @@ vpath %.asm asm/x86_64 asm/x86_64/framebuffer tests/native
 
 .PHONY: all dev release install uninstall install-terminfo clean \
         test test-debug test-optimized test-wayland test-tmux test-terminfo test-applications test-gnome test-fallback test-memory test-hardening test-crashes test-resources soak everyday workday fuzz \
-        bench bench-parser bench-render bench-latency bench-pacing bench-idle bench-build
+        bench bench-parser bench-render bench-latency bench-pacing bench-idle bench-build check-benchmarks
 
 all: dev
 
@@ -165,6 +165,11 @@ bench-latency bench-pacing bench-idle: bench-%: release
 bench-build: prepare
 	$(C3C) build baremtty-bench $(C3C_FLAGS)
 	$(C3C) build baremtty-bench-scalar $(C3C_FLAGS)
+
+# Nothing is measured, this only finds out whether the benchmarks still compile.
+check-benchmarks: bench-build
+	$(C3C) build baremtty-bench-parser $(C3C_FLAGS)
+	$(C3C) build baremtty-bench-render $(C3C_FLAGS)
 
 clean:
 	rm -rf $(BUILD)

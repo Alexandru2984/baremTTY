@@ -142,6 +142,7 @@
         "src/app/**",
         "src/config/**",
         "src/cpu/**",
+        "src/crash/**",
         "src/demo/**",
         "src/diagnostics/**",
         "src/image/**",

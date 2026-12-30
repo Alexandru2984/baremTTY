@@ -106,6 +106,7 @@ fn void measure(String size, KernelSet kernels) => @pool()
 	defer view.free();
 	FrameInfo info = { .width = width / scale, .height = height / scale, .scale = platform::whole_scale(scale), .decorated = true };
 	view.layout(&info)!!;
+	Place* place = &view.whole;
 
 	uint[] memory = mem::new_array(uint, (sz)width * height);
 	defer mem::free(memory);
@@ -115,15 +116,15 @@ fn void measure(String size, KernelSet kernels) => @pool()
 	foreach (&screen : SCREENS)
 	{
 		Terminal terminal;
-		terminal.init(view.columns, view.rows, 0);
+		terminal.init(place.columns, place.rows, 0);
 		defer terminal.free();
 		DString out;
 		out.init(mem);
 		defer out.free();
-		for (int row = 0; row < view.rows; row++)
+		for (int row = 0; row < place.rows; row++)
 		{
 			out.appendf("\e[%dH", row + 1);
-			screen.write(&out, row, view.columns);
+			screen.write(&out, row, place.columns);
 		}
 		terminal.feed(out.str_view());
 
@@ -131,11 +132,11 @@ fn void measure(String size, KernelSet kernels) => @pool()
 		for (int round = -WARMUP; round < ROUNDS; round++)
 		{
 			Clock start = clock::now();
-			for (int row = 0; row < view.rows; row++) view.draw_row(&target, &terminal, row, &cursor);
+			for (int row = 0; row < place.rows; row++) view.draw_row(&target, place, &terminal, row, &cursor);
 			if (round >= 0) times[round] = (long)start.to_now();
 		}
 		sort::quicksort(&times);
-		int cells = view.columns * view.rows;
+		int cells = place.columns * place.rows;
 		io::printfn("%-10s %-6s %-12s %10.3f %10.3f %10d %10.1f", screen.name, kernels.name, size, times[ROUNDS / 2] / 1e6,
 			times[ROUNDS * 95 / 100] / 1e6, cells, (double)times[ROUNDS / 2] / cells);
 	}

@@ -58,6 +58,8 @@ jobs:
         run: make test-crashes
       - name: Fuzzing, regressions first
         run: make fuzz FUZZ_SECONDS=20
+      - name: Benchmarks compile
+        run: make check-benchmarks
       - name: Unit tests under Valgrind
         run: make test-memory
       - name: Comparison with tmux and terminfo
