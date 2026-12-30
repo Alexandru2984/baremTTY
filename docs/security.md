@@ -70,7 +70,7 @@ exit status yet; the kernel does the same for the foreground group of the pseudo
 | | |
 |---|---|
 | `make test` | debug and optimized build, both with bounds checks and contracts |
-| `make fuzz` | ten targets under AddressSanitizer and LeakSanitizer, guided by coverage |
+| `make fuzz` | twelve targets under AddressSanitizer and LeakSanitizer, guided by coverage |
 | `make test-memory` | the unit tests under Valgrind |
 | `make test-hardening` | the properties of the executable listed below |
 | `make test-crashes` | that the report about a crash is written, and without text of the terminal |

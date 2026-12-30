@@ -120,67 +120,9 @@ macro void Problems.add(&self, String name, int line, String format, args...)
 *>
 fn void Config.parse(&self, String text, String name, Problems* problems)
 {
-	if (text.starts_with("\xEF\xBB\xBF")) text = text[3..];
-	for (sz i = 0; i < text.len;)
-	{
-		sz size = text.len - i;
-		if (catch conv::utf8_to_char32(&text[i], &size))
-		{
-			problems.add(name, line_of(text, i), "not valid UTF-8, the file is ignored");
-			return;
-		}
-		i += size;
-	}
-	Reader reader = { .text = text, .line = 1 };
-	String table;
-	bool known_table = true;
-	while (!reader.at_end())
-	{
-		if (reader.finish_line())
-		{
-			reader.skip_line();
-			continue;
-		}
-		int line = reader.line;
-		if (reader.peek() == '[')
-		{
-			reader.position++;
-			reader.skip_spaces();
-			table = reader.key();
-			reader.skip_spaces();
-			bool closed = reader.peek() == ']';
-			if (closed) reader.position++;
-			known_table = closed && table.len && reader.finish_line();
-			if (!known_table) problems.add(name, line, "expected a table like [font]");
-			reader.skip_line();
-			continue;
-		}
-		String key = reader.key();
-		reader.skip_spaces();
-		if (!key.len || reader.peek() != '=')
-		{
-			problems.add(name, line, "expected a setting like size = 15");
-			reader.skip_line();
-			continue;
-		}
-		reader.position++;
-		reader.skip_spaces();
-		Value? value = reader.value();
-		if (catch value)
-		{
-			problems.add(name, reader.line, "%s.%s: %s", table, key, reader.problem);
-			reader.skip_line();
-			continue;
-		}
-		if (!reader.finish_line())
-		{
-			problems.add(name, reader.line, "%s.%s: unexpected text after the value", table, key);
-			reader.skip_line();
-			continue;
-		}
-		if (known_table) self.set(string::tformat("%s.%s", table, key), &value, name, line, problems, true);
-		reader.skip_line();
-	}
+	Entries entries = { .name = name, .problems = problems };
+	if (!entries.start(text)) return;
+	while (entries.next()) self.set(string::tformat("%s.%s", entries.table, entries.key), &entries.value, name, entries.line, problems, true);
 }
 
 fn int line_of(String text, sz position) @private
@@ -372,7 +314,8 @@ fn void Setting.color(&self, uint* target)
 	*target = color;
 }
 
-fn uint? read_color(String text) @private
+<* Like "#4fc3f7". *>
+fn uint? read_color(String text)
 {
 	if (text.len != 7 || text[0] != '#') return SYNTAX_ERROR~;
 	return term::parse_color(text);
@@ -405,17 +348,9 @@ fn void Setting.palette(&self, uint[16]* target)
 <* Where the file is expected, or an empty string without a home directory. *>
 fn String default_path()
 {
-	ZString base = libc::getenv("XDG_CONFIG_HOME");
-	// As the specification demands, a relative path is ignored.
-	if (base && base.str_view().starts_with("/")) return string::tformat("%s/baremtty/config.toml", base);
-	ZString home = libc::getenv("HOME");
-	if (!home || !home.char_len()) return "";
-	return string::tformat("%s/.config/baremtty/config.toml", home);
+	String base = directory();
+	return base.len ? string::tformat("%s/config.toml", base) : "";
 }
-
-extern fn CInt open_file(ZString path, CInt flags) @cname("open") @private;
-const CInt O_CLOEXEC @private = 0x80000;
-const CInt O_NONBLOCK @private = 0x800;
 
 <*
  Reads the configuration file.
@@ -425,35 +360,13 @@ const CInt O_NONBLOCK @private = 0x800;
 fn bool Config.load(&self, String path, bool required, Problems* problems)
 {
 	if (!path.len) return false;
-	// Without waiting, in case it is a pipe.
-	CInt fd = open_file(path.zstr_tcopy(), O_CLOEXEC | O_NONBLOCK);
-	if (fd < 0)
+	String problem;
+	String? text = read_file(path, MAX_FILE, &problem);
+	if (catch err = text)
 	{
-		CInt error = libc::errno();
-		if (required || error != Errno.ENOENT) problems.add(path, 0, "%s", (ZString)libc::strerror(error));
+		if (required || err != NO_FILE) problems.add(path, 0, "%s", problem);
 		return false;
 	}
-	defer libc::close(fd);
-	char[] buffer = mem::temp_array(char, MAX_FILE + 1);
-	sz length;
-	while (length < buffer.len)
-	{
-		sz count = libc::read((Fd)fd, &buffer[length], (usz)(buffer.len - length));
-		if (count < 0)
-		{
-			CInt error = libc::errno();
-			if (error == Errno.EINTR) continue;
-			problems.add(path, 0, "%s", (ZString)libc::strerror(error));
-			return false;
-		}
-		if (!count) break;
-		length += count;
-	}
-	if (length > MAX_FILE)
-	{
-		problems.add(path, 0, "larger than %d KiB, the file is ignored", MAX_FILE / 1024);
-		return false;
-	}
-	self.parse((String)buffer[:length], path, problems);
+	self.parse(text, path, problems);
 	return true;
 }

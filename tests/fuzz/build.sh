@@ -11,7 +11,7 @@ mkdir -p "$out/asm" "$out/objects"
 cd "$out"
 # Only what the targets need, without Wayland and FreeType.
 c3c compile-only -O1 -g0 --threads 4 --sanitize=address --emit-asm --asm-out "$out/asm" --obj-out "$out/objects" --build-dir "$out/objects" \
-    "$root"/tests/fuzz/*.c3 "$root"/tests/support/screen.c3 "$root"/src/{term,unicode,image,config,render,cpu}/*.c3 "$root"/src/input/events.c3 >/dev/null
+    "$root"/tests/fuzz/*.c3 "$root"/tests/support/screen.c3 "$root"/src/{term,unicode,image,config,ssh,render,cpu}/*.c3 "$root"/src/input/events.c3 >/dev/null
 block=0
 for source in asm/*.s; do
     object=objects/$(basename "$source" .s).o

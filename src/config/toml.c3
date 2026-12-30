@@ -10,7 +10,7 @@ import std::math;
 const sz MAX_FILE = 64 * 1024;
 const int MAX_ARRAY @private = 64;
 
-excuse SYNTAX_ERROR @private;
+excuse SYNTAX_ERROR;
 
 enum ValueKind : (String label)
 {

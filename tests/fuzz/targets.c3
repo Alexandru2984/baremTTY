@@ -1,7 +1,7 @@
 <* What is fuzzed: how inputs are made, how they are run and what has to hold afterwards. *>
 module fuzz;
 import std::io, std::math @norecurse;
-import bt::term, bt::unicode, bt::input, bt::config, bt::gfx, bt::cpu, bt::image, bt::tests::screen;
+import bt::term, bt::unicode, bt::input, bt::config, bt::ssh, bt::gfx, bt::cpu, bt::image, bt::tests::screen;
 
 const Target[*] TARGETS = {
 	{ "terminal", &run_terminal, &generate_operations },
@@ -9,6 +9,8 @@ const Target[*] TARGETS = {
 	{ "utf8", &run_utf8, &generate_utf8 },
 	{ "graphemes", &run_graphemes, &generate_bytes },
 	{ "config", &run_config, &generate_config },
+	{ "servers", &run_servers, &generate_servers },
+	{ "ssh", &run_ssh, &generate_ssh },
 	{ "keys", &run_keys, &generate_bytes },
 	{ "clipboard", &run_clipboard, &generate_clipboard },
 	{ "uris", &run_uris, &generate_uris },
@@ -531,6 +533,128 @@ fn void generate_config(Random* random, DString* out)
 		if (random.below(4) == 0) out.appendf("[%s]\n", random.pick(&TABLES));
 		if (random.below(10) == 0) out.appendf("%s.", random.pick(&TABLES));
 		out.appendf("%s = %s%s", random.pick(&NAMES), random.pick(&VALUES), random.pick({ "\n", "\n", "\n", "\r\n", " ", " # comment\n" }));
+	}
+}
+
+// ---- Servers ----
+
+fn Server[] read_servers(String text)
+{
+	Problems problems;
+	problems.text.init(tmem);
+	return ssh::parse_servers(text, "fuzz", &problems);
+}
+
+<* Nothing that `ssh` could take for an option, or a shell for a command. *>
+fn void check_command(String[] command)
+{
+	assert(command[0] == "ssh" && command[^2] == "--" && command[^1].len > 0 && command[^1][0] != '-');
+	foreach (word : command) foreach (c : word) assert(c >= ' ' && c != 0x7F, "control character %d", c);
+	foreach (c : command[^1]) assert(!" '`\"$\\;&<>|(){}*?!".contains_char(c), "'%c' in an address", c);
+}
+
+<* Every server can be changed or removed, and the others stay as they are. *>
+fn void run_servers(char[] input) => @pool()
+{
+	String text = (String)input;
+	Server[] servers = read_servers(text);
+	foreach (&server : servers[:math::min(servers.len, (sz)20)])
+	{
+		check_command(server.command(true));
+		assert(ssh::valid_name(server.name));
+		Server[] same = read_servers(server.table());
+		// Without any setting there is nothing to write.
+		assert(same.len == (server.by_name && !server.colored ? 0 : 1), "it cannot be written");
+		if (same.len) check_same(server, &same[0]);
+		Server changed = *server;
+		changed.port = 77;
+		changed.address = "changed";
+		changed.by_name = false;
+		foreach (table : (String[]) { changed.table(), "" })
+		{
+			Server[] after = read_servers(ssh::replace_table(text, server.name, table));
+			assert(after.len == servers.len - (table.len ? 0 : 1), "%d servers have become %d", servers.len, after.len);
+			foreach (&other : servers)
+			{
+				int index = ssh::find(after, other.name);
+				if (other == server)
+				{
+					assert((index < 0) == !table.len);
+					if (index >= 0) check_same(&changed, &after[index]);
+					continue;
+				}
+				assert(index >= 0, "another server is gone");
+				check_same(other, &after[index]);
+			}
+		}
+	}
+}
+
+fn void check_same(Server* a, Server* b)
+{
+	assert(a.name == b.name && a.address == b.address && a.user == b.user && a.port == b.port && a.key == b.key && a.colored == b.colored && a.color == b.color && a.by_name == b.by_name);
+}
+
+fn void generate_servers(Random* random, DString* out)
+{
+	const String[*] TABLES = { "[a]", "[b]", "[\"a\"]", "[ 'b' ]", "[\"c d\"]", "[\"\\\"\"]", "[\"ü\"]", "[a", "[]", "[-x]", "[\"-x\"]", "[\"\\u0001\"]", "[a] x", "[a] # x" };
+	const String[*] NAMES = { "address", "address", "address", "user", "port", "key", "color", "x" };
+	const String[*] VALUES = {
+		"\"web\"", "\"::1\"", "\"203.0.113.7\"", "\"-x\"", "\"a b\"", "\"root\"", "22", "0", "65535", "65536", "\"/key\"", "'~/\"key\"'", "\"key\"", "\"#ff0000\"", "\"#ff\"", "\"\"", "true", "\"",
+		"[\n[a]\n]", "[\"a\",\n[b]", "[\n\"[a]\"\n]",
+	};
+	if (random.below(20) == 0) out.append_string("\xEF\xBB\xBF");
+	for (uint i = 0; i <= random.below(25); i++)
+	{
+		if (random.below(4) == 0) out.appendf("%s%s", random.pick(&TABLES), random.pick({ "\n", "\n", "\r\n" }));
+		if (random.below(10) == 0) out.append_string(random.pick({ "\n", "# x\n", "  ", "=", "\r" }));
+		out.appendf("%s = %s%s", random.pick(&NAMES), random.pick(&VALUES), random.pick({ "\n", "\n", "\n", "\r\n", " ", " # comment\n", "" }));
+	}
+}
+
+<* The configuration of `ssh` and, line by line, what somebody could have typed. *>
+fn void run_ssh(char[] input) => @pool()
+{
+	String text = (String)input;
+	SshConfig config;
+	config.init();
+	// Includes are left alone, because they would read files.
+	config.parse(text, "/nowhere", ssh::MAX_DEPTH);
+	foreach (name : config.names)
+	{
+		Server server = config.describe(name);
+		check_command(server.command(false));
+		assert(!server.address.len || ssh::valid_address(server.address));
+	}
+	foreach (line : text.tsplit("\n"))
+	{
+		Server server;
+		if (ssh::parse_destination(line, &server))
+		{
+			check_command(server.command(true));
+			Server again;
+			assert(ssh::parse_destination(server.destination(), &again), "%s is not understood", server.destination());
+			assert(again.address == server.address && again.user == server.user && (again.port ?: 22) == (server.port ?: 22));
+		}
+		Login login;
+		if (!ssh::read_login(line.tsplit(" "), &login)) continue;
+		// The same again has to be the same.
+		Login second;
+		assert(ssh::read_login(login.command, &second) && second.command.len == login.command.len);
+		foreach (i, word : login.command) assert(word == second.command[i]);
+	}
+}
+
+fn void generate_ssh(Random* random, DString* out)
+{
+	const String[*] WORDS = {
+		"Host", "host", "HostName", "User", "Port", "Match", "ServerAliveInterval", "ssh", "ssh", "=", "*", "?", "!web", "web", "web", "db", "%h", "%h.example.org", "root@web", "web:22", "ssh://web/", "[::1]:2222", "::1", "2222", "\"a b\"", "\"", "#",
+		"-p", "-p22", "-l", "-vA", "-i", "-o", "-oUser=x", "RemoteCommand=x", "-L", "-N", "--", "-", "-t", "x", "",
+	};
+	for (uint i = 0; i <= random.below(60); i++)
+	{
+		out.append_string(random.pick(&WORDS));
+		out.append_string(random.pick({ " ", " ", " ", " ", "\n", "\n  ", "\t", "=", "" }));
 	}
 }
 
