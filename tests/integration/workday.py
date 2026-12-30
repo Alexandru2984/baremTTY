@@ -216,9 +216,10 @@ class Tab(Desk):
 
     def temporary(self, command):
         """Another tab at the end of the window, for something that is not kept."""
-        before = len(self.owner.shells())
+        # Their number can stay the same, if another one ends just then.
+        before = set(self.owner.shells())
         self.press("leftctrl", "leftshift", "t")
-        self.wait(lambda: len(self.owner.shells()) == before + 1, "another tab")
+        self.wait(lambda: set(self.owner.shells()) - before, "another tab")
         time.sleep(0.5)
         self.type(command + "\n")
 
