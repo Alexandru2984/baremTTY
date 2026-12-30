@@ -199,6 +199,8 @@ fn void Part.move_line(&self, double position, PartRules* rules)
 	int most = room - self.halves[1].least(self.stacked, rules);
 	if (least > most) return;
 	self.share = math::clamp(position - start, (double)least, (double)most) / room;
+	// At once, because the next step may come before the next frame.
+	self.arrange(self.area, rules);
 }
 
 <* The next part around this one whose line moves in this direction. *>

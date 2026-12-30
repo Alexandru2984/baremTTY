@@ -1087,6 +1087,13 @@ sizes_panes() {
     [ "$(tail -n 1 size.0)" = '29 44' ] || fail "$(cat size.0)"
     [ "$(tail -n 1 size.1)" = '13 52' ] || fail "$(cat size.1)"
     [ "$(tail -n 1 size.2)" = '15 52' ] || fail "$(cat size.2)"
+    # Every step counts, also of those that come between two frames.
+    type_keys -M alt -M shift -k Right -k Right -k Right -k Right -k Right -k Right -k Right -k Right -m shift -m alt
+    sleep 0.2
+    [ "$(tail -n 1 size.0)" = '29 60' ] || fail "$(cat size.0)"
+    type_keys -M alt -M shift -k Left -k Left -k Left -k Left -k Left -k Left -k Left -k Left -m shift -m alt
+    sleep 0.2
+    [ "$(tail -n 1 size.0)" = '29 44' ] || fail "$(cat size.0)"
     # Hidden ones keep their size.
     pane -k Return
     [ "$(tail -n 1 size.2)" = '29 100' ] || fail "$(cat size.2)"

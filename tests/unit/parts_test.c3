@@ -31,6 +31,13 @@ fn int check(Part* part)
 	return check(part.halves[0]) + check(part.halves[1]);
 }
 
+<* Moves the line of a part from where it is now, as a key does. *>
+fn void step(Part* part, int pixels)
+{
+	Rect line = part.line();
+	part.move_line((double)((part.stacked ? line.y : line.x) + pixels), &rules);
+}
+
 module bt::tests::parts @test;
 import std::core::test, std::math::random;
 import bt::app @public, bt::gfx;
@@ -158,6 +165,26 @@ fn void lines_stop_where_a_pane_would_be_too_small()
 	// Not even the line has room.
 	t.root.arrange({ 0, 0, 0, 0 }, &rules);
 	assert(t.b.part.area.width == 0 && t.c.part.area.height == 0);
+}
+
+fn void steps_of_a_line_add_up_without_a_frame()
+{
+	Three t;
+	t.init();
+	defer t.root.free();
+	int start = t.root.line().x;
+	for (int i = 1; i <= 5; i++)
+	{
+		step(t.root, 10);
+		test::eq(t.root.line().x, start + 10 * i);
+	}
+	for (int i = 0; i < 5; i++) step(t.root, -10);
+	test::eq(t.root.line().x, start);
+	// Panes inside of the halves follow.
+	Part* inner = t.b.part.parent;
+	int top = inner.line().y;
+	for (int i = 0; i < 2; i++) step(inner, 7);
+	test::eq(inner.line().y, top + 14);
 }
 
 fn void balanced_panes_have_the_same_size()
