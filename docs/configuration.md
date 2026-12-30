@@ -65,6 +65,10 @@ settings, wrong types, numbers out of range, colors with a typo and settings giv
 the first one counts. A file that is larger than 64 KiB or not valid UTF-8 is ignored as a whole. On the
 command line mistakes are errors.
 
+## Servers
+
+The list of [servers](servers.md#the-file) is in a file next to this one, `servers.toml`.
+
 ## The format
 
 The file is a part of [TOML](https://toml.io): tables, strings in one line, whole numbers, booleans and

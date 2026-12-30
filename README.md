@@ -26,6 +26,8 @@ rendering.
 - **Tabs** for several shells or agents in one window. A mark shows which of the hidden ones are working, have become
   quiet or have rung the bell. [Details](docs/terminal.md#tabs)
 - **Panes** divide a tab, so that several programs are visible at once. [Details](docs/terminal.md#panes)
+- **Servers:** a list of those in your configuration of `ssh` and of others that you add, each one a key away. A lost connection
+  comes back with Enter in the same tab. Keys and passwords stay with `ssh`. [Details](docs/servers.md)
 - **Images** through the graphics protocol of kitty, as used by `kitten icat`, chafa and timg, also inside of tmux.
   [Details](docs/terminal.md#images)
 - **Selection and clipboard:** select by dragging, double click (word) or triple click (line), copy and
@@ -96,6 +98,7 @@ make install                        # into ~/.local, with a desktop entry
 | Ctrl+Tab, Ctrl+Shift+Tab, Alt+1 to 9 | go to another tab |
 | Ctrl+Shift+O, Ctrl+Shift+E | divide the [pane](docs/terminal.md#panes), side by side or one below the other |
 | Ctrl+Shift+arrows, Alt+Shift+arrows, Ctrl+Shift+Enter | go to another pane, move the line, show one alone |
+| Ctrl+Shift+S, Ctrl+Shift+D | list of [servers](docs/servers.md), another tab on the same server |
 | Ctrl+Shift+N | another window with the same options, in the current directory |
 | Ctrl+Shift+F11 | fullscreen |
 | Shift with the mouse | select even if the program uses the mouse |
@@ -108,7 +111,7 @@ make install                        # into ~/.local, with a desktop entry
 make -j2 test        # unit, differential, ABI and picture tests, unoptimized and optimized
 make test-wayland    # end-to-end tests inside private headless compositors
 make test-tmux       # compares the screen with tmux after random control sequences
-make fuzz            # ten fuzz targets with AddressSanitizer
+make fuzz            # twelve fuzz targets with AddressSanitizer
 make bench-parser    # interpretation of output
 ```
 
@@ -119,6 +122,7 @@ make bench-parser    # interpretation of output
 - [Building, installing and testing](docs/building.md)
 - [Configuration](docs/configuration.md)
 - [Terminal protocols](docs/terminal.md), clipboard, links, terminfo and SSH
+- [Servers](docs/servers.md)
 - [Unicode](docs/unicode.md)
 - [Compatibility with applications](docs/compatibility.md)
 - [Security](docs/security.md)

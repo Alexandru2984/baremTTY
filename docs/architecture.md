@@ -11,6 +11,7 @@ bt::platform            src/platform/platform.c3 interface between application a
 bt::term                src/term/                screen, history, control sequences, key encoding
 bt::config              src/config/              settings file
 bt::pty                 src/pty/                 pseudoterminal and the program in it
+bt::ssh                 src/ssh/                 servers in files, the arguments of ssh
 bt::text                src/text/                fonts, shaping, fallback, glyph cache, box characters
 bt::unicode             src/unicode/             widths and grapheme clusters, generated tables
 bt::input               src/input/               events, libxkbcommon keyboard state, key repeat
@@ -72,6 +73,16 @@ Hidden programs are read as well, in shorter turns, so they never wait for someb
 without the input, so a flood in one does not delay the keys of another. While one pane is in the middle of a synchronized
 frame, the others wait with theirs, except for the one with the input. A closed pane leaves its pidfd behind until its
 program has ended, because somebody has to collect the status.
+
+## Servers
+
+`bt::ssh` knows files and arguments, and nothing about windows. `Book.read()` puts together what is in the file of the terminal
+(`servers.c3`) and in the configuration of `ssh` (`ssh_config.c3`); `Server.command()` makes the arguments, and `read_login()` understands
+those that somebody has typed. Changes go through `change_file()`, which replaces the lines of one table and nothing else.
+
+A pane that was opened from the list has a `Connection` (`src/app/connections.c3`) with all that is needed to start it again. After
+`ssh` has failed, the pane stays without a program: its `Pty` is closed, and Enter puts a new one into the same place. The list and
+its form (`src/app/server_panel.c3`) are drawn over the panes in every frame while they are open, and get all keys before anything else.
 
 ## Program and pseudoterminal
 

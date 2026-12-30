@@ -80,7 +80,7 @@ adds the optional [terminfo entry](terminal.md#terminfo).
 | `make soak MINUTES=60` | the same, repeated for a given time | as `test-wayland` |
 | `make everyday MINUTES=60` | one window in constant use: commands, editors, tmux, SSH, floods, copying, dragging, other screens; every result is checked. `--history=keep` for the script never clears the history | as `test-wayland`; what is not installed is left out |
 | `make workday MINUTES=60` | three windows with eleven tabs that are never closed or cleared, jobs that go on in hidden tabs, and the same things as above in any of them, also next to other panes. A tab has to look the same when one comes back. With `HARD=1` 29 tabs in five windows, more jobs, and twelve panes in which something runs all the time | as `everyday`; pictures also need kitten |
-| `make fuzz FUZZ_SECONDS=60` | nine targets with AddressSanitizer, see [Security](security.md#testing) | GCC with libasan, python3 |
+| `make fuzz FUZZ_SECONDS=60` | twelve targets with AddressSanitizer, see [Security](security.md#testing) | GCC with libasan, python3 |
 
 Tests whose tools are missing say so and do not pass silently. The units need no display.
 
@@ -98,7 +98,7 @@ still describes the host. Tests that need AVX2 are skipped there.
 do not depend on installed ones.
 
 **Benchmarks** are `make bench`, `bench-parser`, `bench-render`, `bench-latency`, `bench-pacing` and
-`bench-idle`, see [Benchmarks](benchmarks.md).
+`bench-idle`, see [Benchmarks](benchmarks.md). `make check-benchmarks` only finds out whether they compile.
 
 **Continuous integration** is described in `.github/workflows/ci.yml`. It runs the tests above except for
 `test-resources`, `test-gnome`, `soak`, `everyday` and `workday`, no benchmarks, and does not assume AVX2. All steps passed on

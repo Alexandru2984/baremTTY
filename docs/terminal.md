@@ -104,7 +104,7 @@ were used for it are not reported, nor are their releases.
 the bytes. The intended differences are listed there; most are releases of Enter, Tab and Backspace
 together with modifiers, which the text of the protocol excludes and kitty reports.
 
-Keys that the terminal uses itself never reach the program, nor do their releases: Ctrl+Shift+C, V, F, N, T, W and F11,
+Keys that the terminal uses itself never reach the program, nor do their releases: Ctrl+Shift+C, V, F, N, T, W, O, E, S, D and F11,
 Ctrl with +, - and 0, Shift+Insert, and Shift with Page Up, Page Down, Home and End while the normal
 screen is shown. With more than one tab there are also Alt+1 to 9, and Ctrl with Tab, Page Up and Page Down.
 With more than one pane there are also Ctrl+Shift and Alt+Shift with an arrow key, and Ctrl+Shift+Enter.
@@ -272,7 +272,7 @@ TERM=xterm-baremtty nvim                                 # try it for one progra
 
 The entry is not the default, because a program that does not find it often does not start at all.
 
-**SSH** passes `TERM` on. With the default there is nothing to do. If you use `xterm-baremtty`, install the
+**SSH** ([servers](servers.md) from a list) passes `TERM` on. With the default there is nothing to do. If you use `xterm-baremtty`, install the
 entry on the other machine too, which needs no privileges there:
 
 ```sh

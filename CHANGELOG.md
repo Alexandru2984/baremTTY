@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.0 (unreleased)
+
+### Added
+
+- **Servers:** Ctrl+Shift+S opens a list of the servers in the configuration of `ssh` and of those that were added in the terminal. Enter
+  connects in a new tab, Ctrl+Shift+O and Ctrl+Shift+E in a pane. After a connection was lost, its tab stays and Enter connects again.
+  Ctrl+Shift+D opens another tab on the same server, and each server can have a color. Keys and passwords stay with `ssh`.
+  [Details](docs/servers.md)
+- **Tests:** servers in files with random content, in the window, and with a real connection that breaks.
+
+### Fixed
+
+- `make bench-render` compiles again.
+
 ## 0.6.0
 
 ### Added

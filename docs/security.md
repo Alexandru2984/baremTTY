@@ -46,7 +46,9 @@ the program, and every failure gives the same answer, so nothing can be learned 
 | Fallback fonts, cached glyphs | 24; 4096 or 16 MiB |
 | Pasted text | 16 MiB |
 | Input waiting for a program that does not read it | 32 MiB, of which answers use up to 1 MiB |
-| Configuration file | 64 KiB |
+| Configuration file; file with servers | 64 KiB each |
+| Configuration of `ssh` | 1 MiB a file, 200 files, included up to 16 deep |
+| Servers | 1000 |
 
 Sequences that exceed a limit are ignored as a whole, except that parameters are clamped.
 
@@ -64,6 +66,22 @@ inherits neither open files nor ignored signals, and no variables by which it co
 another one. Everything else in the environment is passed on. Closing the window sends SIGHUP to
 this one process, whose number cannot have been reused, because the terminal has not collected its
 exit status yet; the kernel does the same for the foreground group of the pseudoterminal.
+
+## Servers
+
+The [list of servers](servers.md) starts the `ssh` from `$PATH`, and nothing else has to do with keys:
+
+- **No secrets.** baremTTY has no place for passwords, passphrases or keys. It looks for names of files that end with `.pub` in
+  `~/.ssh` to suggest their private keys, and opens neither of them. What `ssh` asks for is typed into `ssh`.
+- **The configuration of `ssh` is only read,** to show names, addresses, users and ports. `ssh` reads it again itself and decides.
+- **No shell** sees the command. Addresses, users and names from files or the keyboard can neither become an option of `ssh` nor a
+  command: they contain only some characters, do not begin with a dash, and the address follows `--`.
+- **Host keys** are checked by `ssh`, with its questions and its `known_hosts`. baremTTY passes no option about them.
+- **Nothing connects by itself,** neither at the start nor after a connection was lost.
+- **A command is never repeated.** Ctrl+Shift+D reads the arguments of the `ssh` in the pane from `/proc` and refuses those that do
+  more than to log in.
+
+The message about a lost connection is ordinary text, so the other side can print the same. Enter then goes to the other side.
 
 ## Testing
 
@@ -89,6 +107,8 @@ for crashes, they check results:
 | `utf8` | malformed text is replaced as in a second decoder, written from table 3-7 of the Unicode Standard |
 | `graphemes` | boundaries are those of a second implementation of UAX #29 |
 | `config` | settings stay in their ranges |
+| `servers` | what is read from the file with servers can be written and is then the same; a change leaves everything else alone; no text becomes an option of `ssh` |
+| `ssh` | the same for names from any configuration of `ssh`, and that patterns end |
 | `keys` | the encoding of any key in any state is short, and releases are only reported on request |
 | `clipboard` | nothing but UTF-8 without NUL gets through, and nothing without permission |
 | `uris` | names of dropped files contain no control characters, and nothing that a shell treats specially is left without a backslash |
