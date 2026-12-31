@@ -1,0 +1,423 @@
+{
+  "seed": 20270104,
+  "seconds": 14678,
+  "rounds": 35,
+  "activities": 3669,
+  "machine": {
+    "date": "2026-12-31 04:14:14 +0200",
+    "cpu": "AMD Ryzen 9 9955HX 16-Core Processor",
+    "kernel": "7.0.0-48-generic",
+    "governor": "powersave",
+    "load": [
+      0.39111328125,
+      0.962890625,
+      1.3740234375
+    ],
+    "compositor": "sway version 1.11"
+  },
+  "windows": {
+    "work": {
+      "empty_mib": 1.67,
+      "early": {
+        "anonymous_mib": 75.5,
+        "files": 21.0,
+        "threads": 1.0,
+        "children": 8.0,
+        "answer_ms": 2.31
+      },
+      "late": {
+        "anonymous_mib": 86.55,
+        "files": 21.0,
+        "threads": 1.0,
+        "children": 8.0,
+        "answer_ms": 2.45
+      },
+      "most_mib": 136.84,
+      "last": {
+        "round": 35,
+        "seconds": 14677,
+        "window": "work",
+        "anonymous_mib": 77.22,
+        "private_mib": 77.84,
+        "peak_rss_mib": 210.1,
+        "swap_mib": 0.0,
+        "files": 21,
+        "threads": 1,
+        "children": 8,
+        "cpu_seconds": 314.0,
+        "read_mib": 13916,
+        "answer_ms": 2.26,
+        "failures": 0
+      },
+      "cleared_mib": 28.62
+    },
+    "servers": {
+      "empty_mib": 2.13,
+      "early": {
+        "anonymous_mib": 33.2,
+        "files": 17.0,
+        "threads": 1.0,
+        "children": 6.0,
+        "answer_ms": 2.69
+      },
+      "late": {
+        "anonymous_mib": 34.97,
+        "files": 17.0,
+        "threads": 1.0,
+        "children": 6.0,
+        "answer_ms": 2.27
+      },
+      "most_mib": 53.28,
+      "last": {
+        "round": 35,
+        "seconds": 14677,
+        "window": "servers",
+        "anonymous_mib": 29.88,
+        "private_mib": 30.91,
+        "peak_rss_mib": 99.1,
+        "swap_mib": 0.0,
+        "files": 17,
+        "threads": 1,
+        "children": 6,
+        "cpu_seconds": 187.3,
+        "read_mib": 8113,
+        "answer_ms": 2.21,
+        "failures": 0
+      },
+      "cleared_mib": 12.54
+    },
+    "archive": {
+      "empty_mib": 1.98,
+      "early": {
+        "anonymous_mib": 156.56,
+        "files": 15.0,
+        "threads": 1.0,
+        "children": 5.0,
+        "answer_ms": 2.64
+      },
+      "late": {
+        "anonymous_mib": 142.51,
+        "files": 15.0,
+        "threads": 1.0,
+        "children": 5.0,
+        "answer_ms": 2.58
+      },
+      "most_mib": 237.7,
+      "last": {
+        "round": 35,
+        "seconds": 14677,
+        "window": "archive",
+        "anonymous_mib": 140.21,
+        "private_mib": 141.04,
+        "peak_rss_mib": 408.0,
+        "swap_mib": 0.0,
+        "files": 15,
+        "threads": 1,
+        "children": 5,
+        "cpu_seconds": 185.5,
+        "read_mib": 8371,
+        "answer_ms": 1.99,
+        "failures": 0
+      },
+      "cleared_mib": 20.51
+    },
+    "projects": {
+      "empty_mib": 2.14,
+      "early": {
+        "anonymous_mib": 24.8,
+        "files": 17.0,
+        "threads": 1.0,
+        "children": 6.0,
+        "answer_ms": 2.7
+      },
+      "late": {
+        "anonymous_mib": 39.08,
+        "files": 17.0,
+        "threads": 1.0,
+        "children": 6.0,
+        "answer_ms": 2.47
+      },
+      "most_mib": 52.63,
+      "last": {
+        "round": 35,
+        "seconds": 14677,
+        "window": "projects",
+        "anonymous_mib": 45.19,
+        "private_mib": 54.89,
+        "peak_rss_mib": 99.2,
+        "swap_mib": 0.0,
+        "files": 17,
+        "threads": 1,
+        "children": 6,
+        "cpu_seconds": 238.0,
+        "read_mib": 9898,
+        "answer_ms": 2.7,
+        "failures": 0
+      },
+      "cleared_mib": 23.69
+    },
+    "standing": {
+      "empty_mib": 1.84,
+      "early": {
+        "anonymous_mib": 94.93,
+        "files": 37.0,
+        "threads": 1.0,
+        "children": 16.0,
+        "answer_ms": 0.0
+      },
+      "late": {
+        "anonymous_mib": 116.58,
+        "files": 37.0,
+        "threads": 1.0,
+        "children": 16.0,
+        "answer_ms": 0.0
+      },
+      "most_mib": 145.74,
+      "last": {
+        "round": 35,
+        "seconds": 14677,
+        "window": "standing",
+        "anonymous_mib": 122.64,
+        "private_mib": 122.89,
+        "peak_rss_mib": 162.6,
+        "swap_mib": 0.0,
+        "files": 37,
+        "threads": 1,
+        "children": 16,
+        "cpu_seconds": 317.7,
+        "read_mib": 3692,
+        "answer_ms": 0.0,
+        "failures": 0
+      },
+      "cleared_mib": 13.4
+    }
+  },
+  "switches": 2586,
+  "unchanged_on_return": 523,
+  "jobs": 624,
+  "notes": 35,
+  "done": {
+    "agent": {
+      "times": 35,
+      "failed": 0
+    },
+    "answer during jobs": {
+      "times": 24,
+      "failed": 0
+    },
+    "arranging": {
+      "times": 35,
+      "failed": 0
+    },
+    "beside": {
+      "times": 35,
+      "failed": 0
+    },
+    "building": {
+      "times": 35,
+      "failed": 0
+    },
+    "characters": {
+      "times": 35,
+      "failed": 0
+    },
+    "clearing": {
+      "times": 29,
+      "failed": 0
+    },
+    "closing": {
+      "times": 1,
+      "failed": 0
+    },
+    "colors": {
+      "times": 35,
+      "failed": 0
+    },
+    "commands": {
+      "times": 35,
+      "failed": 0
+    },
+    "composing": {
+      "times": 35,
+      "failed": 0
+    },
+    "connecting": {
+      "times": 105,
+      "failed": 0
+    },
+    "copying": {
+      "times": 35,
+      "failed": 0
+    },
+    "dropping": {
+      "times": 35,
+      "failed": 0
+    },
+    "floods": {
+      "times": 35,
+      "failed": 0
+    },
+    "frozen": {
+      "times": 35,
+      "failed": 0
+    },
+    "fullscreen": {
+      "times": 35,
+      "failed": 0
+    },
+    "hidden": {
+      "times": 35,
+      "failed": 0
+    },
+    "history": {
+      "times": 35,
+      "failed": 0
+    },
+    "jobs": {
+      "times": 35,
+      "failed": 0
+    },
+    "juggling": {
+      "times": 35,
+      "failed": 0
+    },
+    "looking after a job": {
+      "times": 697,
+      "failed": 0
+    },
+    "mistakes": {
+      "times": 35,
+      "failed": 0
+    },
+    "monitors": {
+      "times": 35,
+      "failed": 0
+    },
+    "multiplexer": {
+      "times": 35,
+      "failed": 0
+    },
+    "nano": {
+      "times": 35,
+      "failed": 0
+    },
+    "neovim": {
+      "times": 35,
+      "failed": 0
+    },
+    "notes": {
+      "times": 35,
+      "failed": 0
+    },
+    "oldest": {
+      "times": 35,
+      "failed": 0
+    },
+    "other_shells": {
+      "times": 35,
+      "failed": 0
+    },
+    "pagers": {
+      "times": 35,
+      "failed": 0
+    },
+    "pasting": {
+      "times": 35,
+      "failed": 0
+    },
+    "picture": {
+      "times": 140,
+      "failed": 0
+    },
+    "pictures": {
+      "times": 35,
+      "failed": 0
+    },
+    "pipelines": {
+      "times": 35,
+      "failed": 0
+    },
+    "python": {
+      "times": 35,
+      "failed": 0
+    },
+    "remembering": {
+      "times": 35,
+      "failed": 0
+    },
+    "resizing": {
+      "times": 35,
+      "failed": 0
+    },
+    "scales": {
+      "times": 35,
+      "failed": 0
+    },
+    "screens": {
+      "times": 35,
+      "failed": 0
+    },
+    "searching": {
+      "times": 35,
+      "failed": 0
+    },
+    "splitting": {
+      "times": 35,
+      "failed": 0
+    },
+    "ssh": {
+      "times": 35,
+      "failed": 0
+    },
+    "standing": {
+      "times": 175,
+      "failed": 0
+    },
+    "starting a job": {
+      "times": 624,
+      "failed": 0
+    },
+    "tabs": {
+      "times": 35,
+      "failed": 0
+    },
+    "thinking": {
+      "times": 35,
+      "failed": 0
+    },
+    "tools": {
+      "times": 35,
+      "failed": 0
+    },
+    "versions": {
+      "times": 35,
+      "failed": 0
+    },
+    "viewing": {
+      "times": 35,
+      "failed": 0
+    },
+    "vim": {
+      "times": 35,
+      "failed": 0
+    },
+    "waiting for a job": {
+      "times": 264,
+      "failed": 0
+    },
+    "windows": {
+      "times": 35,
+      "failed": 0
+    },
+    "wreck": {
+      "times": 35,
+      "failed": 0
+    },
+    "zooming": {
+      "times": 35,
+      "failed": 0
+    }
+  },
+  "failures": [],
+  "messages": []
+}

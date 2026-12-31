@@ -568,7 +568,7 @@ closed again.
 `make workday MINUTES=1440 HARD=1` with 0.6.0 as of `e745a3d`, from 2026-12-29 to 2026-12-30: 29 tabs in five windows, up to twelve jobs at once,
 Git and file managers, up to twelve more tabs for a moment, and one window in which twelve panes show agents, logs, builds and `htop`
 all the time. After every 20 rounds nobody touches anything for ten minutes. **It ended with 17 failures of 20 952 things.** One mistake of the terminal
-caused 13 of them, and one is not explained.
+caused 13 of them, and one was only understood later.
 
 | | work | servers | archive | projects | standing |
 |---|--:|--:|--:|--:|--:|
@@ -586,10 +586,9 @@ caused 13 of them, and one is not explained.
 - **A mistake of the terminal, after 20 hours:** of quick steps with Alt+Shift and an arrow key only those counted that a frame had been drawn for. The test
   moves the lines between panes and takes every step back, so they wandered, until a pane was too narrow to be divided. That is corrected
   in `98584fc`. After 300 such visits the panes had 58 and 92 instead of 68 columns before, and exactly 68 now.
-- **One key is not explained.** After 12.6 hours a `q` did not end `top`, which went on in the right tab. It did not happen again in 20 424 keys that were
-  typed right after a change of the tab, nor with about 3800 more `top`. A graphics card of the machine had failed an hour before, and the kernel logged
-  an error about it every five seconds, once within half a second of that key. Neither the terminal nor the test uses that card, so this may mean
-  nothing. Since then the test keeps what `top` reads, and a second case would show whether the key arrived.
+- **One key had no effect.** After 12.6 hours a `q` did not end `top`, which went on in the right tab. It did not happen again in 20 424 keys that were
+  typed right after a change of the tab, nor with about 3800 more `top`. Since then the test keeps what `top` reads, and a second case
+  [in the tests of 0.7.0](#four-hours-with-servers) most likely explains this one too: a mistake of the terminal, corrected there.
 - **Three mistakes of the test**, corrected in `d6fb1ed` and `7396370`: twice it did not notice a new tab because another one ended at the same moment, and
   once it did not wait until one of three imitated agents had rested.
 - **Two more runs had no failures:** 11 hours with the same program (9729 things), and 4 hours with the corrected one (3702 things).
@@ -597,6 +596,33 @@ caused 13 of them, and one is not explained.
   11, and 108 after 24, with up to 13 MiB more in swap. Most of that should be free memory that the allocator keeps: in a separate
   measurement with the corrected program, in which it was asked, 1.7 to 2.9 MiB of a window were in use after clearing. After eight rounds of opening panes, working next to them and closing them, or of
   many short tabs, that was at most 0.02 MiB more than after the first one. The script for it is not in the repository.
+
+### Four hours with servers
+
+`make workday MINUTES=240 HARD=1` on 2026-12-31, twice: with the program that was meant to be 0.7.0, and after a correction. New among the 47
+things is a server from [the list](servers.md). Each connection has an `sshd` of its own on the same machine, so this says nothing about networks.
+It is opened in a tab or a pane, breaks up to two times and comes back with Enter, is needed a second time, and is closed. After everything
+that is done the terminal is asked whether a mode was left switched on; this check is new in the second run, to which the table belongs.
+
+| | work | servers | archive | projects | standing |
+|---|--:|--:|--:|--:|--:|
+| Tabs, lines of history for each | 8, 30 000 | 6, 10 000 | 5, 100 000 | 6, 10 000 | 4 with 4 panes, 20 000 |
+| Memory without the frames, median of the first and the last quarter | 76, 87 MiB | 33, 35 MiB | 157, 143 MiB | 25, 39 MiB | 95, 117 MiB |
+| The most after a round, and at any time with the frames | 137, 210 MiB | 53, 99 MiB | 238, 408 MiB | 53, 99 MiB | 146, 163 MiB |
+| After clearing every tab: this run, and the first one | 29, 23 MiB | 13, 10 MiB | 21, 18 MiB | 24, 22 MiB | 13, 4 MiB |
+| Open files, threads, in every round | 21, 1 | 17, 1 | 15, 1 | 17, 1 | 37, 1 |
+| From Enter to the next prompt, first and last quarter | 2.3, 2.5 ms | 2.7, 2.3 ms | 2.6, 2.6 ms | 2.7, 2.5 ms | |
+| Output that was read | 13.6 GiB | 7.9 GiB | 8.2 GiB | 9.7 GiB | 3.6 GiB |
+| CPU time of the terminal in 4 h 5 min | 314 s | 187 s | 186 s | 238 s | 318 s |
+
+- **Done:** 3669 things in 35 rounds, 105 of them with servers, 624 jobs, 2586 changes of the tab, of which 523 could be compared to the pixel. No
+  failures, and the terminals wrote no messages.
+- **The first run had one failure of 3642,** after 1.8 hours: a `q` did not end `top`. This time there was a record of what `top` had read: the key had
+  arrived, but together with two reports about the focus (`ESC [ O`, `ESC [ I`), and `top` ignores what it does not know as a whole. It had never asked for
+  such reports. `kitten icat` had, earlier in the same tab. It saves all modes with `CSI ? s` before and puts them back with `CSI ? r`, and the
+  terminal ignored both. That is corrected in `84b4d44`. The new check fails with the program before it, and not after it.
+- **Servers lose no memory:** in a separate measurement that asked the allocator, 72 visits in four windows left 1.84 MiB in use after clearing, in the last round as
+  in the first two. The script for it is not in the repository.
 
 ## Drawing
 
