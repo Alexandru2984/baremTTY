@@ -38,6 +38,40 @@ fn void modes_can_be_queried()
 	expect_reply(&t, "\e[?7l0123456789abc\e[6n", "\e[1;10R");
 }
 
+<* What `kitten icat` sends. It was found by a `top` that ran in the same tab later and lost a key among reports about the focus. *>
+fn void a_program_puts_all_modes_back()
+{
+	Terminal t;
+	t.init(10, 5, 0);
+	defer t.free();
+	t.feed("ab\e[?2004;1002;1006;25h\e[?7l");
+	t.feed("\e[?s\e[*x\e[4l\e[?1l\e[?5l\e[?2004l\e[?1000l\e[?1002l\e[?1003l\e[?1005l\e[?1006l\e[?8h\e[?7h\e[?25h\e[?1004h\e[>29u");
+	expect_reply(&t, "\e[?1004$p\e[?2004$p\e[?1002$p", "\e[?1004;1$y\e[?2004;2$y\e[?1002;2$y");
+	t.feed("\e[<u\e7\e[?r\e8");
+	expect_reply(&t, "\e[?1004$p\e[?2004$p\e[?1002$p\e[?1006$p", "\e[?1004;2$y\e[?2004;1$y\e[?1002;1$y\e[?1006;1$y");
+	expect_reply(&t, "\e[?7$p\e[?25$p\e[?u\e[6n", "\e[?7;2$y\e[?25;1$y\e[?0u\e[1;3R");
+}
+
+fn void single_modes_are_saved()
+{
+	Terminal t;
+	t.init(10, 5, 0);
+	defer t.free();
+	// Nothing was saved.
+	expect_reply(&t, "\e[?1004h\e[?r\e[?1004r\e[?1004$p", "\e[?1004;1$y");
+	t.feed("\e[?1003h\e[?1003;2004;9999s\e[?1000h\e[?2004h\e[?1004l");
+	expect_reply(&t, "\e[?1003r\e[?1003$p\e[?1000$p\e[?2004$p", "\e[?1003;1$y\e[?1000;2$y\e[?2004;1$y");
+	// 1004 was not among those that were saved.
+	expect_reply(&t, "\e[?r\e[?2004$p\e[?1004$p", "\e[?2004;2$y\e[?1004;2$y");
+	// The number 0 is no mode, and neither the screens nor an unfinished frame come back.
+	expect_reply(&t, "\e[?1004h\e[?0s\e[?1004l\e[?r\e[?1004$p", "\e[?1004;2$y");
+	expect_reply(&t, "\e[?1049;2026h\e[?1049;2026s\e[?s\e[?1049;2026l\e[?1049;2026r\e[?r\e[?1049$p\e[?2026$p", "\e[?1049;2$y\e[?2026;2$y");
+	// The cursor stays where it is, unless the mode that moves it has changed.
+	expect_reply(&t, "\e[?s\e[3;4H\e[?r\e[6n", "\e[3;4R");
+	// Neither is anything kept over a reset.
+	expect_reply(&t, "\e[?1004h\e[?s\ec\e[?r\e[?1004$p", "\e[?1004;2$y");
+}
+
 fn void identity_is_honest()
 {
 	Terminal t;

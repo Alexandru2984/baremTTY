@@ -43,6 +43,13 @@ enum MouseMode
 	MOTION,
 }
 
+<* What a program has saved to put it back later, one bit for every mode in KEPT_MODES. *>
+struct KeptModes
+{
+	uint known;
+	uint on;
+}
+
 struct Modes
 {
 	bool application_cursor;
@@ -107,6 +114,7 @@ struct Terminal
 	int bottom;
 	bool[] tabs;
 	Modes modes;
+	KeptModes kept_modes;
 	Palette palette;
 	Parser parser;
 	ClusterTable clusters;
@@ -263,6 +271,7 @@ fn void Terminal.reset(&self)
 	self.cursor = {};
 	self.saved = {};
 	self.modes = {};
+	self.kept_modes = {};
 	self.keys = {};
 	self.last = {};
 	self.last_printed = 0;
@@ -283,6 +292,7 @@ fn void Terminal.prepare_next(&self)
 	if (self.in_alternate()) self.feed("\e[?1049l");
 	self.soft_reset();
 	self.modes = {};
+	self.kept_modes = {};
 	self.keys = {};
 	self.touch_all();
 	if (self.cursor.x) self.feed("\r\n");

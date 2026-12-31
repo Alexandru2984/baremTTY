@@ -191,7 +191,7 @@ const String[*] TEXTS = {
 };
 const String[*] CONTROLS = {
 	"\n", "\r", "\r\n", "\t", "\b", "\a", "\x0B", "\x0C", "\x0E", "\x0F", "\x18", "\x1A", "\x00", "\x7F", "\e", "\e7", "\e8", "\eM", "\eD", "\eE", "\ec", "\eH",
-	"\e=", "\e>", "\e(0", "\e(B", "\e)0", "\e#8", "\e#3", "\eP", "\e]", "\e_", "\eX", "\e^", "\e\\", "\e%G", "\e[", "\e[!p",
+	"\e=", "\e>", "\e(0", "\e(B", "\e)0", "\e#8", "\e#3", "\eP", "\e]", "\e_", "\eX", "\e^", "\e\\", "\e%G", "\e[", "\e[!p", "\e[?s", "\e[?r",
 };
 const String FINALS = "@ABCDEFGHIJKLMPSTXZ`abcdefghijklmnpqrstuvwxyz~";
 const String[*] MODES = {
@@ -249,7 +249,7 @@ fn void generate_output(Random* random, DString* out)
 			case 2:
 				out.append_string(random.pick(&CONTROLS));
 			case 3:
-				out.appendf("\e[%s%s%s", random.pick({ "?", "", "?" }), random.pick(&MODES), random.pick({ "h", "l", "$p" }));
+				out.appendf("\e[%s%s%s", random.pick({ "?", "", "?" }), random.pick(&MODES), random.pick({ "h", "l", "h", "l", "$p", "s", "r" }));
 			case 4:
 				out.append_string("\e[");
 				for (uint j = 0; j <= random.below(4); j++) out.appendf("%s%s", j ? ";" : "", random.pick(&GRAPHICS));

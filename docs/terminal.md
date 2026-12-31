@@ -32,7 +32,8 @@ noticeable.
 - **Editing:** ED, EL, ECH, ICH, DCH, IL, DL, REP, SU, SD, DECSTBM, DECALN
 - **Modes:** IRM (4), LNM (20), and the private ones 1, 5, 6, 7, 12, 25, 47, 1000, 1002, 1003, 1004, 1006,
   1007, 1047, 1048, 1049, 2004 (bracketed paste), 2026 (synchronized output) and 2027 (clusters, see
-  [Unicode](unicode.md))
+  [Unicode](unicode.md)). `CSI ? n s` saves private modes and `CSI ? n r` puts them back (XTSAVE, XTRESTORE), all of them without
+  a number, as `kitten icat` needs it; this leaves out the screens and 2026
 - **Attributes (SGR):** bold, faint, italic, reverse, hidden, struck out; underlines in the styles
   single, double, curly, dotted and dashed (`4:1` to `4:5`); 16, 256 and 24-bit colors with
   semicolons or colons. The color of underlines (58) is read but not used.

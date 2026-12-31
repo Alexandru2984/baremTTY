@@ -11,6 +11,7 @@ agent, a build, a monitor, a log. Nothing clears a screen or a history: old line
 What is checked, besides the results of every command:
 - a tab where nothing runs looks the same when one comes back to it, to the pixel;
 - a job that ran in a hidden tab has ended well, and what it printed last can be found;
+- no activity leaves a mode of the terminal behind that would change what the next program gets;
 - one tab is for notes. Its history has room for all of them, so the first one has to be found until the end, and the top
   of its history, with a picture, has to look the same;
 - in every round each window shows the same picture, and nothing happens in any of them while nobody does anything;
@@ -112,6 +113,22 @@ with open(sys.argv[1]) as log:
     while True:
         print(log.read(), end="", flush=True)
         time.sleep(0.05)
+""",
+    # Ends with 1 if a mode is on that the shell has not asked for. Whatever switched it on should have put it back.
+    "modes.py": r"""
+import os, re, sys, termios, tty
+def ask(question, end):
+    os.write(1, question)
+    answer = b""
+    while not answer.endswith(end): answer += os.read(0, 1)
+    return int(re.search(rb"\?(?:\d+;)?(\d+)\$?.$", answer)[1])
+old = termios.tcgetattr(0)
+tty.setraw(0)
+left = [mode for mode in (1, 5, 6, 1000, 1002, 1003, 1004, 1006, 1049, 2004, 2026) if ask(b"\x1b[?%d$p" % mode, b"y") == 1]
+off = [mode for mode in (7, 25, 1007, 2027) if ask(b"\x1b[?%d$p" % mode, b"y") != 1]
+flags = ask(b"\x1b[?u", b"u")
+termios.tcsetattr(0, termios.TCSANOW, old)
+if left or off or flags: sys.exit(f"left on: {left}, left off: {off}, flags of keys: {flags}")
 """,
     # A picture with a gradient, written as a file.
     "draw.py": r"""
@@ -929,7 +946,7 @@ class Day:
                 owner.layout += 1
             activity(tab)
             # Whatever was left behind would come before this.
-            tab.run("true")
+            tab.run("python3 -I modes.py")
 
         self.attempt(activity.__name__, tab, act)
         if tab in self.tabs() and len(busy) < self.most_jobs and self.rng.random() < 0.35:

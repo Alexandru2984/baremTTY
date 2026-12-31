@@ -320,6 +320,10 @@ fn void Terminal.csi_private(&self, char c)
 					self.erase_line(parser.get(0));
 				case 'n':
 					if (parser.get(0) == 6) self.reply.appendf("\x1b[?%d;%dR", self.cursor.y + 1, self.cursor.x + 1);
+				case 'r':
+					self.restore_modes();
+				case 's':
+					self.save_modes();
 				case 'u':
 					self.reply.appendf("\x1b[?%du", self.key_settings().flags);
 			}
@@ -447,6 +451,49 @@ fn void Terminal.set_private_mode(&self, int mode, bool on)
 			modes.synchronized = on;
 		case 2027:
 			modes.no_clusters = !on;
+	}
+}
+
+<* What XTSAVE and XTRESTORE apply to. Neither the screens, whose text would change with them, nor synchronized output, which has to end soon. *>
+const int[*] KEPT_MODES @private = { 1, 5, 6, 7, 12, 25, 1000, 1002, 1003, 1004, 1006, 1007, 2004, 2027 };
+
+<* Whether the sequence is about this mode. Without any number it is about all of them, as in kitty, whose tools rely on this. *>
+fn bool Parser.means_mode(&self, int mode)
+{
+	if (!self.present) return true;
+	for (int i = 0; i < self.count; i++) if (self.get(i) == mode) return true;
+	return false;
+}
+
+<* XTSAVE *>
+fn void Terminal.save_modes(&self)
+{
+	foreach (i, mode : KEPT_MODES)
+	{
+		if (!self.parser.means_mode(mode)) continue;
+		uint bit = 1u << i;
+		self.kept_modes.known |= bit;
+		if (self.private_mode(mode) ?? false)
+		{
+			self.kept_modes.on |= bit;
+		}
+		else
+		{
+			self.kept_modes.on &= ~bit;
+		}
+	}
+}
+
+<* XTRESTORE. Modes that were never saved stay as they are. *>
+fn void Terminal.restore_modes(&self)
+{
+	foreach (i, mode : KEPT_MODES)
+	{
+		uint bit = 1u << i;
+		if (!(self.kept_modes.known & bit) || !self.parser.means_mode(mode)) continue;
+		bool on = self.kept_modes.on & bit != 0;
+		// Setting one again would move the cursor (6) or draw everything (5).
+		if ((self.private_mode(mode) ?? false) != on) self.set_private_mode(mode, on);
 	}
 }
 
