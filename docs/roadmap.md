@@ -15,7 +15,7 @@ change as earlier ones are finished.
 | later | | copying files over SSH, Sixel, the images of iTerm2, animations, OpenGL through EGL next to the software renderer, XCB backend, Vulkan, advanced UI, agent workspaces |
 | 1.0 | Daily driver candidate | stable enough to replace another terminal |
 
-0.1 to 0.6 are finished; the [changelog](../CHANGELOG.md) says what they contain.
+0.1 to 0.7 are finished; the [changelog](../CHANGELOG.md) says what they contain.
 
 Known weaknesses:
 

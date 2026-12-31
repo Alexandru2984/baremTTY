@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.0 (unreleased)
+## 0.7.0
 
 ### Added
 
@@ -8,11 +8,19 @@
   connects in a new tab, Ctrl+Shift+O and Ctrl+Shift+E in a pane. After a connection was lost, its tab stays and Enter connects again.
   Ctrl+Shift+D opens another tab on the same server, and each server can have a color. Keys and passwords stay with `ssh`.
   [Details](docs/servers.md)
-- **Tests:** servers in files with random content, in the window, and with a real connection that breaks.
+- Programs can save modes and put them back (`CSI ? s`, `CSI ? r`).
+- **Tests:** servers in files with random content, in the window, and with a real connection that breaks, also in
+  [four hours of work](docs/benchmarks.md#four-hours-with-servers).
 
 ### Fixed
 
+- After `kitten icat`, reports about the focus stayed switched on, because the terminal did not know the sequences with which it saves all
+  modes and puts them back. The next program in the tab got them without having asked, and could lose a key among them, as `top` did.
 - `make bench-render` compiles again.
+
+### Known limitations
+
+See [README](README.md#limitations).
 
 ## 0.6.0
 

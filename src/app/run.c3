@@ -3,7 +3,7 @@ module bt::app;
 import std::core::log;
 import bt::config, bt::cpu, bt::gfx, bt::text, bt::demo;
 
-const String VERSION = "0.7.0-dev";
+const String VERSION = "0.7.0";
 
 <* Runs the application and returns its exit status. *>
 fn int? run(Options* options, Problems* problems)
